@@ -1,0 +1,343 @@
+// relink_hook DLSS: NGX DLSS Super Resolution evaluated on the game's immediate context.
+//
+// Inputs (see relink-dlss-findings.md, "DLSS input conventions"):
+//   colour  RGBA8 LDR at render size (copied into our typed texture)
+//   depth   R32G8X24 typeless with an R32_FLOAT_X8X24 view -> converted to R32_FLOAT by a fullscreen pass
+//   motion  R16G16_FLOAT, UV units, prev = cur - mv          -> MVScale = (-renderW, -renderH), MVLowRes
+//   jitter  engine (x, y) = NDC jitter * size / 2, in proj[0][2]/[1][2] with w = -z, so the image moves by (-x, +y)
+//           y-down pixels -> DLSS offset (-x, +y) (harness: 2.4x less flicker than (x, -y), sharpest of the 4 signs)
+// Inputs are copied at the capture point (right after the TAA draw executes); output goes to our own UAV texture
+// and is copied over the game's target at the run point (right after TUP). Everything runs inside a private device-context state (SwapDeviceContextState), so the game's immediate
+// context state is untouched whatever ExecuteCommandList restore flag it uses.
+#define WIN32_LEAN_AND_MEAN
+#include "dlss.h"
+#include "verify.h"
+#include "overlay.h"
+#include <d3d11_1.h>
+#include <d3dcompiler.h>
+#include <cstdio>
+#include <cmath>
+#include "nvsdk_ngx.h"
+#include "nvsdk_ngx_helpers.h"
+#include "nvsdk_ngx_helpers_d3d.h"
+
+enum { kNotTried, kReady, kFailed };
+static int g_state = kNotTried;
+static char g_status[200] = "DLSS: not initialised yet";
+static ID3D11Device* g_dev = nullptr;
+static NVSDK_NGX_Parameter* g_params = nullptr;
+static NVSDK_NGX_Handle* g_feature = nullptr;
+struct FeatKey { UINT rw, rh, ow, oh; int quality, preset, flags; };
+static FeatKey g_key{};
+static ID3D11Texture2D* g_out = nullptr;      // DLSS output (UAV), output size
+static ID3D11Texture2D* g_color = nullptr;    // typed copy of the colour input
+static ID3D11Texture2D* g_depth = nullptr;    // R32_FLOAT depth
+static ID3D11RenderTargetView* g_depthRtv = nullptr;
+static ID3D11Texture2D* g_mv = nullptr;       // R16G16_FLOAT copy of the motion vectors
+static UINT g_texRW = 0, g_texRH = 0, g_texOW = 0, g_texOH = 0, g_mvW = 0, g_mvH = 0;
+static ID3D11VertexShader* g_vs = nullptr;
+static ID3D11PixelShader* g_psDepth = nullptr;
+static ID3DDeviceContextState* g_ctxState = nullptr;
+static int g_depthReversed = -1;               // auto-detected once (-1 unknown)
+static LARGE_INTEGER g_lastEval{}, g_qpf{};
+static unsigned long long g_nEval = 0;
+
+template <class T> static void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
+
+static void NVSDK_CONV NgxLog(const char* msg, NVSDK_NGX_Logging_Level, NVSDK_NGX_Feature)
+{
+    char line[400]; strncpy_s(line, msg, _TRUNCATE);
+    for (char* c = line; *c; ++c) if (*c == '\n' || *c == '\r') *c = ' ';
+    static int n = 0;
+#ifndef RELINK_DEV
+    // release: NGX errors only (a DLSS init failure is logged by the mod itself as well). "failed to load NGXCore"
+    // is NGX probing the game folder before it finds the driver's copy, and "Feature <x> failed to load from cache"
+    // concerns other NGX features - both normal, and they would only alarm someone reading the log.
+    if (!strstr(line, "error")) return;
+    if (strstr(line, "failed to load NGXCore")) return;
+#endif
+    if (n++ < 200) Log("NGX: %s", line);
+}
+
+static const char* kShaders = R"(
+Texture2D<float> tDepth : register(t0);
+float4 VS(uint id : SV_VertexID) : SV_Position {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+float PSDepth(float4 p : SV_Position) : SV_Target { return tDepth.Load(int3(p.xy, 0)); }
+)";
+
+static bool Fail(const char* fmt, ...)
+{
+    va_list a; va_start(a, fmt); vsnprintf(g_status, sizeof(g_status), fmt, a); va_end(a);
+    Log("%s", g_status);
+    g_state = kFailed;
+    return false;
+}
+
+bool Dlss_EnsureInit(ID3D11Device* dev)
+{
+    if (g_state != kNotTried) return g_state == kReady;
+    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_FAIL_DLSS", ev, 4) && ev[0] == L'1') return Fail("DLSS: switched off for a test (RELINK_TEST_FAIL_DLSS)"); }
+    g_dev = dev; g_dev->AddRef();
+    QueryPerformanceFrequency(&g_qpf);
+
+    // nvngx_dlss.dll is looked up next to this DLL; it must be NVIDIA-signed (checked in the background at start-up,
+    // and locked against changes from then on)
+    {
+        char why[200];
+        const bool ok = Verify_Wait(kVerDlss, why, sizeof(why));
+        Log("DLSS: %s", why);
+        if (!ok) return Fail("DLSS: not used because %s - reinstall the mod's files", why);
+    }
+    static const wchar_t* paths[1]; paths[0] = g_dir;
+    NVSDK_NGX_FeatureCommonInfo fi{};
+    fi.PathListInfo.Path = paths; fi.PathListInfo.Length = 1;
+    fi.LoggingInfo.LoggingCallback = &NgxLog;
+    fi.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_ON;
+    fi.LoggingInfo.DisableOtherLoggingSinks = true;
+    NVSDK_NGX_Result r = NVSDK_NGX_D3D11_Init_with_ProjectID("6d1b5c7e-1f0a-4c55-9a3e-2b7f4e8d9c01", NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0",
+                                                            g_dir, dev, &fi);
+    if (NVSDK_NGX_FAILED(r)) return Fail("DLSS: NGX init failed (0x%08X) - NVIDIA RTX GPU and driver required", (unsigned)r);
+    r = NVSDK_NGX_D3D11_GetCapabilityParameters(&g_params);
+    if (NVSDK_NGX_FAILED(r) || !g_params) return Fail("DLSS: NGX capability query failed (0x%08X)", (unsigned)r);
+    int avail = 0, needsDriver = 0, initResult = 0;
+    NVSDK_NGX_Parameter_GetI(g_params, NVSDK_NGX_Parameter_SuperSampling_Available, &avail);
+    NVSDK_NGX_Parameter_GetI(g_params, NVSDK_NGX_Parameter_SuperSampling_NeedsUpdatedDriver, &needsDriver);
+    NVSDK_NGX_Parameter_GetI(g_params, NVSDK_NGX_Parameter_SuperSampling_FeatureInitResult, &initResult);
+    if (!avail) return Fail("DLSS: not available (init result 0x%08X%s; %s)", (unsigned)initResult, needsDriver ? ", driver update needed" : "",
+                            Hook_WineVersion() ? "under Proton DLSS needs an NVIDIA GPU and the launch option PROTON_ENABLE_NVAPI=1"
+                                               : "is nvngx_dlss.dll in the game folder?");
+
+    ID3DBlob* b = nullptr; ID3DBlob* err = nullptr;
+    if (FAILED(D3DCompile(kShaders, strlen(kShaders), "relink_dlss", nullptr, nullptr, "VS", "vs_5_0", 0, 0, &b, &err)))
+        return Fail("DLSS: VS compile failed: %s", err ? (const char*)err->GetBufferPointer() : "?");
+    dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_vs); b->Release();
+    if (FAILED(D3DCompile(kShaders, strlen(kShaders), "relink_dlss", nullptr, nullptr, "PSDepth", "ps_5_0", 0, 0, &b, &err)))
+        return Fail("DLSS: PS compile failed: %s", err ? (const char*)err->GetBufferPointer() : "?");
+    dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psDepth); b->Release();
+
+    ID3D11Device1* d1 = nullptr;
+    if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device1), (void**)&d1))) return Fail("DLSS: no ID3D11Device1");
+    D3D_FEATURE_LEVEL fl = dev->GetFeatureLevel(), chosen;
+    HRESULT hr = d1->CreateDeviceContextState(0, &fl, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), &chosen, &g_ctxState);
+    d1->Release();
+    if (FAILED(hr)) return Fail("DLSS: CreateDeviceContextState failed 0x%08X", hr);
+
+    g_state = kReady;
+    snprintf(g_status, sizeof(g_status), "DLSS: ready (waiting for the first frame)");
+    Log("DLSS: NGX initialised, DLSS available (driver ok)");
+    return true;
+}
+
+bool Dlss_Ready() { return g_state == kReady; }
+bool Dlss_Failed() { return g_state == kFailed; }
+
+void Dlss_ReleaseFeature()
+{
+    if (g_feature) { NVSDK_NGX_D3D11_ReleaseFeature(g_feature); g_feature = nullptr; Log("DLSS: feature released"); }
+    g_key = {};
+    SafeRelease(g_out); SafeRelease(g_color); SafeRelease(g_depthRtv); SafeRelease(g_depth); SafeRelease(g_mv);
+    g_texRW = g_texRH = g_texOW = g_texOH = g_mvW = g_mvH = 0;
+    if (g_state == kReady) snprintf(g_status, sizeof(g_status), "DLSS: ready (idle)");
+}
+
+void Dlss_GetStatus(char* buf, size_t n) { strncpy_s(buf, n, g_status, _TRUNCATE); }
+
+static ID3D11Texture2D* MakeTex(UINT w, UINT h, DXGI_FORMAT f, UINT bind)
+{
+    D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = f;
+    d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = bind;
+    ID3D11Texture2D* t = nullptr;
+    HRESULT hr = g_dev->CreateTexture2D(&d, nullptr, &t);
+    if (FAILED(hr)) Log("DLSS: CreateTexture2D %ux%u fmt %d failed 0x%08X", w, h, (int)f, hr);
+    return t;
+}
+
+static bool Rgba8(DXGI_FORMAT f) { return f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT; }
+
+static bool TexDesc(ID3D11Resource* r, D3D11_TEXTURE2D_DESC* d)
+{
+    ID3D11Texture2D* t = nullptr;
+    if (!r || FAILED(r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&t))) return false;
+    t->GetDesc(d); t->Release();
+    return true;
+}
+
+static int QualityFor(int mode, double ratio)
+{
+    switch (mode) {
+    case kDlssDLAA: return NVSDK_NGX_PerfQuality_Value_DLAA;
+    case kDlssQuality: return NVSDK_NGX_PerfQuality_Value_MaxQuality;
+    case kDlssBalanced: return NVSDK_NGX_PerfQuality_Value_Balanced;
+    case kDlssPerformance: return NVSDK_NGX_PerfQuality_Value_MaxPerf;
+    case kDlssUltraPerf: return NVSDK_NGX_PerfQuality_Value_UltraPerformance;
+    default: // custom: nearest standard mode
+        return ratio >= 0.99 ? NVSDK_NGX_PerfQuality_Value_DLAA : ratio >= 0.62 ? NVSDK_NGX_PerfQuality_Value_MaxQuality :
+               ratio >= 0.54 ? NVSDK_NGX_PerfQuality_Value_Balanced : ratio >= 0.42 ? NVSDK_NGX_PerfQuality_Value_MaxPerf :
+               NVSDK_NGX_PerfQuality_Value_UltraPerformance;
+    }
+}
+
+// Majority vote on the converted depth: perspective depth is mostly near 1 (standard) or near 0 (reversed).
+static void DetectDepthDirection(ID3D11DeviceContext* ctx, UINT w, UINT h)
+{
+    D3D11_TEXTURE2D_DESC d{}; g_depth->GetDesc(&d);
+    UINT rows = h / 2;
+    d.Height = rows; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* st = nullptr;
+    if (FAILED(g_dev->CreateTexture2D(&d, nullptr, &st))) return;
+    D3D11_BOX box{ 0, 0, 0, w, rows, 1 };
+    ctx->CopySubresourceRegion(st, 0, 0, 0, 0, g_depth, 0, &box);
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (SUCCEEDED(ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+        unsigned long long lo = 0, hi = 0, zero = 0, one = 0;
+        for (UINT y = 0; y < rows; y += 4) {
+            const float* row = (const float*)((const uint8_t*)m.pData + (size_t)y * m.RowPitch);
+            for (UINT x = 0; x < w; x += 4) { float v = row[x]; (v < 0.5f ? lo : hi)++; zero += v == 0.0f; one += v == 1.0f; }
+        }
+        ctx->Unmap(st, 0);
+        g_depthReversed = lo > hi ? 1 : 0;
+        Log("DLSS: depth direction auto-detect (top half, 1/16 sampled): <0.5 %llu, >=0.5 %llu, ==0 %llu, ==1 %llu -> %s",
+            lo, hi, zero, one, g_depthReversed ? "REVERSED (near=1, far=0)" : "standard (near=0, far=1)");
+    }
+    st->Release();
+}
+
+// The last capture (inputs already copied into g_color / g_depth / g_mv).
+static struct { bool valid; UINT rw, rh, renderW, renderH; float jx, jy; bool reset; } g_cap{};
+
+// Runs fn inside our private device-context state, so the game's immediate-context state is untouched; or, when
+// the state does not need keeping, directly followed by ClearState. (SwapDeviceContextState makes the runtime
+// rewrite immediate-context vtable slots - ExecuteCommandList included - which can let the game's next
+// ExecuteCommandList bypass the hook, so it is only used when required.)
+template <class F> static bool InPrivateState(ID3D11DeviceContext* imm, bool preserve, F fn)
+{
+    if (!preserve) { bool ok = fn(); imm->ClearState(); return ok; }
+    ID3D11DeviceContext1* c1 = nullptr;
+    if (FAILED(imm->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1))) return Fail("DLSS: no ID3D11DeviceContext1");
+    ID3DDeviceContextState* prev = nullptr;
+    c1->SwapDeviceContextState(g_ctxState, &prev);
+    bool ok = fn();
+    c1->SwapDeviceContextState(prev, nullptr);
+    if (prev) prev->Release();
+    c1->Release();
+    return ok;
+}
+
+bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve)
+{
+    if (g_state != kReady) return false;
+    g_cap.valid = false;
+    D3D11_TEXTURE2D_DESC cd{}, md{};
+    if (!TexDesc(in.color, &cd) || !TexDesc(in.motion, &md)) return false;
+    if (!Rgba8(cd.Format) || cd.Width < in.renderW || cd.Height < in.renderH) {
+        static int logs = 0;
+        if (logs++ < 10) Log("DLSS: unexpected colour input %ux%u fmt %d (render %ux%u) - frame left to the game's TAA", cd.Width, cd.Height, (int)cd.Format, in.renderW, in.renderH);
+        return false;
+    }
+    // render size can change every frame (mode switch, engine reset): the inputs are kept at the texture size
+    const UINT rw = cd.Width, rh = cd.Height;
+    return InPrivateState(imm, preserve, [&]() -> bool {
+        if (g_texRW != rw || g_texRH != rh || !g_mv || g_mvW != md.Width || g_mvH != md.Height) {
+            SafeRelease(g_color); SafeRelease(g_depthRtv); SafeRelease(g_depth); SafeRelease(g_mv);
+            g_color = MakeTex(rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE);
+            g_depth = MakeTex(rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+            if (g_depth) g_dev->CreateRenderTargetView(g_depth, nullptr, &g_depthRtv);
+            g_mv = MakeTex(md.Width, md.Height, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_SHADER_RESOURCE);
+            g_texRW = rw; g_texRH = rh; g_mvW = md.Width; g_mvH = md.Height;
+            Log("DLSS: input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)", rw, rh, md.Width, md.Height, (int)md.Format, (int)cd.Format);
+        }
+        if (!g_color || !g_depthRtv || !g_mv) return Fail("DLSS: texture allocation failed");
+        imm->CopySubresourceRegion(g_color, 0, 0, 0, 0, in.color, 0, nullptr);
+        imm->CopySubresourceRegion(g_mv, 0, 0, 0, 0, in.motion, 0, nullptr);
+        // depth R32G8X24 -> R32_FLOAT
+        D3D11_VIEWPORT vp{ 0, 0, (float)rw, (float)rh, 0, 1 };
+        imm->OMSetRenderTargets(1, &g_depthRtv, nullptr);
+        imm->RSSetViewports(1, &vp);
+        imm->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        imm->IASetInputLayout(nullptr);
+        imm->VSSetShader(g_vs, nullptr, 0);
+        imm->PSSetShader(g_psDepth, nullptr, 0);
+        imm->PSSetShaderResources(0, 1, &in.depthSrv);
+        imm->Draw(3, 0);
+        ID3D11ShaderResourceView* nullSrv = nullptr; imm->PSSetShaderResources(0, 1, &nullSrv);
+        imm->OMSetRenderTargets(0, nullptr, nullptr);
+        if (g_depthReversed < 0) DetectDepthDirection(imm, rw, rh);
+        g_cap.rw = rw; g_cap.rh = rh; g_cap.renderW = in.renderW; g_cap.renderH = in.renderH;
+        g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset = in.reset;
+        g_cap.valid = true;
+        return true;
+    });
+}
+
+bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
+{
+    if (g_state != kReady || !g_cap.valid) return false;
+    g_cap.valid = false; // one evaluate per capture
+    D3D11_TEXTURE2D_DESC od{};
+    if (!TexDesc(output, &od) || !Rgba8(od.Format) || od.Width < g_cap.renderW || od.Height < g_cap.renderH) {
+        static int logs = 0;
+        if (logs++ < 10) Log("DLSS: unexpected output %ux%u fmt %d (render %ux%u) - frame left to the game's TAA", od.Width, od.Height, (int)od.Format, g_cap.renderW, g_cap.renderH);
+        return false;
+    }
+    const UINT ow = od.Width, oh = od.Height, rw = g_cap.rw, rh = g_cap.rh;
+    DlssCalib cal{}; Overlay_GetDlssCalib(&cal);
+    const int mode = Overlay_DlssMode();
+    const int quality = QualityFor(mode, (double)g_cap.renderW / ow);
+    const int preset = Overlay_DlssPresetValue();
+    return InPrivateState(imm, preserve, [&]() -> bool {
+        if (g_texOW != ow || g_texOH != oh || !g_out) {
+            SafeRelease(g_out);
+            g_out = MakeTex(ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE);
+            g_texOW = ow; g_texOH = oh;
+            Log("DLSS: output texture %ux%u (target fmt %d)", ow, oh, (int)od.Format);
+        }
+        if (!g_out) return Fail("DLSS: texture allocation failed");
+        bool reversed = cal.depthMode == 2 || (cal.depthMode == 0 && g_depthReversed == 1);
+        int flags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | (reversed ? NVSDK_NGX_DLSS_Feature_Flags_DepthInverted : 0);
+        FeatKey key{ rw, rh, ow, oh, quality, preset, flags };
+        if (!g_feature || memcmp(&key, &g_key, sizeof(key)) != 0) {
+            if (g_feature) { NVSDK_NGX_D3D11_ReleaseFeature(g_feature); g_feature = nullptr; }
+            const char* presetKeys[] = { NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality,
+                                         NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance,
+                                         NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraPerformance, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraQuality };
+            for (auto k : presetKeys) NVSDK_NGX_Parameter_SetUI(g_params, k, (unsigned)preset);
+            NVSDK_NGX_DLSS_Create_Params cp{};
+            cp.Feature.InWidth = rw; cp.Feature.InHeight = rh; cp.Feature.InTargetWidth = ow; cp.Feature.InTargetHeight = oh;
+            cp.Feature.InPerfQualityValue = (NVSDK_NGX_PerfQuality_Value)quality;
+            cp.InFeatureCreateFlags = flags;
+            NVSDK_NGX_Result r = NGX_D3D11_CREATE_DLSS_EXT(imm, &g_feature, g_params, &cp);
+            if (NVSDK_NGX_FAILED(r) || !g_feature) return Fail("DLSS: CreateFeature %ux%u -> %ux%u quality %d failed (0x%08X)", rw, rh, ow, oh, quality, (unsigned)r);
+            g_key = key;
+            Log("DLSS: feature created %ux%u -> %ux%u, quality %d, preset %d, flags 0x%X", rw, rh, ow, oh, quality, preset, flags);
+        }
+        LARGE_INTEGER now; QueryPerformanceCounter(&now);
+        float dt = g_lastEval.QuadPart ? (float)((now.QuadPart - g_lastEval.QuadPart) * 1000.0 / g_qpf.QuadPart) : 16.7f;
+        g_lastEval = now;
+        float jx = -g_cap.jx, jy = g_cap.jy; // engine NDC jitter (w = -z projection) -> image shift in y-down pixels
+        if (cal.flipJitX) jx = -jx;
+        if (cal.flipJitY) jy = -jy;
+        if (cal.noJitter) jx = jy = 0;
+        NVSDK_NGX_D3D11_DLSS_Eval_Params ep{};
+        ep.Feature.pInColor = g_color; ep.Feature.pInOutput = g_out;
+        ep.pInDepth = g_depth; ep.pInMotionVectors = g_mv;
+        ep.InJitterOffsetX = jx; ep.InJitterOffsetY = jy;
+        ep.InRenderSubrectDimensions.Width = g_cap.renderW; ep.InRenderSubrectDimensions.Height = g_cap.renderH;
+        ep.InReset = g_cap.reset ? 1 : 0;
+        ep.InMVScaleX = (cal.flipMvX ? 1.0f : -1.0f) * (float)g_cap.renderW;
+        ep.InMVScaleY = (cal.flipMvY ? 1.0f : -1.0f) * (float)g_cap.renderH;
+        ep.InPreExposure = 1.0f; ep.InExposureScale = 1.0f;
+        ep.InFrameTimeDeltaInMsec = dt;
+        NVSDK_NGX_Result r = NGX_D3D11_EVALUATE_DLSS_EXT(imm, g_feature, g_params, &ep);
+        if (NVSDK_NGX_FAILED(r)) return Fail("DLSS: evaluate failed (0x%08X)", (unsigned)r);
+        imm->CopySubresourceRegion(output, 0, 0, 0, 0, g_out, 0, nullptr);
+        if (g_nEval++ < 3 || g_cap.reset)
+            Log("DLSS: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d dt %.1f ms", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)g_cap.reset, dt);
+        static const char* const modeNames[] = { "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance", "Custom" };
+        snprintf(g_status, sizeof(g_status), "DLSS active: %u x %u -> %u x %u (%s, preset %d%s)", g_cap.renderW, g_cap.renderH, ow, oh,
+                 modeNames[mode < 0 || mode > 5 ? 5 : mode], preset, reversed ? ", reversed depth" : "");
+        return true;
+    });
+}

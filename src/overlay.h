@@ -1,0 +1,91 @@
+// relink_hook overlay: in-game settings menu (Dear ImGui) drawn in the swapchain's Present.
+// hook.cpp owns the D3D11 context hooks and the render-scale writer; this file owns DXGI/input hooks,
+// the menu, and the settings in relink_hook.ini.
+#pragma once
+#include <windows.h>
+#include <d3d11.h>
+#include <cstdint>
+
+// Test switches (RELINK_* environment variables) and debug keys (F9 audit, F10 dumps, F11 trace) exist only in the
+// developer build (RELINK_DEV, bin\dev\). The release build compiles them to constant false.
+#ifdef RELINK_DEV
+inline bool DevEnv(const wchar_t* name, wchar_t* buf, DWORD n) { return GetEnvironmentVariableW(name, buf, n) != 0; }
+inline bool DevKey(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+#else
+inline bool DevEnv(const wchar_t*, wchar_t* buf, DWORD n) { if (buf && n) buf[0] = 0; return false; }
+inline bool DevKey(int) { return false; }
+#endif
+
+#define RELINK_VERSION "v20.1"
+
+enum Upscaler { kUpDLSS = 0, kUpGameTAA = 1, kUpOff = 2, kUpFSR = 3, kUpAuto = 4 }; // Auto: DLSS, else FSR, else game TAA at native
+enum DlssMode { kDlssDLAA = 0, kDlssQuality, kDlssBalanced, kDlssPerformance, kDlssUltraPerf, kDlssCustom, kDlssModeCount };
+
+// Provided by hook.cpp
+void Log(const char* fmt, ...);
+// Per-frame trace lines: developer build only (the release log stays short enough to attach to a report).
+#ifdef RELINK_DEV
+#define LogDev(...) Log(__VA_ARGS__)
+#else
+#define LogDev(...) ((void)0)
+#endif
+extern wchar_t g_dir[MAX_PATH];
+struct HookStatus {
+    int renderW, renderH, outputW, outputH;  // engine sizes (0 when the build check failed)
+    bool buildOk;                            // render-scale control available (game build 26700131)
+    bool buildRejected;                      // the game is a different build: upscalers disabled
+    bool wrapped;                            // another tool (ReShade, ...) wraps D3D11: upscalers disabled
+    wchar_t wrapper[96];                     // its file name, e.g. "dxgi.dll (ReShade)"
+    wchar_t under[96];                       // ReShade wraps D3D11 and DLSS / FSR run underneath it (its file name), else empty
+    unsigned long long taaDraws;            // TAA draws seen so far
+    bool offActive;                          // "Off" is currently replacing the TAA draw
+    wchar_t adapter[128];
+};
+void Hook_GetStatus(HookStatus* s);
+void Hook_OnPresent();                          // overlay: called at each Present (frame map timing)
+const char* Hook_WineVersion();
+unsigned Hook_AdapterVendor();                  // PCI vendor of the game's GPU (0 until the device exists)                 // Wine / Proton version, or nullptr on Windows
+bool Hook_WriteDDS(const wchar_t* path, DXGI_FORMAT fmt, UINT w, UINT h, const uint8_t* data, UINT rowPitch);
+bool Hook_D3DWrapped();                         // another tool (ReShade, ...) wraps the game's D3D11 objects: no upscaling
+
+// Provided by overlay.cpp
+void   Overlay_Init();                          // DllMain: load settings
+void   Overlay_TickIatHooks();
+void   Overlay_SetPluginMode(bool plugin);      // loaded by another mod loader: reach DirectInput through the game's imports                  // monitor thread: (re)arm exe IAT hooks (dxgi, input)
+void   Overlay_OnDevice(ID3D11Device* dev);     // game's real device created: hook its DXGI factory class
+HRESULT Overlay_WrapDirectInput(HRESULT hr, LPVOID* out); // DirectInput8Create result: hook device reads
+int    Overlay_Upscaler();                      // Upscaler
+double Overlay_RenderScale();                   // effective internal render scale (0.33..1) for the current settings
+float  Overlay_MipBias();                       // texture LOD bias for the current render scale (0 = none)
+int    Overlay_DlssPresetValue();               // NVSDK_NGX_DLSS_Hint_Render_Preset_* value (0 = default)
+int    Overlay_DlssMode();                      // DlssMode
+void   Overlay_ForceDlssMode(int mode);         // resolution audit: temporary DLSS mode (-1 = the menu setting); not saved
+// comparison screenshots (F8): temporary upscaler (-1 = the menu setting), its quality level (DlssMode values, also
+// used for FSR) and the game-TAA render scale in percent; not saved
+void   Overlay_ForceUpscaler(int upscaler, int level, int taaPct);
+int    Overlay_MenuQualityLevel();              // DlssMode of the menu's DLSS / FSR quality (Quality if neither is selected)
+double Overlay_LevelScale(int upscaler, int level); // render scale of a quality level for DLSS / FSR
+struct DlssCalib {                              // menu "DLSS calibration" switches
+    bool flipJitX, flipJitY, flipMvX, flipMvY, noJitter;
+    int depthMode;                              // 0 auto-detect, 1 standard, 2 reversed
+    int jitterFrameOffset;                      // added to the engine's jitter index (-1..1)
+};
+void   Overlay_GetDlssCalib(DlssCalib* c);       // shared by DLSS and FSR
+struct FsrSettings {
+    int mode;                                   // DlssMode indices (kDlssDLAA = FSR Native AA)
+    int sharpenPct;                             // 0 = off, 1..100 = RCAS sharpness
+    char version[48];                           // "auto" or a version name offered by the AMD runtime
+    bool srgb;                                  // colour input is perceptual (gamma) rather than linear
+    float camNear, camFar, fovDeg;              // camera guesses (not recovered from the engine)
+    int backend;                                // kFsrBackend*
+};
+enum { kFsrBackendAuto, kFsrBackendAmd, kFsrBackendBuiltin };
+int    Overlay_FsrBackend();                    // the [fsr] backend setting alone (does not resolve the automatic upscaler)
+void   Overlay_GetFsrSettings(FsrSettings* s);
+bool   Overlay_MenuOpen();
+void   Overlay_AvoidMenuKey(int vk);            // ReShade's menu key (no modifiers): the mod's menu uses another key this session
+const char* Overlay_MenuKeyName();              // [menu] menu_key as shown to the user, e.g. "Insert" or "Insert or Home"
+
+// Hook of one function the game's exe imports (its IAT slot). Used by overlay.cpp.
+struct IatHook { const char* dll; const char* func; void* hook; void* orig; bool logged; };
+bool   PatchExeIat(IatHook& h);                 // true when the slot points to the hook

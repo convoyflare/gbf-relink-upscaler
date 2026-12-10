@@ -1,0 +1,78 @@
+@echo off
+rem Menu key setting ([menu] menu_key in relink_hook.ini), on the fake game (no game needed):
+rem   default    no ini: Insert, and the written ini contains menu_key=insert
+rem   home       ini with only [menu] menu_key=home: Home; the ini written on first run keeps it
+rem   two        menu_key=insert,home: both keys
+rem   bogus      menu_key=banana: logged, falls back to Insert
+rem   v20ini     an ini from v20 (no [menu] section): menu_key=insert is added, the other settings are kept
+rem   release    release build with menu_key=home (no test switches there; only the setting itself is checked)
+rem Developer build cases also run the key-filter self-test (RELINK_TEST_KEYFILTER: the menu key is removed from
+rem DirectInput keyboard state / buffered data, other keys untouched) and simulate two presses of the menu key at
+rem presents 20 and 40 (RELINK_TEST_PRESS), which must open and then close the menu.
+rem Needs build.cmd and test\run_test.cmd run first.
+setlocal enabledelayedexpansion
+cd /d "%~dp0.."
+set ROOT=testrun_menukey
+set FAILS=0
+set RELINK_TEST_DINPUT=1
+
+call :case default dev "" "Insert (default)" "menu_key=insert"
+call :case home dev "menu_key=home" "Home" "menu_key=home"
+call :case two dev "menu_key=insert,home" "Insert or Home" "menu_key=insert,home"
+call :case bogus dev "menu_key=banana" "Insert" "menu_key=insert"
+findstr /c:"unknown key name 'banana'" %ROOT%\bogus\relink_hook.log >nul || (echo   FAIL: bogus key name not logged & set /a FAILS+=1)
+call :case v20ini dev "v20" "Insert (default)" "menu_key=insert"
+findstr /b /c:"mode=fsr" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: v20 setting mode=fsr not kept & set /a FAILS+=1)
+findstr /b /c:"dlss_custom_percent=55" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: v20 setting dlss_custom_percent=55 not kept & set /a FAILS+=1)
+call :case release rel "menu_key=home" "Home" "menu_key=home"
+echo.
+if %FAILS%==0 (echo MENU KEY TESTS: ALL PASSED) else (echo MENU KEY TESTS: %FAILS% FAILED)
+exit /b %FAILS%
+
+rem :case <name> <dev|rel> <ini content: "" none, "v20" a v20 ini, else one line under [menu]> <expected key label> <expected ini line>
+:case
+set D=%ROOT%\%1
+set B=bin\dev
+if "%2"=="rel" set B=bin
+rmdir /s /q %D% 2>nul
+mkdir %D%
+copy /y testrun\fake_game.exe %D%\ >nul
+for %%f in (dinput8.dll nvngx_dlss.dll amd_fidelityfx_loader_dx12.dll amd_fidelityfx_upscaler_dx12.dll) do copy /y %B%\%%f %D%\ >nul
+if "%~3"=="v20" (
+  > %D%\relink_hook.ini (
+    echo ; relink_hook settings. Change them in game with the Insert key menu; they are saved here.
+    echo [upscaler]
+    echo mode=fsr
+    echo dlss_quality=custom
+    echo dlss_custom_percent=55
+    echo [fsr]
+    echo quality=balanced
+  )
+) else if not "%~3"=="" (
+  > %D%\relink_hook.ini (
+    echo [menu]
+    echo %~3
+  )
+)
+echo.
+echo ################ %1 ^(%2 build, ini: %~3^)
+set RELINK_TEST_KEYFILTER=
+set RELINK_TEST_PRESS=
+if "%2"=="dev" (set RELINK_TEST_KEYFILTER=1& set RELINK_TEST_PRESS=20,40)
+pushd %D%
+"%CD%\fake_game.exe" win > stdout.txt 2>&1
+set RC=!errorlevel!
+popd
+set OK=1
+if not "!RC!"=="0" (echo   FAIL: exit code !RC! & set OK=0)
+findstr /c:"menu key: %~4" %D%\relink_hook.log >nul || (echo   FAIL: expected "menu key: %~4" & set OK=0)
+findstr /b /c:"%~5" %D%\relink_hook.ini >nul || (echo   FAIL: relink_hook.ini lacks "%~5" & set OK=0)
+findstr /c:"[game exited normally]" %D%\relink_hook.log >nul || (echo   FAIL: no clean-exit line & set OK=0)
+if "%2"=="dev" (
+  findstr /c:"key filter self-test (" %D%\relink_hook.log | findstr /e /c:": OK" >nul || (echo   FAIL: key filter self-test & set OK=0)
+  findstr /c:"overlay: menu opened" %D%\relink_hook.log >nul || (echo   FAIL: simulated menu key did not open the menu & set OK=0)
+  findstr /c:"overlay: menu closed" %D%\relink_hook.log >nul || (echo   FAIL: simulated menu key did not close the menu & set OK=0)
+)
+findstr /c:"menu key" /c:"self-test" /c:"menu opened" /c:"menu closed" /c:"menu_key" /c:"settings saved" %D%\relink_hook.log
+if !OK!==1 (echo   PASS) else (set /a FAILS+=1)
+exit /b 0

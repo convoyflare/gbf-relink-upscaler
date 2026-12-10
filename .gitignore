@@ -1,0 +1,19 @@
+# Allow-list: ignore everything, then allow only source, tests, tools and docs.
+# Build output (bin/, obj/), test runs and SDKs never go in.
+/*
+!/.gitignore
+!/README.md
+!/INSTALL.md
+!/LICENSE.txt
+!/THIRD_PARTY_NOTICES.txt
+!/build.cmd
+!/src/
+!/test/
+!/tools/
+*.exe
+*.dll
+*.asi
+*.pdb
+*.obj
+*.lib
+*.log

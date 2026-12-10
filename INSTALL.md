@@ -1,0 +1,150 @@
+# Relink Upscaler: installation
+
+1. Open the game folder: Steam → right-click Granblue Fantasy: Relink → Manage → Browse local files.
+2. Copy these 4 files into it (next to `granblue_fantasy_relink.exe`):
+   - `dinput8.dll`
+   - `nvngx_dlss.dll`
+   - `amd_fidelityfx_loader_dx12.dll`
+   - `amd_fidelityfx_upscaler_dx12.dll`
+3. Start the game. It works straight away: **DLSS Quality** on NVIDIA RTX cards, **FSR Quality** on other GPUs.
+   If neither can run on your system, the game keeps its own anti-aliasing at full resolution.
+4. Press **Insert** in game to change the upscaler, its quality level and the other options. Settings are saved to `relink_hook.ini`.
+   No Insert key on your keyboard? See "Menu key" below.
+
+## Menu key
+
+The menu opens and closes with **Insert**. **Esc** also closes it. To use another key (for example on a laptop or keyboard without Insert):
+
+1. Start the game once with the mod installed, then quit. This creates `relink_hook.ini` in the game folder.
+2. Open `relink_hook.ini` with Notepad (right-click it → Open with → Notepad).
+3. Near the top of the file, find these lines (the lines starting with `;` are only comments):
+
+       [menu]
+       menu_key=insert
+
+4. Change `insert` to the key you want, for example:
+
+   | You want | Write |
+   |---|---|
+   | End | `menu_key=end` |
+   | F10 | `menu_key=f10` |
+   | Page Up | `menu_key=pageup` |
+   | Insert **or** End (either one opens the menu) | `menu_key=insert,end` |
+
+5. Save the file (Ctrl+S) and start the game. The message at the top left at game start shows the key the menu now uses.
+
+**All key names:** `insert`, `home`, `end`, `delete`, `pageup`, `pagedown`, `pause`, `scrolllock`, `f1` to `f12`. Up to three keys, separated by commas. Upper or lower case doesn't matter. A misspelled name is ignored and Insert is used instead.
+
+**Good to know:**
+- The menu key is hidden from the game, so pick a key you don't need in the game.
+- **Using ReShade?** ReShade's own menu opens with **Home** by default. If this mod's key is the same as ReShade's, the mod's menu uses **Insert** instead while ReShade is installed (or **End**, if ReShade uses Insert). The message at game start and the mod's menu say so. Your `relink_hook.ini` is not changed.
+
+`THIRD_PARTY_NOTICES.txt` holds the licences of the NVIDIA, AMD and Dear ImGui parts the mod includes; `LICENSE.txt` is the licence of the mod's own code. Neither needs to go into the game folder.
+
+No mod manager is needed. The game's own files are not changed.
+
+## Uninstall
+
+Delete the 4 files above, plus `relink_hook.ini`, `relink_hook.log` and `relink_hook.prev.log`.
+
+## Game updates
+
+The mod reads a few values from the game's memory (render size, the TAA jitter, the camera). Their addresses belong to the current Steam build of the game (build 26700131). At every start the mod checks the game's code at those places:
+
+- **Same build:** everything works as described.
+- **Different build** (for example after a game update that changed the executable): DLSS and FSR switch themselves off and the game renders with its own anti-aliasing, as if the mod were not there. The menu still opens and says "Game build not recognised", and the log says `game build signature MISMATCH`. The upscaling comes back with an updated version of the mod.
+
+So an update is not expected to break the game, but **the upscaling is not expected to survive an update of the game's executable**. Updates that only change game data (not the `.exe`) do not affect the check. The "different build" path has been tested with a simulated mismatch, not with a real updated game (none exists yet).
+
+## The log
+
+The mod always writes `relink_hook.log` in the game folder, so a log exists when something goes wrong. It is capped at 3000 lines (a normal session is a few hundred lines, about 30 KB), each launch replaces it, and the previous session is kept as `relink_hook.prev.log`. The two files together stay under 1 MB and never grow over time.
+
+## ReShade
+
+**DLSS / FSR now work together with ReShade.** Install ReShade as usual (as `dxgi.dll`, its default for this game). Nothing to set up:
+
+- The mod connects to ReShade as a ReShade add-on and runs DLSS / FSR underneath ReShade, so your ReShade effects are applied on top of the upscaled image. ReShade's **Add-ons** tab lists it as "Relink Upscaler (relink_hook)". The mod's menu shows a green line, "dxgi.dll (ReShade) detected: DLSS / FSR run underneath it".
+- **Depth effects** (ambient occlusion such as MXAO, depth of field, ...): the game renders at a lower resolution with DLSS / FSR, and ReShade's default depth detection rejects the game's depth buffer at some quality levels. The effects then draw shapes that stay fixed on screen. To prevent this, the mod changes one ReShade setting, "Aspect ratio heuristic", to **"Multiples of resolution"**, ReShade's own option for DLSS and resolution scaling. It only changes ReShade's default. If you set this option yourself to anything else, your choice is kept.
+- **Menu key:** see "Menu key" above. If both use the same key, this mod's menu moves to Insert while ReShade is installed.
+- If the mod cannot connect to ReShade (for example a very old ReShade without add-on support), the game still starts normally. DLSS / FSR then stay off, the game keeps its own anti-aliasing, and the menu names the file in the way. Removing ReShade's DLL brings DLSS / FSR back.
+- Older versions of this mod (v20 and earlier) crashed at start with ReShade installed.
+
+## Using it with other mods
+
+- **Another mod also ships a `dinput8.dll`, or you use an ASI loader:** rename this mod's `dinput8.dll` to `relink_upscaler.asi` and put it wherever your loader looks for plugins. Keep the other 3 files in the game folder. The mod never loads another mod's files itself.
+- **ASI loader installed as `winmm.dll`** (GBFRelinkFix ships Ultimate ASI Loader under this name, according to its readme): keep this mod as `dinput8.dll`; no renaming needed.
+- **Installed twice by mistake** (for example as both `dinput8.dll` and an `.asi`): only one copy runs, the other does nothing, and the log says so.
+- **Don't combine it with another upscaler or anti-aliasing mod** (DLSS/FSR/XeSS swappers or TAA replacements). Both would try to replace the same image.
+- **Any other mod:** not tested and not guaranteed; see "Support" below.
+
+## Tested and known to work
+
+Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam build of the game. On that PC, in the game:
+
+- DLSS and FSR (AMD's runtime), the menu, settings saving, comparison screenshots (F8).
+- **ReShade 6.7.3** installed as `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects: no upscaling failures, depth effects follow the camera, and ReShade's Home key opens only ReShade's overlay.
+- **Ultimate ASI Loader 10.1.2**, both ways: the loader as `dinput8.dll` with this mod as `relink_upscaler.asi`, and the loader as `winmm.dll` with this mod as `dinput8.dll`.
+
+**Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, Linux / Steam Deck, online co-op, other ReShade versions or setups, and any other mod or tool.
+
+## Known limits
+
+- **Game updates:** after an update that changes the game's executable, DLSS / FSR switch themselves off until the mod is updated (see "Game updates").
+- **Another upscaler or anti-aliasing mod** conflicts with this one.
+- **The menu key is hidden from the game**, so a key the game uses stops working in game while it is the menu key.
+
+## Support: please read before reporting
+
+- **No log, no investigation.** A report without `relink_hook.log` cannot be looked into: the log is the only way to see what happened on your PC. See "Reporting a problem" below for where to find it.
+- **No support with other mods.** Support is not guaranteed when **any** other mod that changes the game is installed: gameplay mods, trainers and cheat tools, mods that inject code or change the game in memory, other DLL or ASI mods, and mod loaders or frameworks. Skin and texture mods haven't caused problems in the author's own play, but they aren't guaranteed either. **Before you report a problem, remove your other mods and check that it still happens with only this mod installed.** Say in your report which other mods you use.
+
+## Online play
+
+The mod only changes how the image is rendered on your PC: it doesn't touch save data, game files or network traffic. It has not been tested in online co-op, and Cygames has not published a policy on mods for this game, so use it online at your own risk.
+
+## Linux / Steam Deck (Proton)
+
+Add this to the game's Steam launch options so Proton loads the mod's `dinput8.dll`:
+
+    WINEDLLOVERRIDES="dinput8=n,b" %command%
+
+On NVIDIA GPUs under Linux, also add `PROTON_ENABLE_NVAPI=1` before `%command%` for DLSS.
+Under Proton the mod uses its **built-in FSR** (FSR 3.1.4 running directly in DirectX 11, marked *experimental*), because AMD's FSR runtime needs DirectX 12 next to the game's DirectX 11, which Proton cannot connect.
+
+**Not tested on Linux or Steam Deck, and the author will not test it there** (see "How it was made and tested"). The built-in FSR was tested on Windows, including under DXVK (the DirectX-to-Vulkan layer Proton uses). Its GPU cost on a Steam Deck is unknown: the log records it once a minute (`FSR built-in: GPU ... ms per frame`). If FSR costs more than the lower render resolution saves, pick **Game TAA** in the menu.
+
+## How it was made and tested
+
+- **Made with AI.** The code, shaders port, documentation and images were produced with an AI coding assistant (Anthropic's Claude), directed and play-tested by the uploader.
+- **Tested on one Windows 11 PC only** (NVIDIA GeForce RTX 5070 Ti). It may work on other Windows PCs, AMD and Intel GPUs, Linux and Steam Deck, but **none of those are tested or guaranteed, and the uploader will not test them**. Fixes for untested systems are not promised.
+
+## Permissions
+
+Anyone may modify, fix, port or re-release this mod as they see fit. The mod's own code is under the MIT licence (`LICENSE.txt`). The NVIDIA, AMD and Dear ImGui parts stay under their own licences (`THIRD_PARTY_NOTICES.txt`); in particular, `nvngx_dlss.dll` may only be redistributed as part of a mod or app under NVIDIA's terms.
+
+## Credits
+
+This is an unofficial mod, not made or endorsed by Cygames, NVIDIA or AMD. It uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) and Dear ImGui (Omar Cornut). Their licences are in `THIRD_PARTY_NOTICES.txt`. NVIDIA, GeForce RTX and DLSS are trademarks of NVIDIA Corporation; AMD, FidelityFX and FSR are trademarks of Advanced Micro Devices, Inc.
+
+## Reporting a problem
+
+1. Quit the game normally (if it crashed, just start reading here).
+2. In the game folder (Steam → right-click the game → Manage → Browse local files) you will find:
+   - `relink_hook.log`: the last session;
+   - `relink_hook.prev.log`: the session before it. **If the game crashed and you started it again, attach this one too**, since the new session replaced `relink_hook.log`.
+3. Attach the log file(s) to your report on the mod page. **Reports without a log can't be looked into.** Also say:
+   - what you saw (crash, black screen, blurry image, menu doesn't open...) and when;
+   - which other mods and tools you use (ReShade, ASI loader, Reloaded-II, skins...), and whether the problem still happens without them;
+   - if you use ReShade, attach `ReShade.log` from the game folder too.
+
+On Steam Deck, the game folder is `~/.local/share/Steam/steamapps/common/Granblue Fantasy Relink/` (Desktop Mode → Dolphin file manager; show hidden files with Ctrl+H).
+
+The log contains: the mod version, your Windows/Proton version, GPU name, VRAM and driver version, the names of other DLL/ASI files in the game folder, and what the mod did. It contains no personal data beyond the game's folder path, which may include your user name.
+
+## Requirements
+
+- Windows 10/11 (tested: Windows 11 only), or Linux/Steam Deck through Proton (not tested).
+- DLSS: NVIDIA RTX 20-series or newer, recent driver.
+- FSR: on Windows, AMD's FSR runtime (DirectX 12 GPU). If it cannot run, and always under Proton, the built-in FSR is used instead; it needs a DirectX 11.0 GPU that can read 16-bit float textures from compute shaders (Steam Deck, and practically every desktop GPU since 2015). Menu → FSR → **Backend** picks one by hand. Tested on NVIDIA only.
+- Game: the current Steam build (26700131). See "Game updates".

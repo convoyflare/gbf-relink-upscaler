@@ -1,0 +1,746 @@
+// Mimics the game's D3D11 usage closely enough to exercise relink_hook:
+// imports dinput8!DirectInput8Create and d3d11!D3D11CreateDevice, then issues a
+// fullscreen Draw(4) with the TAA binding pattern (2 RTVs, 2 depth SRVs, 1 RG16F SRV).
+#include <windows.h>
+#include <d3d11_3.h>
+#include <dxgi1_2.h>
+#include <d3dcompiler.h>
+#include <cstdio>
+#include <cmath>
+#include <vector>
+#include <algorithm>
+#include <string>
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "d3dcompiler.lib")
+
+static const char* kHlsl = R"(
+Texture2D<float4> tCol : register(t0); Texture2D<float4> tHis : register(t1);
+Texture2D<float>  tZ0  : register(t2); Texture2D<float>  tZ1  : register(t3);
+Texture2D<float2> tMv  : register(t4);
+float4 VS(uint id : SV_VertexID) : SV_Position {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+struct O { float4 a : SV_Target0; float4 b : SV_Target1; };
+O PS(float4 p : SV_Position) {
+    int3 c = int3(p.xy, 0);
+    O o; o.a = tHis.Load(c) + float4(tMv.Load(c), tZ0.Load(c) - tZ1.Load(c), 0);
+    o.b = tCol.Load(c); return o;
+}
+O PSNoTex(float4 p : SV_Position) { O o; o.a = 0; o.b = 1; return o; }
+)";
+
+static ID3DBlob* Compile(const char* entry, const char* target)
+{
+    ID3DBlob* b = nullptr; ID3DBlob* err = nullptr;
+    if (FAILED(D3DCompile(kHlsl, strlen(kHlsl), "fake", nullptr, nullptr, entry, target, 0, 0, &b, &err))) {
+        printf("shader %s failed: %s\n", entry, err ? (const char*)err->GetBufferPointer() : "?"); exit(2);
+    }
+    return b;
+}
+
+extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
+
+static ID3D11Texture2D* Tex(ID3D11Device* d, DXGI_FORMAT f, UINT bind, UINT w = 64, UINT h = 32)
+{
+    D3D11_TEXTURE2D_DESC t{}; t.Width = w; t.Height = h; t.MipLevels = 1; t.ArraySize = 1; t.Format = f;
+    t.SampleDesc.Count = 1; t.Usage = D3D11_USAGE_DEFAULT; t.BindFlags = bind;
+    ID3D11Texture2D* r = nullptr; d->CreateTexture2D(&t, nullptr, &r); return r;
+}
+
+// dlss mode: the game's frame structure at small scale. On a deferred context: TAA-shaped draw at 960x540
+// (RTVs: R11G11B10 history + RGBA8 output B), then the "TUP" draw reading B into a 1920x1080 target C, then a
+// HUD quad on C. The list runs on the immediate context, C is copied to a 1920x1080 flip swapchain.
+static const char* kHlslDlss = R"(
+Texture2D<float4> tCol : register(t0); Texture2D<float4> tHis : register(t1);
+Texture2D<float>  tZ0  : register(t2); Texture2D<float>  tZ1  : register(t3);
+Texture2D<float2> tMv  : register(t4); Texture2D<float4> tTup : register(t8);
+float4 VS(uint id : SV_VertexID) : SV_Position {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+struct O { float4 a : SV_Target0; float4 b : SV_Target1; };
+O PSTaa(float4 p : SV_Position) { int3 c = int3(p.xy, 0); O o; o.a = tHis.Load(c) * 0 + tZ0.Load(c) * 0 + tZ1.Load(c) * 0 + float4(tMv.Load(c), 0, 0) * 0; o.b = tCol.Load(c); return o; }
+float4 PSTup(float4 p : SV_Position) : SV_Target { return tTup.Load(int3(p.xy * 0.5, 0)); }
+float4 VSHud(uint id : SV_VertexID) : SV_Position { float2 uv = float2(id & 1, id >> 1); return float4(uv * 0.2 + float2(0.75, 0.75), 0, 1); }
+float4 PSHud(float4 p : SV_Position) : SV_Target { return float4(1, 0.8, 0.2, 1); }
+// jit mode: the scene, aliased on purpose, rendered with the jitter of the view record (row 32, NDC) exactly as the
+// game's projection applies it: proj[0][2] = Jx, w = -z, so the content moves by (-Jx, +Jy) render pixels (y down).
+cbuffer View : register(b0) { float4 vrow[48]; };
+float4 PSPattern(float4 p : SV_Position) : SV_Target {
+    float2 J = vrow[32].xy * float2(960, 540) * 0.5;
+    float2 q = p.xy + float2(J.x, -J.y);
+    float rr = length(q - float2(480, 270));
+    bool ln = fmod(q.x + q.y, 23.0) < 2.0, ring = fmod(rr, 31.0) < 1.5;
+    float c = ln ? 230.0 / 255 : ring ? 180.0 / 255 : (40 + q.x * 60 / 960) / 255;
+    return float4(ln ? 60.0 / 255 : c, ring ? 1 : c, c, 1);
+}
+)";
+
+static float HaltonF(int i, int b) { float f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i /= b; } return r; }
+
+static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
+{
+    auto compile = [](const char* entry, const char* target) {
+        ID3DBlob* b = nullptr; ID3DBlob* err = nullptr;
+        if (FAILED(D3DCompile(kHlslDlss, strlen(kHlslDlss), "fake_dlss", nullptr, nullptr, entry, target, 0, 0, &b, &err))) {
+            printf("shader %s failed: %s\n", entry, err ? (const char*)err->GetBufferPointer() : "?"); exit(2);
+        }
+        return b;
+    };
+    ID3D11Device3* d3 = nullptr; ID3D11DeviceContext3* rec = nullptr;
+    if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device3), (void**)&d3)) || FAILED(d3->CreateDeferredContext3(0, &rec))) { printf("no Device3\n"); return 1; }
+    ID3D11DeviceContext3* rec2 = nullptr; d3->CreateDeferredContext3(0, &rec2); // TUP sometimes recorded here (the game does)
+    d3->Release();
+
+    WNDCLASSEXW wc{ sizeof(wc) }; wc.lpfnWndProc = DefWindowProcW; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"fake_game_dlss";
+    RegisterClassExW(&wc);
+    RECT r{ 0, 0, 960, 540 }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"fake_game dlss test", WS_OVERLAPPEDWINDOW, 40, 40, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
+    ShowWindow(wnd, SW_SHOWNOACTIVATE);
+    IDXGIFactory2* f = nullptr; CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&f);
+    DXGI_SWAP_CHAIN_DESC1 sd{}; sd.Width = 1920; sd.Height = 1080; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    IDXGISwapChain1* sc = nullptr;
+    HRESULT hr = f->CreateSwapChainForHwnd(dev, wnd, &sd, nullptr, nullptr, &sc); f->Release();
+    printf("dlss mode: swapchain 0x%08lX\n", hr);
+    if (FAILED(hr)) return 1;
+
+    const UINT RW = 960, RH = 540, OW = 1920, OH = 1080;
+    // colour: thin diagonal lines + rings (aliasing-heavy), so the upscaled result is recognisable
+    static UINT32 px[RH][RW];
+    for (UINT y = 0; y < RH; ++y) for (UINT x = 0; x < RW; ++x) {
+        float dx = x - RW / 2.0f, dy = y - RH / 2.0f; float rr = sqrtf(dx * dx + dy * dy);
+        bool line = ((x + y) % 23) < 2, ring = fmodf(rr, 31.0f) < 1.5f;
+        UINT8 c = line ? 230 : ring ? 180 : (UINT8)(40 + (x * 60) / RW);
+        px[y][x] = 0xFF000000u | (c << 16) | ((ring ? 255 : c) << 8) | (line ? 60 : c);
+    }
+    auto tex = [&](DXGI_FORMAT fm, UINT bind, UINT w, UINT h, const void* data, UINT pitch) {
+        D3D11_TEXTURE2D_DESC t{}; t.Width = w; t.Height = h; t.MipLevels = 1; t.ArraySize = 1; t.Format = fm;
+        t.SampleDesc.Count = 1; t.Usage = D3D11_USAGE_DEFAULT; t.BindFlags = bind;
+        D3D11_SUBRESOURCE_DATA s{ data, pitch, 0 }; ID3D11Texture2D* o = nullptr;
+        HRESULT h2 = dev->CreateTexture2D(&t, data ? &s : nullptr, &o); if (FAILED(h2)) printf("tex fmt %d failed 0x%08lX\n", (int)fm, h2);
+        return o;
+    };
+    auto col = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE, RW, RH, px, RW * 4);
+    auto his = tex(DXGI_FORMAT_R11G11B10_FLOAT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
+    auto hisOut = tex(DXGI_FORMAT_R11G11B10_FLOAT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
+    auto z0 = tex(DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, RW, RH, nullptr, 0);
+    auto z1 = tex(DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, RW, RH, nullptr, 0);
+    auto mot = tex(DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
+    auto B = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
+    auto C = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, OW, OH, nullptr, 0);
+    ID3D11RenderTargetView *rtvTaa[2], *rtvC, *rtvMot;
+    dev->CreateRenderTargetView(hisOut, nullptr, &rtvTaa[0]); dev->CreateRenderTargetView(B, nullptr, &rtvTaa[1]);
+    dev->CreateRenderTargetView(C, nullptr, &rtvC); dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
+    D3D11_DEPTH_STENCIL_VIEW_DESC dsd{}; dsd.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT; dsd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    ID3D11DepthStencilView* dsv; dev->CreateDepthStencilView(z0, &dsd, &dsv);
+    D3D11_SHADER_RESOURCE_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS; dv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; dv.Texture2D.MipLevels = 1;
+    ID3D11ShaderResourceView* srv[5]; ID3D11ShaderResourceView* srvB;
+    dev->CreateShaderResourceView(col, nullptr, &srv[0]); dev->CreateShaderResourceView(his, nullptr, &srv[1]);
+    dev->CreateShaderResourceView(z0, &dv, &srv[2]); dev->CreateShaderResourceView(z1, &dv, &srv[3]);
+    dev->CreateShaderResourceView(mot, nullptr, &srv[4]); dev->CreateShaderResourceView(B, nullptr, &srvB);
+    ID3D11VertexShader *vs, *vsHud; ID3D11PixelShader *psTaa, *psTup, *psHud;
+    ID3DBlob* b = compile("VS", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs);
+    b = compile("VSHud", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsHud);
+    b = compile("PSTaa", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psTaa);
+    b = compile("PSTup", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psTup);
+    b = compile("PSHud", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psHud);
+    ID3D11PixelShader* psPat = nullptr;
+    b = compile("PSPattern", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPat);
+    // jit mode: colour rendered every frame (srvJ[0]); view record in a 64 KB ring like the game's (Map on the immediate
+    // context, 768-byte window bound with VSSetConstantBuffers1 on the recording context)
+    auto colJ = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
+    ID3D11RenderTargetView* rtvJ; dev->CreateRenderTargetView(colJ, nullptr, &rtvJ);
+    ID3D11ShaderResourceView* srvJ[5]; for (int i = 0; i < 5; ++i) srvJ[i] = srv[i];
+    dev->CreateShaderResourceView(colJ, nullptr, &srvJ[0]);
+    D3D11_BUFFER_DESC rbd{ 65536, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
+    ID3D11Buffer* ring = nullptr; dev->CreateBuffer(&rbd, nullptr, &ring);
+    const char* nojitEnv = getenv("FAKE_NOJIT"); const bool contentJit = !(nojitEnv && *nojitEnv == '1');
+    auto writeRing = [&](int f) -> UINT {
+        const UINT slot = f % 64;
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (FAILED(ctx->Map(ring, 0, slot ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &m))) { printf("ring Map failed\n"); return 0; }
+        float* v = (float*)((UINT8*)m.pData + slot * 1024); memset(v, 0, 768);
+        const int i = f & 63, ip = (f - 1) & 63;
+        const float jx = contentJit ? HaltonF(i, 2) - 0.5f : 0, jy = contentJit ? HaltonF(i, 3) - 0.5f : 0; // engine table, pixels (y up)
+        v[16] = 1.2f; v[21] = 2.1f; v[26] = -1; v[27] = -0.1f; v[30] = -1; // proj like the game's (w = -z)
+        v[128] = 2 * jx / RW; v[129] = 2 * jy / RH; v[18] = v[128]; v[22] = v[129];
+        v[130] = 2 * (HaltonF(ip, 2) - 0.5f) / RW; v[131] = 2 * (HaltonF(ip, 3) - 0.5f) / RH;
+        // camera: drifts 0.02 units per frame, then cuts at frame 120 (jumps 30 units and turns 90 degrees)
+        auto cam = [](int k, float* pos, float* fwd) {
+            pos[0] = 10 + 0.02f * k + (k >= 120 ? 30.0f : 0.0f); pos[1] = 2; pos[2] = 5;
+            fwd[0] = k >= 120 ? 1.0f : 0.0f; fwd[1] = 0; fwd[2] = k >= 120 ? 0.0f : 1.0f; };
+        float cp[3], cf[3], pp[3], pf[3]; cam(f, cp, cf); cam(f - 1, pp, pf);
+        v[50] = cf[0]; v[54] = cf[1]; v[58] = cf[2]; v[51] = cp[0]; v[55] = cp[1]; v[59] = cp[2];   // invView
+        v[115] = f == 120 ? cp[0] : pp[0]; v[119] = pp[1]; v[123] = pp[2];                        // prevInvView
+        ctx->Unmap(ring, 0);
+        return slot * 64; // first constant (1024 bytes = 64 constants)
+    };
+    const char* outDir = getenv("JIT_OUT");
+    ID3D11Texture2D* stg = nullptr;
+    { D3D11_TEXTURE2D_DESC t{}; t.Width = OW; t.Height = OH; t.MipLevels = 1; t.ArraySize = 1; t.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+      t.SampleDesc.Count = 1; t.Usage = D3D11_USAGE_STAGING; t.CPUAccessFlags = D3D11_CPU_ACCESS_READ; dev->CreateTexture2D(&t, nullptr, &stg); }
+    UINT16 idx[6] = { 0, 1, 2, 2, 1, 3 };
+    D3D11_BUFFER_DESC bd{ sizeof(idx), D3D11_USAGE_DEFAULT, D3D11_BIND_INDEX_BUFFER, 0, 0, 0 };
+    D3D11_SUBRESOURCE_DATA ibd{ idx, 0, 0 }; ID3D11Buffer* ib; dev->CreateBuffer(&bd, &ibd, &ib);
+    D3D11_VIEWPORT vpR{ 0, 0, (float)RW, (float)RH, 0, 1 }, vpO{ 0, 0, (float)OW, (float)OH, 0, 1 };
+
+    // the engine's view constant buffer (768 B): row 32 = jitter in NDC, also in proj[0][2]/[1][2]. The jitter
+    // encodes the frame number so the log shows whether each capture got its own frame's value.
+    D3D11_BUFFER_DESC cbd{ 768, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
+    ID3D11Buffer* viewCb = nullptr; dev->CreateBuffer(&cbd, nullptr, &viewCb);
+    auto writeView = [&](ID3D11DeviceContext* c, int f) {
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (FAILED(c->Map(viewCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { printf("view cb Map failed\n"); return; }
+        float* v = (float*)m.pData; memset(v, 0, 768);
+        float jx = ((f % 16) - 7.5f) / 16.0f, jy = ((f % 8) - 3.5f) / 8.0f; // pixels
+        v[128] = 2 * jx / RW; v[129] = 2 * jy / RH; v[18] = v[128]; v[22] = v[129];
+        c->Unmap(viewCb, 0);
+        c->VSSetConstantBuffers(0, 1, &viewCb);
+    };
+    int frames = jit ? 200 : 150;
+    { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); } // longer runs (F8 sequence test)
+    for (int fr = 0; fr < frames; ++fr) {
+        if (jit) {
+            const UINT first = writeRing(fr), num = 48;
+            rec->ClearState();
+            rec->VSSetConstantBuffers1(0, 1, &ring, &first, &num);
+            rec->PSSetConstantBuffers1(0, 1, &ring, &first, &num);
+            rec->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+            const float z[4] = {}; rec->ClearRenderTargetView(rtvMot, z);
+            rec->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            rec->VSSetShader(vs, nullptr, 0);
+            rec->OMSetRenderTargets(1, &rtvJ, nullptr); rec->RSSetViewports(1, &vpR);
+            rec->PSSetShader(psPat, nullptr, 0);
+            rec->Draw(3, 0);                                        // "G-buffer": the jittered scene
+            rec->OMSetRenderTargets(2, rtvTaa, nullptr);
+            rec->PSSetShaderResources(0, 5, srvJ);
+            rec->PSSetShader(psTaa, nullptr, 0);
+            rec->Draw(4, 0);                                        // TAA
+            ID3D11ShaderResourceView* nul5[5] = {}; rec->PSSetShaderResources(0, 5, nul5);
+            rec->OMSetRenderTargets(1, &rtvC, nullptr);
+            rec->PSSetShaderResources(8, 1, &srvB);
+            rec->PSSetShader(psTup, nullptr, 0); rec->RSSetViewports(1, &vpO);
+            rec->Draw(4, 0);                                        // TUP (DLSS replaces its result)
+            ID3D11CommandList* cl = nullptr; rec->FinishCommandList(FALSE, &cl);
+            if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); }
+            if (outDir && fr >= frames - 24 && stg) { // centre crop 640x640 of the upscaled image
+                ctx->CopyResource(stg, C);
+                D3D11_MAPPED_SUBRESOURCE m;
+                if (SUCCEEDED(ctx->Map(stg, 0, D3D11_MAP_READ, 0, &m))) {
+                    char path[MAX_PATH]; snprintf(path, sizeof(path), "%s\\jt_%03d.raw", outDir, fr);
+                    FILE* fo = fopen(path, "wb");
+                    for (UINT y = (OH - 640) / 2; fo && y < (OH + 640) / 2; ++y) fwrite((UINT8*)m.pData + y * m.RowPitch + (OW - 640) / 2 * 4, 4, 640, fo);
+                    if (fo) fclose(fo);
+                    ctx->Unmap(stg, 0);
+                }
+            }
+            ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
+            ctx->CopyResource(bb, C); bb->Release();
+            sc->Present(1, 0);
+            MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+            continue;
+        }
+        if (fr % 6 == 1) { // TUP + HUD recorded FIRST on another context, TAA afterwards; executed TAA list first (the game does this)
+            ID3D11ShaderResourceView* nb = nullptr;
+            rec2->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            rec2->VSSetShader(vs, nullptr, 0);
+            rec2->OMSetRenderTargets(1, &rtvC, nullptr);
+            rec2->PSSetShaderResources(8, 1, &srvB);
+            rec2->PSSetShader(psTup, nullptr, 0); rec2->RSSetViewports(1, &vpO);
+            rec2->Draw(4, 0);
+            rec2->PSSetShaderResources(8, 1, &nb);
+            rec2->IASetIndexBuffer(ib, DXGI_FORMAT_R16_UINT, 0);
+            rec2->VSSetShader(vsHud, nullptr, 0); rec2->PSSetShader(psHud, nullptr, 0);
+            rec2->DrawIndexed(6, 0, 0);
+            ID3D11CommandList* clTup = nullptr; rec2->FinishCommandList(FALSE, &clTup);
+            rec->ClearState();
+            writeView(rec, fr);
+            rec->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+            const float z[4] = {}; rec->ClearRenderTargetView(rtvMot, z);
+            rec->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            rec->VSSetShader(vs, nullptr, 0);
+            rec->OMSetRenderTargets(2, rtvTaa, nullptr);
+            rec->PSSetShaderResources(0, 5, srv);
+            rec->PSSetShader(psTaa, nullptr, 0); rec->RSSetViewports(1, &vpR);
+            rec->Draw(4, 0);
+            ID3D11CommandList* clTaa = nullptr; rec->FinishCommandList(FALSE, &clTaa);
+            if (clTaa) { ctx->ExecuteCommandList(clTaa, FALSE); clTaa->Release(); }
+            if (clTup) { ctx->ExecuteCommandList(clTup, FALSE); clTup->Release(); }
+            ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
+            ctx->CopyResource(bb, C); bb->Release();
+            sc->Present(1, 0);
+            MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+            continue;
+        }
+        rec->ClearState();
+        writeView(rec, fr);
+        // "scene": depth and motion written like a G-buffer pass would
+        rec->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, (fr & 1) ? 1.0f : 1.0f, 0);
+        const float zero[4] = {}; rec->ClearRenderTargetView(rtvMot, zero);
+        rec->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        rec->VSSetShader(vs, nullptr, 0);
+        // TAA
+        rec->OMSetRenderTargets(2, rtvTaa, nullptr);
+        rec->PSSetShaderResources(0, 5, srv);
+        rec->PSSetShader(psTaa, nullptr, 0); rec->RSSetViewports(1, &vpR);
+        rec->Draw(4, 0);
+        ID3D11ShaderResourceView* nul5[5] = {}; rec->PSSetShaderResources(0, 5, nul5);
+        ID3D11DeviceContext3* cur = rec;
+        if (fr % 3 == 2) { // the game sometimes ends its list right after TAA; TUP lands in the next list
+            ID3D11CommandList* early = nullptr;
+            hr = rec->FinishCommandList(FALSE, &early);
+            if (early) { ctx->ExecuteCommandList(early, FALSE); early->Release(); }
+            if (fr % 6 == 5) cur = rec2;
+            cur->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            cur->VSSetShader(vs, nullptr, 0);
+        }
+        if (fr & 1) { // another draw between TAA and TUP on alternate frames (seen in quests)
+            cur->OMSetRenderTargets(1, &rtvMot, nullptr);
+            cur->IASetIndexBuffer(ib, DXGI_FORMAT_R16_UINT, 0);
+            cur->VSSetShader(vsHud, nullptr, 0); cur->PSSetShader(psHud, nullptr, 0);
+            cur->DrawIndexed(6, 0, 0);
+            cur->VSSetShader(vs, nullptr, 0);
+        }
+        // TUP: B -> C
+        cur->OMSetRenderTargets(1, &rtvC, nullptr);
+        cur->PSSetShaderResources(8, 1, &srvB);
+        cur->PSSetShader(psTup, nullptr, 0); cur->RSSetViewports(1, &vpO);
+        cur->Draw(4, 0);
+        // HUD
+        ID3D11ShaderResourceView* nul1 = nullptr; cur->PSSetShaderResources(8, 1, &nul1);
+        cur->IASetIndexBuffer(ib, DXGI_FORMAT_R16_UINT, 0);
+        cur->VSSetShader(vsHud, nullptr, 0); cur->PSSetShader(psHud, nullptr, 0);
+        cur->DrawIndexed(6, 0, 0);
+        ID3D11CommandList* cl = nullptr;
+        hr = cur->FinishCommandList(FALSE, &cl);
+        if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); } else printf("FinishCommandList 0x%08lX\n", hr);
+        ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
+        ctx->CopyResource(bb, C); bb->Release();
+        sc->Present(1, 0);
+        MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+        if (fr == 2 || fr == frames - 1) printf("frame %d device removed reason 0x%08lX\n", fr, dev->GetDeviceRemovedReason());
+    }
+    printf("dlss mode done\n");
+    Sleep(5600);
+    return 0;
+}
+
+// modes: imm  - device from the IAT import, TAA drawn on the immediate context
+//        dyn  - a throwaway IAT device first, then the real one via GetProcAddress (bypasses the IAT hook)
+//        haz  - motion texture still bound as an RTV when set as SRV (runtime drops it)
+//        win  - imm + a window and flip swapchain from CreateDXGIFactory2, presented every frame (overlay test)
+//        def3 - IAT device, TAA recorded on a CreateDeferredContext3 context and run via ExecuteCommandList
+// mip mode: which mip level the GPU samples through three game-style samplers (anisotropic wrap, trilinear wrap,
+// trilinear clamp), drawn on a deferred context. A 256x256 texture drawn into 64x64 pixels selects mip 2; each mip
+// holds the value 10*level+5 so the result names the level. With the mod's mip bias of -1 (render scale 50%) the two
+// material samplers should land on mip 1 and the clamped one stay on mip 2.
+static void ProbeDevice() // like the game: a probe device (with a sampler) is created and released before the real one
+{
+    ID3D11Device* pd = nullptr; ID3D11DeviceContext* pc = nullptr; D3D_FEATURE_LEVEL fl;
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &pd, &fl, &pc))) return;
+    D3D11_SAMPLER_DESC sdp{}; sdp.Filter = D3D11_FILTER_ANISOTROPIC; sdp.MaxAnisotropy = 8; sdp.MaxLOD = D3D11_FLOAT32_MAX;
+    sdp.AddressU = sdp.AddressV = sdp.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+    ID3D11SamplerState* ps0 = nullptr; pd->CreateSamplerState(&sdp, &ps0);
+    if (ps0) ps0->Release();
+    pc->Release();
+    printf("probe device released (refs left %lu)\n", pd->Release());
+}
+
+static int RunMipMode(ID3D11Device* dev, ID3D11DeviceContext* ctx)
+{
+    static const char* hlsl = R"(
+Texture2D<float> t : register(t0); SamplerState s0 : register(s0), s1 : register(s1), s2 : register(s2);
+float4 VS(uint id : SV_VertexID) : SV_Position { float2 uv = float2((id << 1) & 2, id & 2); return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }
+float4 PS(float4 p : SV_Position) : SV_Target { float2 uv = p.xy / 64; return float4(t.Sample(s0, uv), t.Sample(s1, uv), t.Sample(s2, uv), 1); }
+)";
+    ID3DBlob *vb = nullptr, *pb = nullptr;
+    D3DCompile(hlsl, strlen(hlsl), "mip", nullptr, nullptr, "VS", "vs_5_0", 0, 0, &vb, nullptr);
+    D3DCompile(hlsl, strlen(hlsl), "mip", nullptr, nullptr, "PS", "ps_5_0", 0, 0, &pb, nullptr);
+    ID3D11VertexShader* vs; ID3D11PixelShader* ps;
+    dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, &vs);
+    dev->CreatePixelShader(pb->GetBufferPointer(), pb->GetBufferSize(), nullptr, &ps);
+    D3D11_TEXTURE2D_DESC td{ 256, 256, 9, 1, DXGI_FORMAT_R8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
+    static UINT8 lv[9][256 * 256]; D3D11_SUBRESOURCE_DATA sd[9];
+    for (int m = 0; m < 9; ++m) { UINT w = 256 >> m; memset(lv[m], 10 * m + 5, w * w); sd[m] = { lv[m], w, 0 }; }
+    ID3D11Texture2D* tx; dev->CreateTexture2D(&td, sd, &tx);
+    ID3D11ShaderResourceView* srv; dev->CreateShaderResourceView(tx, nullptr, &srv);
+    D3D11_SAMPLER_DESC a{}; a.Filter = D3D11_FILTER_ANISOTROPIC; a.MaxAnisotropy = 8; a.AddressU = a.AddressV = a.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+    a.ComparisonFunc = D3D11_COMPARISON_NEVER; a.MaxLOD = D3D11_FLOAT32_MAX;
+    D3D11_SAMPLER_DESC b = a; b.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; b.MaxAnisotropy = 1;
+    D3D11_SAMPLER_DESC c = b; c.AddressU = c.AddressV = c.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    ID3D11SamplerState* smp[3]; dev->CreateSamplerState(&a, &smp[0]); dev->CreateSamplerState(&b, &smp[1]); dev->CreateSamplerState(&c, &smp[2]);
+    D3D11_TEXTURE2D_DESC rd{ 64, 64, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0, 0 };
+    ID3D11Texture2D* rt; dev->CreateTexture2D(&rd, nullptr, &rt);
+    ID3D11RenderTargetView* rtv; dev->CreateRenderTargetView(rt, nullptr, &rtv);
+    rd.Usage = D3D11_USAGE_STAGING; rd.BindFlags = 0; rd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* stg; dev->CreateTexture2D(&rd, nullptr, &stg);
+    ID3D11DeviceContext* rec = nullptr; dev->CreateDeferredContext(0, &rec);
+    D3D11_VIEWPORT vp{ 0, 0, 64, 64, 0, 1 };
+    for (int f = 0; f < 60; ++f) { // ~1 s: the mod's monitor thread publishes the bias within 30 ms
+        rec->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        rec->VSSetShader(vs, nullptr, 0); rec->PSSetShader(ps, nullptr, 0);
+        rec->PSSetShaderResources(0, 1, &srv); rec->PSSetSamplers(0, 3, smp);
+        rec->OMSetRenderTargets(1, &rtv, nullptr); rec->RSSetViewports(1, &vp);
+        rec->Draw(3, 0);
+        ID3D11CommandList* cl = nullptr; rec->FinishCommandList(FALSE, &cl);
+        if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); }
+        ctx->Flush(); Sleep(16);
+    }
+    ctx->CopyResource(stg, rt);
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(ctx->Map(stg, 0, D3D11_MAP_READ, 0, &m))) { printf("mip readback failed\n"); return 1; }
+    const UINT8* px = (const UINT8*)m.pData + 32 * m.RowPitch + 32 * 4;
+    auto lvl = [](UINT8 v) { return (v - 5) / 10.0; };
+    printf("mip result: anisotropic+wrap -> mip %.1f, trilinear+wrap -> mip %.1f, trilinear+clamp -> mip %.1f\n", lvl(px[0]), lvl(px[1]), lvl(px[2]));
+    ctx->Unmap(stg, 0);
+    Sleep(5200); // let the status line report
+    return 0;
+}
+
+// RELINK_TEST_PROFILE=1 (perf mode): a sampling profiler for the frame thread. Every ~100 us the thread is suspended
+// and its instruction pointer recorded; at the end, time per module and the mod's top functions (needs its .pdb).
+#include <dbghelp.h>
+#pragma comment(lib, "dbghelp.lib")
+static volatile bool g_profRun = false;
+static std::vector<DWORD64>* g_profIps = nullptr;
+static DWORD WINAPI ProfThread(LPVOID target)
+{
+    HANDLE th = (HANDLE)target;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    LARGE_INTEGER f, t0, t; QueryPerformanceFrequency(&f);
+    while (g_profRun) {
+        QueryPerformanceCounter(&t0);
+        do { QueryPerformanceCounter(&t); } while ((t.QuadPart - t0.QuadPart) * 10000 < f.QuadPart && g_profRun);
+        if (SuspendThread(th) == (DWORD)-1) break;
+        CONTEXT c{}; c.ContextFlags = CONTEXT_CONTROL;
+        if (GetThreadContext(th, &c)) g_profIps->push_back(c.Rip);
+        ResumeThread(th);
+    }
+    return 0;
+}
+static HANDLE ProfStart()
+{
+    char ev[4]; if (!GetEnvironmentVariableA("RELINK_TEST_PROFILE", ev, 4) || ev[0] != '1') return nullptr;
+    HANDLE me = nullptr; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    g_profIps = new std::vector<DWORD64>(); g_profIps->reserve(1 << 20);
+    g_profRun = true;
+    return CreateThread(nullptr, 0, ProfThread, me, 0, nullptr);
+}
+static void ProfReport(HANDLE pt)
+{
+    if (!pt) return;
+    g_profRun = false; WaitForSingleObject(pt, INFINITE);
+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+    struct Row { std::string name; size_t n; };
+    std::vector<Row> mods, funcs;
+    auto add = [](std::vector<Row>& v, const std::string& k) { for (auto& r : v) if (r.name == k) { ++r.n; return; } v.push_back({ k, 1 }); };
+    HMODULE self = nullptr; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, L"dinput8.dll", &self);
+    for (DWORD64 ip : *g_profIps) {
+        HMODULE m = nullptr; char name[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)ip, &m)) {
+            GetModuleFileNameA(m, name, MAX_PATH);
+        }
+        const char* base = strrchr(name, '\\'); base = base ? base + 1 : name;
+        add(mods, base);
+        if (m && m == self) {
+            char buf[sizeof(SYMBOL_INFO) + 256] = {}; auto* si = (SYMBOL_INFO*)buf; si->SizeOfStruct = sizeof(SYMBOL_INFO); si->MaxNameLen = 255;
+            DWORD64 disp = 0;
+            add(funcs, SymFromAddr(GetCurrentProcess(), ip, &disp, si) ? si->Name : "?");
+        }
+    }
+    auto top = [](std::vector<Row>& v, const char* title, size_t total, int n) {
+        std::sort(v.begin(), v.end(), [](const Row& a, const Row& b) { return a.n > b.n; });
+        printf("profile %s (%zu samples):\n", title, total);
+        for (int i = 0; i < n && i < (int)v.size(); ++i) printf("  %5.1f%%  %s\n", 100.0 * v[i].n / total, v[i].name.c_str());
+    };
+    const size_t total = g_profIps->size(); size_t inSelf = 0; for (auto& r : funcs) inSelf += r.n;
+    top(mods, "by module", total, 8);
+    if (inSelf) top(funcs, "inside the mod", total, 16);
+}
+
+// perf: CPU cost of a game-sized frame, to compare with and without the mod (run the same exe in a folder without
+// dinput8.dll for the baseline). Per frame, on 3 deferred contexts like the game's workers, 600 times each: Map
+// NO_OVERWRITE of a 64 KB constant-buffer ring + Unmap, VSSetConstantBuffers1 slot 0 (48 constants, the game's view
+// window shape), PSSetShaderResources x4, PSSetSamplers x2 (one material sampler), a draw; OMSetRenderTargets every
+// 25 draws. Then FinishCommandList and ExecuteCommandList on the immediate context. Prints median and mean CPU us/frame.
+static int RunPerfMode(ID3D11Device* dev, ID3D11DeviceContext* imm)
+{
+    ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr;
+    ID3DBlob* b = Compile("VS", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs); b->Release();
+    b = Compile("PSNoTex", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &ps); b->Release();
+    ID3D11ShaderResourceView* srv[16] = {};
+    for (auto& s : srv) { ID3D11Texture2D* t = Tex(dev, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE, 16, 16); dev->CreateShaderResourceView(t, nullptr, &s); t->Release(); }
+    ID3D11RenderTargetView* rtv[2] = {};
+    for (auto& r : rtv) { ID3D11Texture2D* t = Tex(dev, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET, 64, 64); dev->CreateRenderTargetView(t, nullptr, &r); t->Release(); }
+    ID3D11SamplerState* smp[2] = {};
+    {
+        D3D11_SAMPLER_DESC d{}; d.Filter = D3D11_FILTER_ANISOTROPIC; d.MaxAnisotropy = 8; d.AddressU = d.AddressV = d.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        d.MaxLOD = D3D11_FLOAT32_MAX; dev->CreateSamplerState(&d, &smp[0]); // material: gets the mip bias
+        d.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; d.AddressU = d.AddressV = d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; d.MaxAnisotropy = 1;
+        dev->CreateSamplerState(&d, &smp[1]);                                // post-processing: unchanged
+    }
+    ID3D11Buffer* ring = nullptr;
+    { D3D11_BUFFER_DESC d{}; d.ByteWidth = 65536; d.Usage = D3D11_USAGE_DYNAMIC; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; dev->CreateBuffer(&d, nullptr, &ring); }
+    ID3D11DeviceContext1* defs[3] = {};
+    for (auto& c : defs) { ID3D11DeviceContext* d = nullptr; dev->CreateDeferredContext(0, &d); d->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c); d->Release(); }
+    D3D11_VIEWPORT vp{ 0, 0, 64, 64, 0, 1 };
+    int frames = 600;
+    { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); }
+    SetThreadAffinityMask(GetCurrentThread(), 1ull << 2); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); // less noise
+    double* us = new double[frames];
+    HANDLE prof = ProfStart();
+    for (int fr = 0; fr < frames; ++fr) {
+        ULONG64 c0 = 0; QueryThreadCycleTime(GetCurrentThread(), &c0);
+        for (auto* c : defs) {
+            c->VSSetShader(vs, nullptr, 0); c->PSSetShader(ps, nullptr, 0); c->RSSetViewports(1, &vp);
+            c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            UINT off = 0;
+            for (int i = 0; i < 600; ++i) {
+                if (i % 25 == 0) c->OMSetRenderTargets(1, &rtv[(i / 25) & 1], nullptr);
+                D3D11_MAPPED_SUBRESOURCE m{};
+                if (off + 768 > 65536) off = 0;
+                if (SUCCEEDED(c->Map(ring, 0, off ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &m))) { memset((char*)m.pData + off, 0, 768); c->Unmap(ring, 0); }
+                const UINT first = off / 16, num = 48;
+                c->VSSetConstantBuffers1(0, 1, &ring, &first, &num);
+                off += 768;
+                c->PSSetShaderResources(0, 4, &srv[(i * 4) & 15]);
+                ID3D11SamplerState* s2[2] = { smp[i & 1], smp[(i + 1) & 1] };
+                c->PSSetSamplers(0, 2, s2);
+                if (i & 1) c->Draw(36, 0); else c->DrawIndexed(36, 0, 0);
+            }
+            ID3D11CommandList* cl = nullptr;
+            c->FinishCommandList(FALSE, &cl);
+            imm->ExecuteCommandList(cl, FALSE); cl->Release();
+        }
+        imm->Flush();
+        ULONG64 c1 = 0; QueryThreadCycleTime(GetCurrentThread(), &c1);
+        us[fr] = (c1 - c0) / 1000.0; // kcycles spent by this thread (no GPU waits, no preemption)
+        if ((fr & 15) == 15) { // let the GPU drain now and then so queues do not grow without bound
+            D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 }; ID3D11Query* q = nullptr; dev->CreateQuery(&qd, &q);
+            imm->End(q); while (imm->GetData(q, nullptr, 0, 0) == S_FALSE) Sleep(0); q->Release();
+        }
+    }
+    ProfReport(prof);
+    const int skip = frames / 6; // warm-up (hook install, sampler copies)
+    std::vector<double> v(us + skip, us + frames);
+    std::sort(v.begin(), v.end());
+    double mean = 0; for (double x : v) mean += x; mean /= v.size();
+    printf("perf: %d frames, CPU per frame: min %.0f kcycles, median %.0f kcycles, mean %.0f kcycles, p95 %.0f kcycles (1800 draws, 1800 Map, 1800 SRV binds, 1800 sampler binds, 72 RT binds, 3 command lists)\n",
+           (int)v.size(), v[0], v[v.size() / 2], mean, v[v.size() * 95 / 100]);
+    delete[] us;
+    return 0;
+}
+
+int main(int argc, char** argv)
+{
+    // keep the dinput8 import alive (this is what loads the proxy)
+    volatile auto keep = &DirectInput8Create; (void)keep;
+    const char* mode = argc > 1 ? argv[1] : "imm";
+    printf("mode %s\n", mode);
+    { // RELINK_TEST_LOADASI=<file>: load a DLL first thing, the way an ASI loader loads its plugins
+        wchar_t asi[MAX_PATH];
+        if (GetEnvironmentVariableW(L"RELINK_TEST_LOADASI", asi, MAX_PATH)) printf("loaded %ls as a plugin: %s\n", asi, LoadLibraryW(asi) ? "ok" : "FAILED");
+    }
+    { // RELINK_TEST_DINPUT=1: create DirectInput + a keyboard device through the game's import, like the game does
+        wchar_t ev[4];
+        if (GetEnvironmentVariableW(L"RELINK_TEST_DINPUT", ev, 4) && ev[0] == L'1') {
+            static const GUID iid = { 0xBF798031, 0x483A, 0x4DA2, { 0xAA, 0x99, 0x5D, 0x64, 0xED, 0x36, 0x97, 0x00 } }; // IID_IDirectInput8W
+            static const GUID kb = { 0x6F1D2B61, 0xD5A0, 0x11CF, { 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };  // GUID_SysKeyboard
+            void* di = nullptr;
+            HRESULT h = DirectInput8Create(GetModuleHandleW(nullptr), 0x0800, iid, &di, nullptr);
+            void* dev = nullptr; HRESULT hd = E_FAIL;
+            if (SUCCEEDED(h) && di) hd = ((HRESULT(STDMETHODCALLTYPE*)(void*, REFGUID, void**, void*))(*(void***)di)[3])(di, kb, &dev, nullptr);
+            printf("DirectInput8Create 0x%08lX, keyboard device 0x%08lX\n", h, hd);
+        }
+    }
+
+    if (!strcmp(mode, "mip")) ProbeDevice(); // the game creates and releases probe devices first
+    ID3D11Device* dev; ID3D11DeviceContext* ctx; D3D_FEATURE_LEVEL fl;
+    // FAKE_D3D_DEBUG=1: D3D11 debug layer (needs the Windows "Graphics Tools" feature); dlss/jit modes print its
+    // errors and warnings at the end, grouped by message
+    UINT devFlags = 0;
+    { char ev[4]; if (GetEnvironmentVariableA("FAKE_D3D_DEBUG", ev, 4) && ev[0] == '1') devFlags = D3D11_CREATE_DEVICE_DEBUG; }
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, devFlags, nullptr, 0, D3D11_SDK_VERSION, &dev, &fl, &ctx);
+    printf("D3D11CreateDevice 0x%08lX%s\n", hr, devFlags ? " (debug layer)" : "");
+    if (FAILED(hr)) return 1;
+    ID3D11InfoQueue* iq = nullptr;
+    if (devFlags && SUCCEEDED(dev->QueryInterface(__uuidof(ID3D11InfoQueue), (void**)&iq))) iq->SetMessageCountLimit(100000);
+    auto debugReport = [&](int rc) {
+        if (!iq) return rc;
+        std::vector<std::pair<int, std::string>> seen; // message id -> first text; count kept in a parallel vector
+        std::vector<int> counts;
+        int errors = 0, warnings = 0;
+        const UINT64 n = iq->GetNumStoredMessages();
+        for (UINT64 i = 0; i < n; ++i) {
+            SIZE_T len = 0; iq->GetMessage(i, nullptr, &len);
+            std::vector<char> buf(len); auto* msg = (D3D11_MESSAGE*)buf.data();
+            if (FAILED(iq->GetMessage(i, msg, &len)) || msg->Severity > D3D11_MESSAGE_SEVERITY_WARNING) continue;
+            (msg->Severity == D3D11_MESSAGE_SEVERITY_WARNING ? warnings : errors)++;
+            size_t k = 0; while (k < seen.size() && seen[k].first != (int)msg->ID) ++k;
+            if (k == seen.size()) { seen.emplace_back((int)msg->ID, std::string(msg->pDescription, msg->DescriptionByteLength ? msg->DescriptionByteLength - 1 : 0)); counts.push_back(0); }
+            counts[k]++;
+        }
+        printf("debug layer: %d errors, %d warnings, %d distinct (of %llu stored messages)\n", errors, warnings, (int)seen.size(), n);
+        for (size_t k = 0; k < seen.size() && k < 40; ++k) printf("  [%d x%d] %.400s\n", seen[k].first, counts[k], seen[k].second.c_str());
+        iq->Release();
+        return rc;
+    };
+    if (!strcmp(mode, "dlss")) return debugReport(RunDlssMode(dev, ctx, false));
+    if (!strcmp(mode, "jit")) return debugReport(RunDlssMode(dev, ctx, true));
+    if (!strcmp(mode, "mip")) return RunMipMode(dev, ctx);
+    if (!strcmp(mode, "perf")) return RunPerfMode(dev, ctx);
+    if (!strcmp(mode, "dyn")) {
+        ctx->Release(); dev->Release();
+        auto f = (decltype(&D3D11CreateDevice))GetProcAddress(GetModuleHandleA("d3d11.dll"), "D3D11CreateDevice");
+        hr = f(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, &fl, &ctx);
+        printf("dynamic D3D11CreateDevice 0x%08lX\n", hr);
+        if (FAILED(hr)) return 1;
+    }
+    ID3D11DeviceContext* rec = ctx; // context the frame is recorded on
+    if (!strcmp(mode, "def3")) {
+        ID3D11Device3* d3 = nullptr; ID3D11DeviceContext3* c3 = nullptr;
+        if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device3), (void**)&d3)) || FAILED(d3->CreateDeferredContext3(0, &c3))) { printf("no Device3\n"); return 1; }
+        rec = c3; d3->Release();
+        printf("recording on deferred context %p\n", rec);
+    }
+    ID3D11DeviceContext* def = nullptr; dev->CreateDeferredContext(0, &def);
+
+    // win: window + swapchain the way the game makes them (CreateDXGIFactory2 -> CreateSwapChainForHwnd)
+    IDXGISwapChain1* sc = nullptr; ID3D11RenderTargetView* bbRtv = nullptr; HWND wnd = nullptr;
+    if (!strcmp(mode, "win")) {
+        WNDCLASSEXW wc{ sizeof(wc) }; wc.lpfnWndProc = DefWindowProcW; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"fake_game";
+        RegisterClassExW(&wc);
+        RECT r{ 0, 0, 960, 540 }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+        wnd = CreateWindowExW(0, L"fake_game", L"fake_game overlay test", WS_OVERLAPPEDWINDOW, 40, 40, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
+        ShowWindow(wnd, SW_SHOWNOACTIVATE);
+        IDXGIFactory2* f = nullptr;
+        hr = CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&f);
+        DXGI_SWAP_CHAIN_DESC1 d{}; d.Width = 960; d.Height = 540; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
+        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 2; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        hr = f->CreateSwapChainForHwnd(dev, wnd, &d, nullptr, nullptr, &sc);
+        printf("CreateSwapChainForHwnd 0x%08lX\n", hr);
+        f->Release();
+        if (FAILED(hr)) return 1;
+        ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
+        dev->CreateRenderTargetView(bb, nullptr, &bbRtv); bb->Release();
+    }
+
+    // RTVs
+    auto rt0 = Tex(dev, DXGI_FORMAT_R11G11B10_FLOAT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+    auto rt1 = Tex(dev, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET);
+    ID3D11RenderTargetView* rtv[2]; dev->CreateRenderTargetView(rt0, nullptr, &rtv[0]); dev->CreateRenderTargetView(rt1, nullptr, &rtv[1]);
+
+    // SRVs: colour, history, depth, prev depth, motion
+    auto col = Tex(dev, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE);
+    auto his = Tex(dev, DXGI_FORMAT_R11G11B10_FLOAT, D3D11_BIND_SHADER_RESOURCE);
+    auto dz0 = Tex(dev, DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE);
+    auto dz1 = Tex(dev, DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE);
+    // motion texture with a known gradient so the dump can be verified
+    D3D11_TEXTURE2D_DESC mt{}; mt.Width = 64; mt.Height = 32; mt.MipLevels = 1; mt.ArraySize = 1; mt.Format = DXGI_FORMAT_R16G16_FLOAT;
+    mt.SampleDesc.Count = 1; mt.Usage = D3D11_USAGE_DEFAULT; mt.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    static UINT16 px[32][64][2];
+    auto half = [](float f) { UINT32 b = *(UINT32*)&f; return (UINT16)(((b >> 16) & 0x8000) | ((((b >> 23) & 0xff) - 112) << 10) | ((b >> 13) & 0x3ff)); };
+    for (int y = 0; y < 32; ++y) for (int x = 0; x < 64; ++x) { px[y][x][0] = half(0.25f + x / 256.0f); px[y][x][1] = half(0.25f + y / 256.0f); }
+    D3D11_SUBRESOURCE_DATA sd{ px, 64 * 4, 0 };
+    ID3D11Texture2D* mot; dev->CreateTexture2D(&mt, &sd, &mot);
+    ID3D11RenderTargetView* rtvMot; dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
+    const bool haz = !strcmp(mode, "haz"); // motion still bound as an RTV when it is set as an SRV
+
+    D3D11_SHADER_RESOURCE_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
+    dv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; dv.Texture2D.MipLevels = 1;
+    ID3D11ShaderResourceView* srv[5];
+    dev->CreateShaderResourceView(col, nullptr, &srv[0]);
+    dev->CreateShaderResourceView(his, nullptr, &srv[1]);
+    dev->CreateShaderResourceView(dz0, &dv, &srv[2]);
+    dev->CreateShaderResourceView(dz1, &dv, &srv[3]);
+    dev->CreateShaderResourceView(mot, nullptr, &srv[4]);
+
+    // real pipeline so the driver gets valid work
+    ID3DBlob* vsb = Compile("VS", "vs_5_0"); ID3DBlob* psb = Compile("PS", "ps_5_0"); ID3DBlob* ps2b = Compile("PSNoTex", "ps_5_0");
+    ID3D11VertexShader* vs; ID3D11PixelShader* ps; ID3D11PixelShader* ps2;
+    dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &vs);
+    dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &ps);
+    dev->CreatePixelShader(ps2b->GetBufferPointer(), ps2b->GetBufferSize(), nullptr, &ps2);
+    UINT16 idx[6] = { 0, 1, 2, 0, 2, 1 };
+    D3D11_BUFFER_DESC bd{ sizeof(idx), D3D11_USAGE_DEFAULT, D3D11_BIND_INDEX_BUFFER, 0, 0, 0 };
+    D3D11_SUBRESOURCE_DATA id{ idx, 0, 0 }; ID3D11Buffer* ib; dev->CreateBuffer(&bd, &id, &ib);
+    D3D11_VIEWPORT vp{ 0, 0, 64, 32, 0, 1 };
+    auto bindPipeline = [&](ID3D11DeviceContext* c, ID3D11PixelShader* p) {
+        c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c->IASetIndexBuffer(ib, DXGI_FORMAT_R16_UINT, 0);
+        c->VSSetShader(vs, nullptr, 0); c->PSSetShader(p, nullptr, 0); c->RSSetViewports(1, &vp);
+    };
+
+    void** vt = *(void***)ctx;
+    HMODULE d3d = GetModuleHandleA("d3d11.dll"), me = GetModuleHandleA("dinput8.dll");
+    auto who = [&](void* p) {
+        HMODULE m = nullptr;
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)p, &m);
+        return m == me ? "HOOK" : m == d3d ? "d3d11" : "other";
+    };
+#define PROBE(tag) printf("  %-28s vt=%p Draw[13]=%p(%s) DrawIndexed[12]=%p(%s)\n", tag, *(void**)ctx, vt[13], who(vt[13]), vt[12], who(vt[12]))
+    const int kFrames = sc ? 90 : 30;
+    for (int frame = 0; frame < kFrames; ++frame) {
+        if (frame < 2) { printf("frame %d\n", frame); PROBE("start"); }
+        rec->ClearState();               // runtime may toggle slots here too
+        bindPipeline(rec, ps);
+        if (haz) { rec->OMSetRenderTargets(1, &rtvMot, nullptr); rec->PSSetShaderResources(0, 5, srv); }
+        rec->OMSetRenderTargets(2, rtv, nullptr);
+        if (!haz) rec->PSSetShaderResources(0, 5, srv);
+        if (haz && frame == 0) {
+            ID3D11ShaderResourceView* chk = nullptr; rec->PSGetShaderResources(4, 1, &chk);
+            printf("haz: t4 at draw time is %s\n", chk ? "BOUND" : "null (dropped by the runtime)");
+            if (chk) chk->Release();
+        }
+        rec->Draw(4, 0);                 // TAA-shaped draw  -> match
+        rec->Draw(3, 0);                 // same bindings    -> match
+        rec->DrawIndexed(6, 0, 0);
+        ID3D11ShaderResourceView* nul[5] = {}; rec->PSSetShaderResources(0, 5, nul);
+        rec->PSSetShader(ps2, nullptr, 0);
+        rec->OMSetRenderTargets(1, rtv, nullptr);
+        rec->Draw(4, 0);                 // 1 RTV            -> no match
+        if (rec != ctx) {
+            ID3D11CommandList* cl = nullptr;
+            HRESULT fh = rec->FinishCommandList(FALSE, &cl);
+            if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); } else printf("FinishCommandList 0x%08lX\n", fh);
+        }
+        if (sc && frame == 5) { // the game resizes its swapchain (1080p -> 4K) after the first presents
+            bbRtv->Release(); bbRtv = nullptr;
+            HRESULT rh = sc->ResizeBuffers(0, 3840, 2160, DXGI_FORMAT_UNKNOWN, 0);
+            printf("ResizeBuffers 3840x2160 0x%08lX\n", rh);
+            ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
+            dev->CreateRenderTargetView(bb, nullptr, &bbRtv); bb->Release();
+        }
+        if (sc) {
+            const float bg[4] = { 0.15f, 0.35f, 0.55f, 1 };
+            ctx->OMSetRenderTargets(1, &bbRtv, nullptr); ctx->ClearRenderTargetView(bbRtv, bg);
+            sc->Present(1, 0);
+            MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+            if (frame == 60) { // menu is open (RELINK_HOOK_MENU=1): the game's key reads must come back empty
+                auto realGetKeyState = (SHORT(WINAPI*)(int))GetProcAddress(GetModuleHandleA("user32.dll"), "GetKeyState");
+                printf("frame 60: NumLock/CapsLock via game IAT %d/%d, direct %d/%d\n", GetKeyState(VK_NUMLOCK) & 1, GetKeyState(VK_CAPITAL) & 1,
+                       realGetKeyState(VK_NUMLOCK) & 1, realGetKeyState(VK_CAPITAL) & 1);
+            }
+        } else ctx->Flush();             // stands in for Present's implicit flush
+        if (frame < 2) PROBE("after Flush");
+        if (frame < 3 || frame == kFrames - 1) printf("  frame %d device removed reason: 0x%08lX\n", frame, dev->GetDeviceRemovedReason());
+        Sleep(10);
+    }
+    if (def) {
+        bindPipeline(def, ps2);
+        def->OMSetRenderTargets(1, rtv, nullptr);
+        def->Draw(4, 0);
+        ID3D11CommandList* cl = nullptr; def->FinishCommandList(FALSE, &cl);
+        if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); }
+        def->Release();
+    }
+    printf("issued: Draw %d (+1 deferred), DrawIndexed %d, expected TAA matches %d\n", kFrames * 3, kFrames, kFrames * 2);
+    printf("draws issued; waiting for status line\n");
+    Sleep(5600);
+    return 0;
+}

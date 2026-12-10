@@ -1,0 +1,1149 @@
+// relink_hook overlay: settings menu (Insert by default; [menu] menu_key) drawn with Dear ImGui into the game's swapchain.
+//
+// Swapchain discovery: the game imports dxgi!CreateDXGIFactory2 (no D3D11CreateDeviceAndSwapChain), so we
+// IAT-hook it and also reach the factory class from the real device (fallback if the DRM stub restores the IAT
+// late). Factory slots 10 (CreateSwapChain) / 15 (CreateSwapChainForHwnd) are patched class-wide; the created
+// swapchain's vtable gets Present (8), ResizeBuffers (13), Present1 (22), ResizeBuffers1 (39).
+//
+// Input while the menu is open (the game imports all of these): DirectInput keyboard/mouse reads, user32
+// GetAsyncKeyState/GetKeyState, XInputGetState report "nothing pressed"; SetCursorPos/ClipCursor from the game are
+// held back and GetCursorPos returns the frozen position so mouse-look does not spin; window input messages are
+// swallowed. Releases (key-up, button-up) still reach the game so nothing stays stuck down.
+#define WIN32_LEAN_AND_MEAN
+#include "overlay.h"
+#include <dxgi1_4.h>
+#include <d3d11_4.h>
+#include <xinput.h>
+#include <cstdio>
+#include <cstdint>
+#include <cmath>
+#include "imgui.h"
+#include "imgui_impl_dx11.h"
+#include "imgui_impl_win32.h"
+#include "dlss.h"
+#include "fsr.h"
+#include <atomic>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
+
+// ================================================================ settings
+struct Settings {
+    int upscaler = kUpGameTAA;
+    int dlssMode = kDlssQuality;
+    int customPct = 67;
+    int preset = 0;
+    int taaPct = 100;
+    DlssCalib cal{};
+    int fsrMode = kDlssQuality;
+    int fsrCustomPct = 67;
+    int fsrSharpPct = 0;
+    char fsrVersion[48] = "auto";
+    int fsrSrgb = 1;
+    int fsrBackend = 0;                 // kFsrBackend*
+    float camNear = 0.1f, camFar = 3000.0f, fovDeg = 55.0f;
+    int mipBias = 1;                // sharper texture mips when rendering below output resolution
+    float mipBiasOffset = 0.0f;     // added to log2(render scale)
+    char menuKey[64] = "insert";    // [menu] menu_key, canonical form ("insert", "home", "insert,home", ...)
+};
+static Settings g_set;          // edited by the menu
+static Settings g_applied;      // what the hooks use (copied from g_set when no slider is being dragged)
+static volatile bool g_menuOpen = false;
+static bool g_dirty = false;
+static ULONGLONG g_dirtyTick = 0;
+
+static const char* const kUpKeys[] = { "dlss", "taa", "off", "fsr", "auto" }; // index = Upscaler value
+static const char* const kModeKeys[] = { "dlaa", "quality", "balanced", "performance", "ultra_performance", "custom" };
+static const double kModeScale[] = { 1.0, 2.0 / 3.0, 0.58, 0.5, 1.0 / 3.0, 0 };
+static const double kFsrScale[] = { 1.0, 1 / 1.5, 1 / 1.7, 0.5, 1 / 3.0, 0 };       // FSR quality modes (per-dimension ratio)
+static const char* const kFsrBackendKeys[] = { "auto", "amd_runtime", "builtin" };
+static const char* const kFsrModeKeys[] = { "native_aa", "quality", "balanced", "performance", "ultra_performance", "custom" };
+static const char* const kPresetKeys[] = { "default", "K", "J", "L", "M", "F", "E" };
+static const int kPresetValues[] = { 0, 11, 10, 12, 13, 6, 5 }; // NVSDK_NGX_DLSS_Hint_Render_Preset_* (SDK 310.9.16)
+
+static void IniPath(wchar_t* p) { swprintf_s(p, MAX_PATH, L"%s\\relink_hook.ini", g_dir); }
+
+// ================================================================ menu key ([menu] menu_key)
+// Keys that open / close the menu. Up to kMaxMenuKeys of them (menu_key=insert,home). The menu key is hidden from the
+// game's keyboard input (user32 key state, DirectInput keyboard, window key messages), so a key the game also uses does
+// nothing in the game while it is the menu key. Default: Insert (unchanged from v20).
+struct MenuKeyDef { const char* name; const char* label; int vk; uint8_t dik; };
+static const MenuKeyDef kMenuKeyDefs[] = {
+    { "insert", "Insert", VK_INSERT, 0xD2 }, { "home", "Home", VK_HOME, 0xC7 }, { "end", "End", VK_END, 0xCF },
+    { "delete", "Delete", VK_DELETE, 0xD3 }, { "pageup", "Page Up", VK_PRIOR, 0xC9 }, { "pagedown", "Page Down", VK_NEXT, 0xD1 },
+    { "pause", "Pause", VK_PAUSE, 0xC5 }, { "scrolllock", "Scroll Lock", VK_SCROLL, 0x46 },
+    { "f1", "F1", VK_F1, 0x3B }, { "f2", "F2", VK_F2, 0x3C }, { "f3", "F3", VK_F3, 0x3D }, { "f4", "F4", VK_F4, 0x3E },
+    { "f5", "F5", VK_F5, 0x3F }, { "f6", "F6", VK_F6, 0x40 }, { "f7", "F7", VK_F7, 0x41 }, { "f8", "F8", VK_F8, 0x42 },
+    { "f9", "F9", VK_F9, 0x43 }, { "f10", "F10", VK_F10, 0x44 }, { "f11", "F11", VK_F11, 0x57 }, { "f12", "F12", VK_F12, 0x58 },
+};
+static constexpr int kMaxMenuKeys = 3;
+static const MenuKeyDef* g_menuKeys[kMaxMenuKeys] = { &kMenuKeyDefs[0] };
+static volatile int g_nMenuKeys = 1;
+static char g_menuKeyLabel[96] = "Insert";
+
+// Makes keys[0..n) the menu keys and rebuilds the label ("Insert or Home"); the canonical ini form goes to `canon`.
+static void UseMenuKeys(const MenuKeyDef* const* keys, int n, char* canon, size_t canonN)
+{
+    char lab[96] = "", can[64] = "";
+    for (int i = 0; i < n; ++i) {
+        strcat_s(lab, i == 0 ? "" : (i == n - 1 ? " or " : ", ")); strcat_s(lab, keys[i]->label);
+        if (i) strcat_s(can, ","); strcat_s(can, keys[i]->name);
+    }
+    if (n < g_nMenuKeys) g_nMenuKeys = n; // shrink before the slots change (the menu key is polled on the render thread)
+    for (int i = 0; i < kMaxMenuKeys; ++i) g_menuKeys[i] = i < n ? keys[i] : nullptr;
+    g_nMenuKeys = n;
+    strcpy_s(g_menuKeyLabel, lab);
+    if (canon) strcpy_s(canon, canonN, can);
+}
+
+// Parses "insert", "home", "insert,home" (separators: comma, |, +, space; case ignored). Unknown names are skipped and
+// logged; with no valid name the default (Insert) is used. Writes the canonical form to `canon` (for the ini).
+static void SetMenuKeys(const char* spec, char* canon, size_t canonN)
+{
+    const MenuKeyDef* keys[kMaxMenuKeys] = {}; int n = 0;
+    char buf[128]; strncpy_s(buf, spec ? spec : "", _TRUNCATE);
+    char* ctx = nullptr;
+    for (char* tok = strtok_s(buf, ",|+ \t", &ctx); tok; tok = strtok_s(nullptr, ",|+ \t", &ctx)) {
+        const MenuKeyDef* k = nullptr;
+        for (const MenuKeyDef& d : kMenuKeyDefs) if (_stricmp(tok, d.name) == 0) k = &d;
+        if (!k && (_stricmp(tok, "ins") == 0)) k = &kMenuKeyDefs[0];
+        if (!k && (_stricmp(tok, "del") == 0)) k = &kMenuKeyDefs[3];
+        if (!k) { Log("relink_hook.ini: [menu] menu_key: unknown key name '%s' ignored", tok); continue; }
+        bool dup = false; for (int i = 0; i < n; ++i) dup |= keys[i] == k;
+        if (dup) continue;
+        if (n == kMaxMenuKeys) { Log("relink_hook.ini: [menu] menu_key: at most %d keys, '%s' ignored", kMaxMenuKeys, tok); continue; }
+        keys[n++] = k;
+    }
+    if (!n) { keys[n++] = &kMenuKeyDefs[0]; if (spec && spec[0]) Log("relink_hook.ini: [menu] menu_key has no usable key name, using Insert"); }
+    UseMenuKeys(keys, n, canon, canonN);
+}
+const char* Overlay_MenuKeyName() { return g_menuKeyLabel; }
+
+// ReShade's menu key (no Ctrl / Shift / Alt; default Home). ReShade reads keys before the game and blocks them while its
+// menu is open, so a key shared by both menus does not work reliably. For this session only, the mod's menu drops that
+// key (or, when it is the only one, uses Insert, or End when ReShade uses Insert). relink_hook.ini is not changed.
+static char g_menuKeyNote[160] = "";
+void Overlay_AvoidMenuKey(int vk)
+{
+    const MenuKeyDef* keys[kMaxMenuKeys] = {}; int n = 0; const MenuKeyDef* clash = nullptr;
+    for (int i = 0; i < g_nMenuKeys; ++i) {
+        if (!g_menuKeys[i]) continue;
+        if (g_menuKeys[i]->vk == vk) clash = g_menuKeys[i]; else keys[n++] = g_menuKeys[i];
+    }
+    if (!clash) return;
+    if (!n) keys[n++] = vk == VK_INSERT ? &kMenuKeyDefs[2] : &kMenuKeyDefs[0];
+    UseMenuKeys(keys, n, nullptr, 0);
+    sprintf_s(g_menuKeyNote, "%s is ReShade's menu key: this menu opens with %s while ReShade is installed.", clash->label, g_menuKeyLabel);
+    Log("menu key: %s is also ReShade's menu key; this session the menu opens with %s ([menu] menu_key unchanged)", clash->label, g_menuKeyLabel);
+}
+static bool IsMenuVk(int vk)
+{
+    for (int i = 0; i < g_nMenuKeys; ++i) if (g_menuKeys[i] && g_menuKeys[i]->vk == vk) return true;
+    return false;
+}
+static bool IsMenuDik(DWORD dik)
+{
+    for (int i = 0; i < g_nMenuKeys; ++i) if (g_menuKeys[i] && g_menuKeys[i]->dik == dik) return true;
+    return false;
+}
+static bool MenuKeyDown() // our own GetAsyncKeyState import (not the hooked game import)
+{
+    bool down = false;
+    for (int i = 0; i < g_nMenuKeys; ++i) if (g_menuKeys[i]) down |= (GetAsyncKeyState(g_menuKeys[i]->vk) & 0x8000) != 0;
+    return down;
+}
+// DirectInput keyboard filters (also used by the developer build's self-test).
+// GetDeviceState: 256-byte DIK array. While the menu is open everything reads "up"; otherwise only the menu key(s).
+static void FilterKbState(uint8_t* data, DWORD cb, bool menuOpen)
+{
+    if (menuOpen) { memset(data, 0, cb); return; }
+    for (int i = 0; i < g_nMenuKeys; ++i) if (g_menuKeys[i] && g_menuKeys[i]->dik < cb) data[g_menuKeys[i]->dik] = 0;
+}
+// GetDeviceData (buffered): DIDEVICEOBJECTDATA records of cbObj bytes, dwOfs = DIK code, dwData bit 7 = pressed.
+// Menu key events are always dropped; while the menu is open presses are dropped and other releases kept.
+static DWORD FilterKbData(uint8_t* p, DWORD n, DWORD cbObj, bool menuOpen)
+{
+    DWORD kept = 0;
+    for (DWORD i = 0; i < n; ++i) {
+        const DWORD ofs = *(DWORD*)(p + i * cbObj), val = *(DWORD*)(p + i * cbObj + 4);
+        const bool keep = !IsMenuDik(ofs) && (!menuOpen || (val & 0x80) == 0);
+        if (keep) { if (kept != i) memmove(p + kept * cbObj, p + i * cbObj, cbObj); ++kept; }
+    }
+    return kept;
+}
+
+static int KeyIndex(const char* v, const char* const* keys, int n, int def)
+{
+    for (int i = 0; i < n; ++i) if (_stricmp(v, keys[i]) == 0) return i;
+    return def;
+}
+
+static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void SaveSettings()
+{
+    wchar_t p[MAX_PATH]; IniPath(p);
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, p, L"w") != 0 || !f) { Log("could not write relink_hook.ini"); return; }
+    fprintf(f,
+        "; relink_hook settings. Change them in game in the menu (key: [menu] menu_key below); they are saved here.\n"
+        "[menu]\n"
+        "; key that opens and closes the menu: insert | home | end | delete | pageup | pagedown | pause | scrolllock | f1 .. f12\n"
+        "; Several keys: menu_key=insert,home. The menu key is hidden from the game. Takes effect at the next start.\n"
+        "menu_key=%s\n"
+        "[upscaler]\n"
+        "; mode: auto | dlss | fsr | taa | off   (auto = DLSS on NVIDIA RTX, otherwise FSR, otherwise the game's TAA)\n"
+        "mode=%s\n"
+        "; dlss_quality: dlaa | quality | balanced | performance | ultra_performance | custom\n"
+        "dlss_quality=%s\n"
+        "; render scale in percent for dlss_quality=custom (33..100)\n"
+        "dlss_custom_percent=%d\n"
+        "; dlss_preset: default | K | J | L | M (transformer) | F | E (legacy CNN, deprecated)\n"
+        "dlss_preset=%s\n"
+        "; internal render scale for the game's own TAA in percent (100 = native; lower uses the game's upscaler)\n"
+        "taa_scale_percent=%d\n"
+        "; texture detail below native resolution: 1 = texture LOD bias log2(render scale) (recommended), 0 = off\n"
+        "mip_bias=%d\n"
+        "; added to that bias: negative = sharper textures (more shimmer), positive = softer\n"
+        "mip_bias_offset=%.2f\n",
+        g_set.menuKey, kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.taaPct,
+        g_set.mipBias, g_set.mipBiasOffset);
+    fprintf(f,
+        "[fsr]\n"
+        "; quality: native_aa | quality | balanced | performance | ultra_performance | custom\n"
+        "quality=%s\n"
+        "; render scale in percent for quality=custom (33..100)\n"
+        "custom_percent=%d\n"
+        "; version: auto (newest the AMD runtime offers for this GPU) or a name listed in the menu\n"
+        "version=%s\n"
+        "; backend: auto | amd_runtime | builtin   (auto = built-in under Proton / Steam Deck, otherwise the AMD runtime,\n"
+        ";          falling back to built-in). builtin = FSR 3.1.4 run directly in DirectX 11 (experimental)\n"
+        "backend=%s\n"
+        "; sharpening 0 (off) .. 100\n"
+        "sharpening=%d\n"
+        "; 1: the colour input is gamma-encoded (default), 0: linear\n"
+        "srgb_input=%d\n"
+        "; camera guesses used by FSR's disocclusion checks (the engine's values are not read yet)\n"
+        "camera_near=%.3f\ncamera_far=%.1f\ncamera_fov_deg=%.1f\n",
+        kFsrModeKeys[g_set.fsrMode], g_set.fsrCustomPct, g_set.fsrVersion, kFsrBackendKeys[g_set.fsrBackend], g_set.fsrSharpPct, g_set.fsrSrgb,
+        g_set.camNear, g_set.camFar, g_set.fovDeg);
+    const DlssCalib& c = g_set.cal;
+    fprintf(f,
+        "[dlss_calibration]\n"
+        "; used by DLSS and FSR. Only change these if the image looks wrong (shaky edges, smearing on motion); 0 = default\n"
+        "flip_jitter_x=%d\nflip_jitter_y=%d\nflip_motion_x=%d\nflip_motion_y=%d\nno_jitter=%d\n"
+        "; depth: 0 auto-detect, 1 standard, 2 reversed\n"
+        "depth=%d\n"
+        "; added to the engine's jitter index: -1, 0 or 1\n"
+        "jitter_frame_offset=%d\n",
+        c.flipJitX, c.flipJitY, c.flipMvX, c.flipMvY, c.noJitter, c.depthMode, c.jitterFrameOffset);
+    fclose(f);
+    g_dirty = false;
+    Log("settings saved: mode=%s dlss_quality=%s custom=%d%% preset=%s taa_scale=%d%%",
+        kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.taaPct);
+}
+
+void Overlay_Init()
+{
+    wchar_t p[MAX_PATH]; IniPath(p);
+    char path[MAX_PATH * 2]; WideCharToMultiByte(CP_ACP, 0, p, -1, path, sizeof(path), nullptr, nullptr);
+    char v[64];
+    {   // menu key first: also read when the rest of the file is missing (a user who only wrote [menu])
+        char mk[128] = "";
+        const bool haveKey = GetPrivateProfileStringA("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
+        SetMenuKeys(haveKey ? mk : "insert", g_set.menuKey, sizeof(g_set.menuKey));
+        Log("menu key: %s%s", g_menuKeyLabel, haveKey ? "" : " (default)");
+        if (!haveKey && GetPrivateProfileStringA("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // v20 ini: add [menu]
+#ifdef RELINK_DEV
+        wchar_t ev[8];
+        if (DevEnv(L"RELINK_TEST_KEYFILTER", ev, 8) && ev[0] == L'1') {
+            // self-test of the menu-key filters with the configured key(s) plus a non-menu key (A, DIK 0x1E)
+            bool ok = IsMenuVk(g_menuKeys[0]->vk) && !IsMenuVk('A');
+            uint8_t st[256]; memset(st, 0x80, sizeof(st));
+            FilterKbState(st, 256, false);
+            for (int i = 0; i < g_nMenuKeys; ++i) ok &= st[g_menuKeys[i]->dik] == 0;
+            ok &= st[0x1E] == 0x80;
+            struct Rec { DWORD ofs, data, ts, seq; UINT_PTR app; } recs[4] = {
+                { g_menuKeys[0]->dik, 0x80 }, { 0x1E, 0x80 }, { g_menuKeys[0]->dik, 0x00 }, { 0x1E, 0x00 } };
+            DWORD k = FilterKbData((uint8_t*)recs, 4, sizeof(Rec), false);
+            ok &= k == 2 && recs[0].ofs == 0x1E && recs[0].data == 0x80 && recs[1].ofs == 0x1E && recs[1].data == 0;
+            struct Rec r2[2] = { { 0x1E, 0x80 }, { 0x1E, 0x00 } };
+            k = FilterKbData((uint8_t*)r2, 2, sizeof(Rec), true);
+            ok &= k == 1 && r2[0].data == 0;
+            Log("key filter self-test (%s): %s", g_menuKeyLabel, ok ? "OK" : "FAILED");
+        }
+#endif
+    }
+    if (GetPrivateProfileStringA("upscaler", "mode", "", v, sizeof(v), path)) {
+        g_set.upscaler = KeyIndex(v, kUpKeys, 5, kUpAuto);
+        GetPrivateProfileStringA("upscaler", "dlss_quality", "quality", v, sizeof(v), path);
+        g_set.dlssMode = KeyIndex(v, kModeKeys, kDlssModeCount, kDlssQuality);
+        g_set.customPct = Clamp((int)GetPrivateProfileIntA("upscaler", "dlss_custom_percent", 67, path), 33, 100);
+        GetPrivateProfileStringA("upscaler", "dlss_preset", "default", v, sizeof(v), path);
+        g_set.preset = KeyIndex(v, kPresetKeys, 7, 0);
+        g_set.taaPct = Clamp((int)GetPrivateProfileIntA("upscaler", "taa_scale_percent", 100, path), 33, 100);
+        g_set.mipBias = GetPrivateProfileIntA("upscaler", "mip_bias", 1, path) != 0;
+        { char b[32]; GetPrivateProfileStringA("upscaler", "mip_bias_offset", "0", b, sizeof(b), path);
+          float x = (float)atof(b); g_set.mipBiasOffset = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x; }
+        DlssCalib& c = g_set.cal;
+        c.flipJitX = GetPrivateProfileIntA("dlss_calibration", "flip_jitter_x", 0, path) != 0;
+        c.flipJitY = GetPrivateProfileIntA("dlss_calibration", "flip_jitter_y", 0, path) != 0;
+        c.flipMvX = GetPrivateProfileIntA("dlss_calibration", "flip_motion_x", 0, path) != 0;
+        c.flipMvY = GetPrivateProfileIntA("dlss_calibration", "flip_motion_y", 0, path) != 0;
+        c.noJitter = GetPrivateProfileIntA("dlss_calibration", "no_jitter", 0, path) != 0;
+        c.depthMode = Clamp((int)GetPrivateProfileIntA("dlss_calibration", "depth", 0, path), 0, 2);
+        c.jitterFrameOffset = Clamp((int)GetPrivateProfileIntA("dlss_calibration", "jitter_frame_offset", 0, path), -1, 1);
+        GetPrivateProfileStringA("fsr", "quality", "quality", v, sizeof(v), path);
+        g_set.fsrMode = KeyIndex(v, kFsrModeKeys, kDlssModeCount, kDlssQuality);
+        g_set.fsrCustomPct = Clamp((int)GetPrivateProfileIntA("fsr", "custom_percent", 67, path), 33, 100);
+        GetPrivateProfileStringA("fsr", "version", "auto", g_set.fsrVersion, sizeof(g_set.fsrVersion), path);
+        g_set.fsrSharpPct = Clamp((int)GetPrivateProfileIntA("fsr", "sharpening", 0, path), 0, 100);
+        g_set.fsrSrgb = GetPrivateProfileIntA("fsr", "srgb_input", 1, path) != 0;
+        GetPrivateProfileStringA("fsr", "backend", "auto", v, sizeof(v), path);
+        g_set.fsrBackend = KeyIndex(v, kFsrBackendKeys, 3, kFsrBackendAuto);
+        auto rf = [&](const char* k, float def, float lo, float hi) {
+            char b[32]; GetPrivateProfileStringA("fsr", k, "", b, sizeof(b), path);
+            float x = b[0] ? (float)atof(b) : def; return x < lo ? lo : x > hi ? hi : x; };
+        g_set.camNear = rf("camera_near", 0.1f, 0.001f, 100.0f);
+        g_set.camFar = rf("camera_far", 3000.0f, 1.0f, 1e7f);
+        g_set.fovDeg = rf("camera_fov_deg", 55.0f, 10.0f, 150.0f);
+        g_applied = g_set;
+        Log("relink_hook.ini: mode=%s dlss_quality=%s custom=%d%% preset=%s taa_scale=%d%%",
+            kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.taaPct);
+        return;
+    }
+    // First run of this version: carry over the v7/v8 experiment setting ([render] scale_percent) if present.
+    g_set.taaPct = Clamp((int)GetPrivateProfileIntA("render", "scale_percent", 100, path), 33, 100);
+    g_set.upscaler = kUpAuto; // works out of the box: DLSS Quality on NVIDIA RTX, otherwise FSR Quality
+    g_applied = g_set;
+    Log("relink_hook.ini: no [upscaler] section, writing defaults (automatic: DLSS on NVIDIA RTX, otherwise FSR; Quality)");
+    SaveSettings();
+}
+
+// Automatic: DLSS unless it failed (or the GPU is known not to be NVIDIA), then FSR unless it failed, then the game's
+// TAA at native resolution. Each backend is tried once when picked, so a failure moves on to the next one.
+static int AutoPick()
+{
+    const unsigned v = Hook_AdapterVendor();
+    if (!Dlss_Failed() && (v == 0 || v == 0x10DE)) return kUpDLSS;
+    if (!Fsr_Failed()) return kUpFSR;
+    return kUpGameTAA;
+}
+static void ResolveAuto(Settings& s)
+{
+    if (s.upscaler != kUpAuto) return;
+    s.upscaler = AutoPick();
+    if (s.upscaler == kUpGameTAA) s.taaPct = 100; // nothing to upscale with: render at native resolution
+    static std::atomic<int> last{ -1 };
+    if (last.exchange(s.upscaler) != s.upscaler)
+        Log("upscaler automatic: %s", s.upscaler == kUpDLSS ? "using DLSS" : s.upscaler == kUpFSR ? "using FSR (DLSS not available)"
+                                      : "using the game's TAA at native resolution (neither DLSS nor FSR available)");
+}
+
+static Settings Effective();
+int Overlay_Upscaler() { return Effective().upscaler; }
+bool Overlay_MenuOpen() { return g_menuOpen; }
+int Overlay_DlssPresetValue() { return kPresetValues[Clamp(g_applied.preset, 0, 6)]; }
+// Resolution audit (F9): a temporary DLSS mode on top of the menu settings, never written to the ini.
+static volatile int g_forceMode = -1;
+void Overlay_ForceDlssMode(int mode) { g_forceMode = mode; }
+static volatile int g_forceUp = -1, g_forceLevel = kDlssQuality, g_forceTaa = 100;
+void Overlay_ForceUpscaler(int upscaler, int level, int taaPct)
+{
+    g_forceLevel = Clamp(level, 0, kDlssModeCount - 2); g_forceTaa = Clamp(taaPct, 33, 100);
+    MemoryBarrier();
+    g_forceUp = upscaler;
+}
+int Overlay_MenuQualityLevel()
+{
+    Settings s = g_applied; ResolveAuto(s);
+    const int m = s.upscaler == kUpDLSS ? s.dlssMode : s.upscaler == kUpFSR ? s.fsrMode : kDlssQuality;
+    return m == kDlssCustom ? kDlssQuality : Clamp(m, 0, kDlssModeCount - 2);
+}
+double Overlay_LevelScale(int upscaler, int level)
+{
+    const int l = Clamp(level, 0, kDlssModeCount - 2);
+    return upscaler == kUpFSR ? kFsrScale[l] : kModeScale[l];
+}
+static Settings Effective()
+{
+    Settings s = g_applied;
+    ResolveAuto(s);
+    const int f = g_forceMode;
+    const int up = g_forceUp;
+    if (up >= 0) {
+        MemoryBarrier();
+        s.upscaler = up;
+        if (up == kUpDLSS) s.dlssMode = g_forceLevel;
+        else if (up == kUpFSR) s.fsrMode = g_forceLevel;
+        else if (up == kUpGameTAA) s.taaPct = g_forceTaa;
+    }
+    if (f >= 0 && f < kDlssModeCount && s.upscaler == kUpDLSS) s.dlssMode = f;
+    return s;
+}
+int Overlay_DlssMode() { return Effective().dlssMode; }
+void Overlay_GetDlssCalib(DlssCalib* c) { *c = g_applied.cal; }
+int Overlay_FsrBackend() { return g_applied.fsrBackend; }
+void Overlay_GetFsrSettings(FsrSettings* o)
+{
+    const Settings s = Effective();
+    o->mode = s.fsrMode; o->sharpenPct = s.fsrSharpPct; o->srgb = s.fsrSrgb != 0;
+    strncpy_s(o->version, s.fsrVersion, _TRUNCATE);
+    o->backend = s.fsrBackend;
+    o->camNear = s.camNear; o->camFar = s.camFar; o->fovDeg = s.fovDeg;
+}
+
+static double RenderScaleOf(const Settings& s);
+float Overlay_MipBias()
+{
+    const Settings s = Effective();
+    if (!s.mipBias || s.upscaler == kUpOff) return 0.0f;
+    const double sc = RenderScaleOf(s);
+    if (sc >= 0.999) return 0.0f; // native resolution (DLAA / Native AA / TAA 100%): nothing to compensate
+    float b = (float)(log2(sc) + s.mipBiasOffset);
+    return b < -3.0f ? -3.0f : b > 0.0f ? 0.0f : b;
+}
+
+double Overlay_RenderScale() { return RenderScaleOf(Effective()); }
+static double RenderScaleOf(const Settings& s)
+{
+    switch (s.upscaler) {
+    case kUpDLSS: return s.dlssMode == kDlssCustom ? s.customPct / 100.0 : kModeScale[Clamp(s.dlssMode, 0, kDlssModeCount - 2)];
+    case kUpFSR: return s.fsrMode == kDlssCustom ? s.fsrCustomPct / 100.0 : kFsrScale[Clamp(s.fsrMode, 0, kDlssModeCount - 2)];
+    case kUpGameTAA: return s.taaPct / 100.0;
+    default: return 1.0; // Off: native resolution, no upscaler
+    }
+}
+
+// ================================================================ vtable patch registry
+// Class-wide vtable patches (COM vtables live in the DLL's read-only data). Originals are kept per (vtable, slot)
+// so several classes (ANSI/Unicode DirectInput, different swapchain classes) can be hooked side by side.
+struct VtPatch { void** vt; int slot; void* orig; };
+static VtPatch g_vtp[64];
+static int g_nVtp = 0;
+static CRITICAL_SECTION g_vtpLock;
+static bool g_vtpInit = false;
+
+static void* Orig(void* obj, int slot)
+{
+    void** vt = *(void***)obj;
+    for (int i = 0; i < g_nVtp; ++i) if (g_vtp[i].vt == vt && g_vtp[i].slot == slot) return g_vtp[i].orig;
+    return nullptr;
+}
+
+static bool PatchVt(void* obj, int slot, void* hook, const char* what)
+{
+    void** vt = *(void***)obj;
+    if (vt[slot] == hook) return true;
+    EnterCriticalSection(&g_vtpLock);
+    bool ok = false;
+    if (vt[slot] != hook && g_nVtp < 64) {
+        DWORD old;
+        if (VirtualProtect(&vt[slot], sizeof(void*), PAGE_READWRITE, &old)) {
+            g_vtp[g_nVtp++] = { vt, slot, vt[slot] };
+            InterlockedExchangePointer(&vt[slot], hook);
+            VirtualProtect(&vt[slot], sizeof(void*), old, &old);
+            Log("overlay: hooked %s (vtable %p slot %d)", what, vt, slot);
+            ok = true;
+        }
+    } else ok = vt[slot] == hook;
+    LeaveCriticalSection(&g_vtpLock);
+    return ok;
+}
+
+// ================================================================ game IAT hooks (exe imports only)
+
+static bool PatchIat(IatHook& h)
+{
+    auto base = (uint8_t*)GetModuleHandleW(nullptr);
+    auto nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+    auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!dir.VirtualAddress) return false;
+    HMODULE m = GetModuleHandleA(h.dll);
+    void* real = m ? (void*)GetProcAddress(m, h.func) : nullptr;
+    for (auto imp = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress); imp->Name; ++imp) {
+        if (_stricmp((const char*)(base + imp->Name), h.dll) != 0) continue;
+        auto names = imp->OriginalFirstThunk ? (IMAGE_THUNK_DATA*)(base + imp->OriginalFirstThunk) : nullptr;
+        auto th = (IMAGE_THUNK_DATA*)(base + imp->FirstThunk);
+        for (int i = 0; th[i].u1.Function; ++i) {
+            void** slot = (void**)&th[i].u1.Function;
+            bool match;
+            if (names && !IMAGE_SNAP_BY_ORDINAL(names[i].u1.Ordinal))
+                match = strcmp((const char*)((IMAGE_IMPORT_BY_NAME*)(base + names[i].u1.AddressOfData))->Name, h.func) == 0;
+            else match = real && *slot == real;
+            if (!match) continue;
+            if (*slot == h.hook) return true;
+            HMODULE owner = nullptr; // unresolved slots (DRM stub not done yet) do not point into a loaded module
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)*slot, &owner) ||
+                owner == (HMODULE)base) return false;
+            h.orig = *slot; // current target (the real function, or whoever hooked it before us)
+            DWORD old;
+            if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) return false;
+            InterlockedExchangePointer(slot, h.hook);
+            VirtualProtect(slot, sizeof(void*), old, &old);
+            Log("IAT hook %s!%s %s", h.dll, h.func, h.logged ? "re-armed" : "armed");
+            h.logged = true;
+            return true;
+        }
+    }
+    return false;
+}
+bool PatchExeIat(IatHook& h) { return PatchIat(h); }
+
+// --- input hooks
+static POINT g_frozenCursor{};
+static POINT g_lastGameCursor{};
+static ULONGLONG g_lastGameCursorTick = 0;
+static RECT g_gameClip{};
+static bool g_gameClipSet = false;
+
+static SHORT WINAPI H_GetAsyncKeyState(int vk);
+static SHORT WINAPI H_GetKeyState(int vk);
+static BOOL WINAPI H_SetCursorPos(int x, int y);
+static BOOL WINAPI H_GetCursorPos(LPPOINT p);
+static BOOL WINAPI H_ClipCursor(const RECT* r);
+static DWORD WINAPI H_XInputGetState(DWORD i, XINPUT_STATE* s);
+static HRESULT WINAPI H_CreateDXGIFactory2(UINT flags, REFIID riid, void** out);
+static HRESULT WINAPI H_DirectInput8Create(HINSTANCE h, DWORD v, REFIID r, LPVOID* o, LPUNKNOWN u);
+
+enum { kIatFactory, kIatAsyncKey, kIatKey, kIatSetCursor, kIatGetCursor, kIatClip, kIatXInput, kIatDinput, kIatCount };
+static IatHook g_iat[kIatCount] = {
+    { "dxgi.dll", "CreateDXGIFactory2", (void*)&H_CreateDXGIFactory2 },
+    { "user32.dll", "GetAsyncKeyState", (void*)&H_GetAsyncKeyState },
+    { "user32.dll", "GetKeyState", (void*)&H_GetKeyState },
+    { "user32.dll", "SetCursorPos", (void*)&H_SetCursorPos },
+    { "user32.dll", "GetCursorPos", (void*)&H_GetCursorPos },
+    { "user32.dll", "ClipCursor", (void*)&H_ClipCursor },
+    { "xinput9_1_0.dll", "XInputGetState", (void*)&H_XInputGetState },
+    { "dinput8.dll", "DirectInput8Create", nullptr }, // plugin mode only (as the dinput8 proxy the export itself wraps it)
+};
+void Overlay_SetPluginMode(bool plugin) { g_iat[kIatDinput].hook = plugin ? (void*)&H_DirectInput8Create : nullptr; }
+
+static SHORT WINAPI H_GetAsyncKeyState(int vk)
+{
+    if (g_menuOpen || IsMenuVk(vk)) return 0;
+    return ((SHORT(WINAPI*)(int))g_iat[kIatAsyncKey].orig)(vk);
+}
+static SHORT WINAPI H_GetKeyState(int vk)
+{
+    if (g_menuOpen || IsMenuVk(vk)) return 0;
+    return ((SHORT(WINAPI*)(int))g_iat[kIatKey].orig)(vk);
+}
+static BOOL WINAPI H_SetCursorPos(int x, int y)
+{
+    g_lastGameCursor = { x, y }; g_lastGameCursorTick = GetTickCount64();
+    if (g_menuOpen) return TRUE;
+    return ((BOOL(WINAPI*)(int, int))g_iat[kIatSetCursor].orig)(x, y);
+}
+static BOOL WINAPI H_GetCursorPos(LPPOINT p)
+{
+    if (g_menuOpen && p) { *p = g_frozenCursor; return TRUE; }
+    return ((BOOL(WINAPI*)(LPPOINT))g_iat[kIatGetCursor].orig)(p);
+}
+static BOOL WINAPI H_ClipCursor(const RECT* r)
+{
+    g_gameClipSet = r != nullptr; if (r) g_gameClip = *r;
+    if (g_menuOpen) return TRUE;
+    return ((BOOL(WINAPI*)(const RECT*))g_iat[kIatClip].orig)(r);
+}
+static DWORD WINAPI H_XInputGetState(DWORD i, XINPUT_STATE* s)
+{
+    DWORD r = ((DWORD(WINAPI*)(DWORD, XINPUT_STATE*))g_iat[kIatXInput].orig)(i, s);
+    if (g_menuOpen && r == ERROR_SUCCESS && s) ZeroMemory(&s->Gamepad, sizeof(s->Gamepad));
+    return r;
+}
+
+void Overlay_TickIatHooks()
+{
+    static ULONGLONG start = GetTickCount64(), last = 0;
+    ULONGLONG now = GetTickCount64();
+    if (now - start > 120000 && now - last < 2000) return; // fast at startup (DRM stub), then every 2 s
+    last = now;
+    if (!g_vtpInit) { InitializeCriticalSection(&g_vtpLock); g_vtpInit = true; }
+    for (auto& h : g_iat) if (h.hook) PatchIat(h);
+}
+
+// --- DirectInput (keyboard/mouse device reads)
+static const GUID kGUID_SysKeyboard = { 0x6F1D2B61, 0xD5A0, 0x11CF, { 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+static const GUID kGUID_SysMouse = { 0x6F1D2B60, 0xD5A0, 0x11CF, { 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+enum { kDevOther, kDevKeyboard, kDevMouse };
+static struct { void* dev; int type; } g_diDevs[32];
+static int g_nDiDevs = 0;
+
+static int DiType(void* dev)
+{
+    for (int i = 0; i < g_nDiDevs; ++i) if (g_diDevs[i].dev == dev) return g_diDevs[i].type;
+    return kDevOther;
+}
+
+static HRESULT STDMETHODCALLTYPE H_DIGetDeviceState(void* self, DWORD cb, void* data)
+{
+    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, void*))Orig(self, 9))(self, cb, data);
+    if (FAILED(r) || !data) return r;
+    const int type = DiType(self);
+    if (type == kDevKeyboard) FilterKbState((uint8_t*)data, cb, g_menuOpen); // menu key(s) always hidden
+    else if (g_menuOpen && type != kDevOther) memset(data, 0, cb);
+    return r;
+}
+
+// Buffered reads: while the menu is open drop presses and movement, keep releases. Menu key events are always dropped.
+static HRESULT STDMETHODCALLTYPE H_DIGetDeviceData(void* self, DWORD cbObj, void* rgdod, DWORD* inOut, DWORD flags)
+{
+    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, void*, DWORD*, DWORD))Orig(self, 10))(self, cbObj, rgdod, inOut, flags);
+    int type = DiType(self);
+    if (FAILED(r) || !rgdod || !inOut || type == kDevOther || cbObj < 8) return r;
+    if (type == kDevKeyboard) { *inOut = FilterKbData((uint8_t*)rgdod, *inOut, cbObj, g_menuOpen); return r; }
+    if (!g_menuOpen) return r;
+    auto p = (uint8_t*)rgdod; DWORD kept = 0;
+    for (DWORD i = 0; i < *inOut; ++i) {
+        DWORD ofs = *(DWORD*)(p + i * cbObj), val = *(DWORD*)(p + i * cbObj + 4);
+        bool release = (val & 0x80) == 0 && (type == kDevKeyboard || ofs >= 12); // mouse: offsets 12+ are buttons
+        if (release) { if (kept != i) memmove(p + kept * cbObj, p + i * cbObj, cbObj); ++kept; }
+    }
+    *inOut = kept;
+    return r;
+}
+
+static HRESULT STDMETHODCALLTYPE H_DICreateDevice(void* self, REFGUID g, void** dev, void* outer)
+{
+    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(void*, REFGUID, void**, void*))Orig(self, 3))(self, g, dev, outer);
+    if (SUCCEEDED(r) && dev && *dev) {
+        int type = IsEqualGUID(g, kGUID_SysKeyboard) ? kDevKeyboard : IsEqualGUID(g, kGUID_SysMouse) ? kDevMouse : kDevOther;
+        if (g_nDiDevs < 32) g_diDevs[g_nDiDevs++] = { *dev, type };
+        Log("overlay: DirectInput device %p created (%s)", *dev, type == kDevKeyboard ? "keyboard" : type == kDevMouse ? "mouse" : "other");
+        PatchVt(*dev, 9, (void*)&H_DIGetDeviceState, "IDirectInputDevice8::GetDeviceState");
+        PatchVt(*dev, 10, (void*)&H_DIGetDeviceData, "IDirectInputDevice8::GetDeviceData");
+    }
+    return r;
+}
+
+HRESULT Overlay_WrapDirectInput(HRESULT hr, LPVOID* out)
+{
+    if (!g_vtpInit) { InitializeCriticalSection(&g_vtpLock); g_vtpInit = true; }
+    if (SUCCEEDED(hr) && out && *out) PatchVt(*out, 3, (void*)&H_DICreateDevice, "IDirectInput8::CreateDevice");
+    return hr;
+}
+static HRESULT WINAPI H_DirectInput8Create(HINSTANCE h, DWORD v, REFIID r, LPVOID* o, LPUNKNOWN u)
+{
+    using F = HRESULT(WINAPI*)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
+    return Overlay_WrapDirectInput(((F)g_iat[kIatDinput].orig)(h, v, r, o, u), o);
+}
+
+// ================================================================ swapchain hooks + ImGui
+static IDXGISwapChain* g_sc = nullptr;     // the swapchain we draw on (first one presented)
+static ID3D11Device* g_dev = nullptr;
+static ID3D11DeviceContext* g_ctx = nullptr;
+static ID3D11RenderTargetView* g_rtv = nullptr;
+static HWND g_hwnd = nullptr;
+static WNDPROC g_origWndProc = nullptr;
+static bool g_unicodeWnd = true;
+static bool g_imgui = false, g_imguiFailed = false;
+static float g_scale = 0.0f;
+static ID3D11Multithread* g_mt = nullptr;
+
+// Rebuilt from scratch on every scale change (ScaleAllSizes is multiplicative).
+static void ApplyStyle(float s)
+{
+    ImGuiStyle st;
+    ImGui::StyleColorsDark(&st);
+    st.WindowRounding = 6; st.FrameRounding = 4; st.GrabRounding = 4;
+    st.ScaleAllSizes(s);
+    st.FontScaleDpi = s;
+    ImGui::GetStyle() = st;
+    g_scale = s;
+}
+static UINT g_bbW = 0, g_bbH = 0;
+static ULONGLONG g_toastEnd = 0;
+static int g_snapshotAt = 0, g_presents = 0;
+
+static void ReleaseRtv() { if (g_rtv) { g_rtv->Release(); g_rtv = nullptr; } }
+
+static bool IsInputMsg(UINT m)
+{
+    return (m >= WM_KEYFIRST && m <= WM_KEYLAST) || (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) || m == WM_INPUT;
+}
+static bool IsReleaseMsg(UINT m)
+{
+    return m == WM_KEYUP || m == WM_SYSKEYUP || m == WM_LBUTTONUP || m == WM_RBUTTONUP || m == WM_MBUTTONUP || m == WM_XBUTTONUP;
+}
+
+// Window procedures this hook replaced, oldest first. Something else can subclass the window on top of us and chain
+// back to us (DXVK does, so does Steam's overlay); re-subclassing then makes us the outermost again, and a plain
+// "call the previous one" would loop us -> them -> us. A re-entrant call on the same thread is passed one step
+// further down instead, so every procedure in the chain runs exactly once.
+static WNDPROC g_prevProcs[8];
+static int g_nPrevProcs = 0;
+static thread_local int t_wndDepth = 0;
+static LRESULT CallPrevProc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    const int i = g_nPrevProcs - 1 - t_wndDepth;
+    WNDPROC next = i >= 0 ? g_prevProcs[i] : nullptr;
+    if (!next) return g_unicodeWnd ? DefWindowProcW(h, m, w, l) : DefWindowProcA(h, m, w, l);
+    // The bottom of the chain (the game's own procedure) runs at depth 0: messages it sends to its window
+    // synchronously start a fresh pass through every layer.
+    const int saved = t_wndDepth;
+    t_wndDepth = i == 0 ? 0 : saved + 1;
+    LRESULT r = g_unicodeWnd ? CallWindowProcW(next, h, m, w, l) : CallWindowProcA(next, h, m, w, l);
+    t_wndDepth = saved;
+    return r;
+}
+
+static LRESULT CALLBACK H_WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (t_wndDepth > 0) return CallPrevProc(h, m, w, l); // re-entered through another hook layered on ours
+    if ((m == WM_KEYDOWN || m == WM_KEYUP || m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && IsMenuVk((int)w))
+        return 0; // the menu key never reaches the game (or ImGui: Esc / the menu key itself close the menu)
+    if (g_menuOpen && g_imgui) {
+        LPARAM l2 = l;
+        bool clientCoords = (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) && m != WM_MOUSEWHEEL && m != WM_MOUSEHWHEEL;
+        if (clientCoords) { // window client size may differ from the backbuffer the menu is laid out in
+            RECT rc; GetClientRect(h, &rc);
+            if (rc.right > 0 && rc.bottom > 0 && ((UINT)rc.right != g_bbW || (UINT)rc.bottom != g_bbH)) {
+                int x = (short)LOWORD(l), y = (short)HIWORD(l);
+                x = x * (int)g_bbW / rc.right; y = y * (int)g_bbH / rc.bottom;
+                l2 = MAKELPARAM(x, y);
+            }
+        }
+        ImGui_ImplWin32_WndProcHandler(h, m, w, l2);
+        if (IsInputMsg(m) && !IsReleaseMsg(m)) {
+            if (m == WM_INPUT) return g_unicodeWnd ? DefWindowProcW(h, m, w, l) : DefWindowProcA(h, m, w, l);
+            return 0;
+        }
+    }
+    return CallPrevProc(h, m, w, l);
+}
+
+static void EnsureWndProc()
+{
+    if (!g_hwnd) return;
+    g_unicodeWnd = IsWindowUnicode(g_hwnd) != FALSE;
+    LONG_PTR cur = g_unicodeWnd ? GetWindowLongPtrW(g_hwnd, GWLP_WNDPROC) : GetWindowLongPtrA(g_hwnd, GWLP_WNDPROC);
+    if (cur == (LONG_PTR)&H_WndProc) return;
+    g_origWndProc = (WNDPROC)cur;
+    bool known = false;
+    for (int i = 0; i < g_nPrevProcs; ++i) known |= g_prevProcs[i] == g_origWndProc;
+    if (known) return; // a procedure we already chain to took over again: stay where we are, no loop
+    if (g_nPrevProcs == 8) { static bool once = false; if (!once) { once = true; Log("overlay: window procedure chain too long, not subclassing again"); } return; }
+    g_prevProcs[g_nPrevProcs++] = g_origWndProc;
+    if (g_unicodeWnd) SetWindowLongPtrW(g_hwnd, GWLP_WNDPROC, (LONG_PTR)&H_WndProc);
+    else SetWindowLongPtrA(g_hwnd, GWLP_WNDPROC, (LONG_PTR)&H_WndProc);
+    Log("overlay: window %p subclassed (%s), previous wndproc %p", g_hwnd, g_unicodeWnd ? "unicode" : "ansi", g_origWndProc);
+}
+
+static void SetMenuOpen(bool open)
+{
+    if (open == g_menuOpen) return;
+    ImGuiIO& io = ImGui::GetIO();
+    if (open) {
+        POINT p; GetCursorPos(&p); // our own import: the real cursor
+        bool gameWarps = GetTickCount64() - g_lastGameCursorTick < 500;
+        g_frozenCursor = gameWarps ? g_lastGameCursor : p;
+        g_menuOpen = true;
+        ClipCursor(nullptr);
+        ScreenToClient(g_hwnd, &p);
+        RECT rc; GetClientRect(g_hwnd, &rc);
+        if (rc.right > 0 && rc.bottom > 0) io.AddMousePosEvent((float)p.x * g_bbW / rc.right, (float)p.y * g_bbH / rc.bottom);
+        Log("overlay: menu opened");
+    } else {
+        g_menuOpen = false;
+        io.AddFocusEvent(false); // drop any keys/buttons ImGui still considers held
+        if (GetTickCount64() - g_lastGameCursorTick < 2000) SetCursorPos(g_frozenCursor.x, g_frozenCursor.y);
+        if (g_gameClipSet) ClipCursor(&g_gameClip);
+        if (g_dirty) SaveSettings();
+        Log("overlay: menu closed");
+    }
+}
+
+static bool InitImGui(IDXGISwapChain* sc)
+{
+    DXGI_SWAP_CHAIN_DESC d{};
+    if (FAILED(sc->GetDesc(&d)) || !d.OutputWindow) return false;
+    if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), (void**)&g_dev))) { Log("overlay: swapchain has no D3D11 device"); return false; }
+    g_dev->GetImmediateContext(&g_ctx);
+    g_sc = sc; g_hwnd = d.OutputWindow;
+    g_bbW = d.BufferDesc.Width; g_bbH = d.BufferDesc.Height;
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr; io.LogFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    ApplyStyle(g_bbH > 1080 ? g_bbH / 1080.0f : 1.0f);
+    // The game presents on a different thread than the one executing its command lists (log: present thread vs
+    // first ExecuteCommandList thread). Turn on the runtime's immediate-context lock so our draw sequence can be
+    // made atomic with Enter/Leave. [whether the game's own threads ever overlap here is unverified]
+    if (SUCCEEDED(g_ctx->QueryInterface(__uuidof(ID3D11Multithread), (void**)&g_mt))) {
+        BOOL was = g_mt->SetMultithreadProtected(TRUE);
+        Log("overlay: D3D11 multithread protection %s", was ? "was already on" : "turned on");
+    }
+    char font[MAX_PATH] = "";
+    const UINT wl = GetWindowsDirectoryA(font, MAX_PATH);
+    const bool haveFont = wl > 0 && wl < MAX_PATH - 32 && strcat_s(font, "\\Fonts\\segoeui.ttf") == 0;
+    if (haveFont && GetFileAttributesA(font) != INVALID_FILE_ATTRIBUTES) io.Fonts->AddFontFromFileTTF(font, 18.0f);
+    else io.Fonts->AddFontDefault();
+    if (!ImGui_ImplWin32_Init(g_hwnd) || !ImGui_ImplDX11_Init(g_dev, g_ctx)) { Log("overlay: ImGui backend init failed"); return false; }
+    EnsureWndProc();
+    g_imgui = true;
+    Log("overlay: ImGui %s ready on swapchain %p, window %p, backbuffer %ux%u fmt %d, ui scale %.2f, present thread %lu",
+        IMGUI_VERSION, sc, g_hwnd, g_bbW, g_bbH, (int)d.BufferDesc.Format, g_scale, GetCurrentThreadId());
+    wchar_t ev[16];
+    if (DevEnv(L"RELINK_HOOK_MENU", ev, 16) && ev[0] == L'1') SetMenuOpen(true);
+    if (DevEnv(L"RELINK_HOOK_SNAPSHOT", ev, 16)) g_snapshotAt = _wtoi(ev);
+    return true;
+}
+
+static DXGI_FORMAT ViewFormat(DXGI_FORMAT f)
+{
+    switch (f) {
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS: return DXGI_FORMAT_R8G8B8A8_UNORM;
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS: return DXGI_FORMAT_B8G8R8A8_UNORM;
+    case DXGI_FORMAT_R10G10B10A2_TYPELESS: return DXGI_FORMAT_R10G10B10A2_UNORM;
+    case DXGI_FORMAT_R16G16B16A16_TYPELESS: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    default: return f;
+    }
+}
+
+static bool EnsureRtv()
+{
+    if (g_rtv) return true;
+    ID3D11Texture2D* bb = nullptr;
+    if (FAILED(g_sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb))) return false;
+    D3D11_TEXTURE2D_DESC td; bb->GetDesc(&td);
+    D3D11_RENDER_TARGET_VIEW_DESC rd{}; rd.Format = ViewFormat(td.Format); rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+    HRESULT hr = g_dev->CreateRenderTargetView(bb, &rd, &g_rtv);
+    g_bbW = td.Width; g_bbH = td.Height;
+    bb->Release();
+    if (FAILED(hr)) { Log("overlay: backbuffer RTV failed 0x%08X (fmt %d)", hr, (int)td.Format); return false; }
+    float s = g_bbH > 1080 ? g_bbH / 1080.0f : 1.0f; // the game resizes 1080p -> 4K right after creating the swapchain
+    if (s != g_scale) { ApplyStyle(s); Log("overlay: backbuffer %ux%u, ui scale %.2f", g_bbW, g_bbH, s); }
+    return true;
+}
+
+static void Snapshot()
+{
+    ID3D11Texture2D* bb = nullptr;
+    if (FAILED(g_sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb))) return;
+    D3D11_TEXTURE2D_DESC td; bb->GetDesc(&td);
+    td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ; td.MiscFlags = 0;
+    ID3D11Texture2D* st = nullptr;
+    if (SUCCEEDED(g_dev->CreateTexture2D(&td, nullptr, &st))) {
+        g_ctx->CopyResource(st, bb);
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (SUCCEEDED(g_ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+            wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\overlay_snapshot.dds", g_dir);
+            bool ok = Hook_WriteDDS(p, ViewFormat(td.Format), td.Width, td.Height, (const uint8_t*)m.pData, m.RowPitch);
+            g_ctx->Unmap(st, 0);
+            Log("overlay: backbuffer snapshot -> %s", ok ? "overlay_snapshot.dds" : "FAILED");
+        }
+        st->Release();
+    }
+    bb->Release();
+}
+
+static bool DrawCalibration(float s)
+{
+    bool ch = false;
+    if (ImGui::CollapsingHeader("Calibration (only if the image looks wrong)")) {
+        DlssCalib& c = g_set.cal;
+        ImGui::TextDisabled("Shaky or crawling edges on a still image: try the jitter switches.\n"
+                            "Smearing or ghost trails when the camera moves: try the motion switches.");
+        ch |= ImGui::Checkbox("Flip jitter X", &c.flipJitX); ImGui::SameLine(200 * s);
+        ch |= ImGui::Checkbox("Flip jitter Y", &c.flipJitY); ImGui::SameLine(400 * s);
+        ch |= ImGui::Checkbox("No jitter (test)", &c.noJitter);
+        ch |= ImGui::Checkbox("Flip motion X", &c.flipMvX); ImGui::SameLine(200 * s);
+        ch |= ImGui::Checkbox("Flip motion Y", &c.flipMvY);
+        static const char* const depthModes[] = { "Auto-detect", "Standard", "Reversed" };
+        ImGui::SetNextItemWidth(200 * s);
+        ch |= ImGui::Combo("Depth", &c.depthMode, depthModes, 3);
+        ImGui::SetNextItemWidth(200 * s);
+        ch |= ImGui::SliderInt("Jitter frame offset", &c.jitterFrameOffset, -1, 1);
+        if (ImGui::Button("Reset calibration")) { c = DlssCalib{}; ch = true; }
+    }
+    return ch;
+}
+
+static void DrawMenu(const HookStatus& hs)
+{
+    const float s = g_scale;
+    ImGui::SetNextWindowPos(ImVec2(40 * s, 40 * s), ImGuiCond_Appearing);
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    bool open = true;
+    ImGui::Begin("relink_hook  -  upscaling", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+    bool changed = false;
+    const bool nvidia = wcsstr(hs.adapter, L"NVIDIA") != nullptr;
+
+    ImGui::SeparatorText("Anti-aliasing / upscaler");
+    changed |= ImGui::RadioButton("Automatic (recommended)", &g_set.upscaler, kUpAuto);
+    changed |= ImGui::RadioButton("NVIDIA DLSS", &g_set.upscaler, kUpDLSS);
+    changed |= ImGui::RadioButton("AMD FSR", &g_set.upscaler, kUpFSR);
+    changed |= ImGui::RadioButton("Game TAA (built in)", &g_set.upscaler, kUpGameTAA);
+    changed |= ImGui::RadioButton("Off (no anti-aliasing)", &g_set.upscaler, kUpOff);
+    const bool autoSel = g_set.upscaler == kUpAuto;
+    const int shown = autoSel ? AutoPick() : g_set.upscaler; // Automatic shows the settings of what it picked
+    if (autoSel) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", shown == kUpDLSS ? "Automatic: using NVIDIA DLSS"
+        : shown == kUpFSR ? "Automatic: using AMD FSR" : "Automatic: DLSS and FSR are not available here - game TAA at native resolution");
+
+    if (shown == kUpDLSS) {
+        ImGui::SeparatorText("DLSS");
+        static const char* const modes[] = { "DLAA (100%)", "Quality (66.7%)", "Balanced (58%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::Combo("Mode", &g_set.dlssMode, modes, kDlssModeCount);
+        if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.customPct, 33, 100, "%d%%"); }
+        static const char* const presets[] = {
+            "Default (driver picks per mode)", "K - transformer, best quality", "J - transformer, less ghosting, more shimmer",
+            "L - transformer (Ultra Performance default)", "M - transformer (Performance default)",
+            "F - legacy CNN (deprecated)", "E - legacy CNN (deprecated)" };
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::Combo("Preset", &g_set.preset, presets, 7);
+        char st[200]; Dlss_GetStatus(st, sizeof(st));
+        const bool bad = strstr(st, "failed") || strstr(st, "not available") || strstr(st, "required");
+        ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
+        if (bad) ImGui::TextDisabled("Falling back to the game's TAA upscaler at this render resolution.");
+        changed |= DrawCalibration(s);
+        if (!nvidia) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "No NVIDIA GPU detected: DLSS will not be available.");
+    } else if (shown == kUpFSR) {
+        ImGui::SeparatorText("FSR");
+        static const char* const modes[] = { "Native AA (100%)", "Quality (66.7%)", "Balanced (58.8%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::Combo("Mode", &g_set.fsrMode, modes, kDlssModeCount);
+        if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.fsrCustomPct, 33, 100, "%d%%"); }
+        static const char* const backends[] = { "Automatic", "AMD runtime (DirectX 12)", "Built-in (DirectX 11, experimental)" };
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::Combo("Backend", &g_set.fsrBackend, backends, 3);
+        const char* names[17]; names[0] = "Auto (newest for this GPU)";
+        int n = 1 + Fsr_GetVersions(names + 1, 16), cur = 0;
+        if (n > 1) { // versions exist only for the AMD runtime
+            for (int i = 1; i < n; ++i) if (!_stricmp(names[i], g_set.fsrVersion)) cur = i;
+            ImGui::SetNextItemWidth(320 * s);
+            if (ImGui::Combo("Version", &cur, names, n)) {
+                strncpy_s(g_set.fsrVersion, cur ? names[cur] : "auto", _TRUNCATE); changed = true;
+            }
+        }
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt("Sharpening", &g_set.fsrSharpPct, 0, 100, g_set.fsrSharpPct ? "%d%%" : "off");
+        bool srgb = g_set.fsrSrgb != 0;
+        if (ImGui::Checkbox("Colour input is gamma-encoded (default on)", &srgb)) { g_set.fsrSrgb = srgb; changed = true; }
+        char st[220]; Fsr_GetStatus(st, sizeof(st));
+        const bool bad = strstr(st, "failed") || strstr(st, "not ") || strstr(st, "needed") || strstr(st, "no FSR");
+        ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
+        if (bad) ImGui::TextDisabled("Falling back to the game's TAA upscaler at this render resolution.");
+        ImGui::TextDisabled(n > 1 ? "FSR 4 is used automatically on AMD GPUs whose driver offers it."
+                                  : "Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck. Experimental.");
+        changed |= DrawCalibration(s);
+    } else if (autoSel) {
+        // Automatic fell back to the game's TAA at native resolution: nothing to set
+    } else if (g_set.upscaler == kUpGameTAA) {
+        ImGui::SeparatorText("Game TAA");
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt("Render scale", &g_set.taaPct, 33, 100, "%d%%");
+        ImGui::TextDisabled("100%% = native. Lower renders fewer pixels and uses the game's own upscaler.");
+    } else {
+        ImGui::SeparatorText("Off");
+        ImGui::TextDisabled("Native resolution, the TAA pass is replaced by a plain copy (aliased image).");
+        if (hs.taaDraws && !hs.offActive) ImGui::TextDisabled("(waiting for the render resolution to return to native)");
+    }
+
+    if (g_set.upscaler != kUpOff) {
+        ImGui::SeparatorText("Texture detail");
+        bool mb = g_set.mipBias != 0;
+        if (ImGui::Checkbox("Keep native texture detail at lower render scales (mip bias)", &mb)) { g_set.mipBias = mb; changed = true; }
+        if (mb) {
+            ImGui::SetNextItemWidth(320 * s);
+            changed |= ImGui::SliderFloat("Extra bias", &g_set.mipBiasOffset, -1.0f, 1.0f, "%+.2f");
+            ImGui::TextDisabled("0 = recommended. Negative: sharper textures, more shimmer. Positive: softer.");
+            const float cur = Overlay_MipBias();
+            ImGui::TextDisabled(cur != 0.0f ? "Texture LOD bias now: %.2f" : "Texture LOD bias now: none (native render resolution)", cur);
+        }
+    }
+    ImGui::SeparatorText("Status");
+    if (hs.buildOk) ImGui::Text("Render %d x %d  ->  output %d x %d", hs.renderW, hs.renderH, hs.outputW, hs.outputH);
+    else if (hs.buildRejected) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update.");
+    if (hs.wrapped) {
+        ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%ls wraps the game's DirectX 11: DLSS / FSR are off, the game's own anti-aliasing stays.", hs.wrapper);
+        ImGui::TextDisabled("To use DLSS / FSR, remove it from the game folder (ReShade: dxgi.dll / d3d11.dll and ReShade.ini).");
+    }
+    else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), "%ls detected: DLSS / FSR run underneath it.", hs.under);
+    if (g_menuKeyNote[0]) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_menuKeyNote);
+    if (!hs.buildOk && !hs.buildRejected && !hs.wrapped) ImGui::TextDisabled("Engine sizes not available yet.");
+    if (hs.adapter[0]) ImGui::Text("GPU: %ls", hs.adapter);
+    float fps = ImGui::GetIO().Framerate;
+    ImGui::Text("%.0f FPS  (%.2f ms)", fps, fps > 0 ? 1000.0f / fps : 0.0f);
+    ImGui::TextDisabled("%s / Esc: close.  Settings are saved to relink_hook.ini (menu key: [menu] menu_key).", g_menuKeyLabel);
+    ImGui::TextDisabled("Problem? Quit the game, then attach relink_hook.log from the game folder to your report.");
+    if (ImGui::CollapsingHeader("About")) {
+        ImGui::TextDisabled("relink_hook " RELINK_VERSION ": unofficial mod, not made or endorsed by Cygames, NVIDIA or AMD.");
+        ImGui::TextDisabled("Uses NVIDIA DLSS (NVIDIA Corporation) and AMD FidelityFX Super Resolution (Advanced Micro Devices).");
+        ImGui::TextDisabled("Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download.");
+    }
+    ImGui::End();
+
+    if (changed) {
+        g_set.customPct = Clamp(g_set.customPct, 33, 100); g_set.taaPct = Clamp(g_set.taaPct, 33, 100);
+        g_set.fsrCustomPct = Clamp(g_set.fsrCustomPct, 33, 100); g_set.fsrSharpPct = Clamp(g_set.fsrSharpPct, 0, 100);
+        g_set.fsrBackend = Clamp(g_set.fsrBackend, 0, 2);
+        g_dirty = true; g_dirtyTick = GetTickCount64();
+    }
+    if (!open || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) SetMenuOpen(false);
+}
+
+static void RenderOverlay(IDXGISwapChain* sc)
+{
+    if (g_imguiFailed) return;
+    if (!g_imgui) {
+        if (g_sc) return;
+        if (!InitImGui(sc)) { g_imguiFailed = true; return; }
+    }
+    if (sc != g_sc) return;
+    ++g_presents;
+    EnsureWndProc();
+
+    // The menu key ([menu] menu_key, default Insert) toggles the menu (polled: works whatever the game does with its
+    // window messages)
+    static bool prevIns = false;
+    HWND fg = GetForegroundWindow();
+    bool focused = fg == g_hwnd || GetAncestor(g_hwnd, GA_ROOT) == fg;
+    bool ins = focused && MenuKeyDown();
+#ifdef RELINK_DEV
+    {   // RELINK_TEST_PRESS=<n>[,<n>...]: the menu key reads as pressed at those Present numbers (no window focus needed)
+        static int presses[8]; static int nPresses = -1;
+        if (nPresses < 0) {
+            nPresses = 0; wchar_t ev[64];
+            if (DevEnv(L"RELINK_TEST_PRESS", ev, 64))
+                for (wchar_t *ctx = nullptr, *t = wcstok_s(ev, L",", &ctx); t && nPresses < 8; t = wcstok_s(nullptr, L",", &ctx)) presses[nPresses++] = _wtoi(t);
+        }
+        for (int i = 0; i < nPresses; ++i) if (presses[i] == g_presents) { ins = true; Log("test: menu key (%s) pressed at present %d", g_menuKeyLabel, g_presents); }
+    }
+#endif
+    if (ins && !prevIns) SetMenuOpen(!g_menuOpen);
+    prevIns = ins;
+
+    HookStatus hs{}; Hook_GetStatus(&hs);
+    if (!g_toastEnd && (hs.taaDraws || (hs.wrapped && g_presents > 30))) g_toastEnd = GetTickCount64() + 12000;
+    bool toast = g_toastEnd && GetTickCount64() < g_toastEnd;
+
+    if (!ImGui::IsAnyItemActive()) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
+    if (g_dirty && !g_menuOpen) SaveSettings();
+    else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !ImGui::IsAnyItemActive()) SaveSettings();
+
+    if (!g_menuOpen && !toast && !g_snapshotAt) return; // nothing to draw: no ImGui work at all
+    if (!EnsureRtv()) return;
+
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2((float)g_bbW, (float)g_bbH); // lay out in backbuffer pixels
+    io.MouseDrawCursor = g_menuOpen;
+    ImGui::NewFrame();
+    if (g_menuOpen) DrawMenu(hs);
+    else if (toast) {
+        ImGui::SetNextWindowPos(ImVec2(24 * g_scale, 24 * g_scale));
+        ImGui::SetNextWindowBgAlpha(0.6f);
+        ImGui::Begin("##toast", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::Text("relink_hook loaded  -  press %s for upscaler settings", g_menuKeyLabel);
+        if (hs.wrapped) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), "%ls is active: DLSS / FSR are off (see the menu)", hs.wrapper);
+        else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), "%ls detected: DLSS / FSR run underneath it", hs.under);
+        if (g_menuKeyNote[0]) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_menuKeyNote);
+        ImGui::End();
+    }
+    ImGui::Render();
+
+    if (g_mt) g_mt->Enter();
+    ID3D11RenderTargetView* oldRtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {}; ID3D11DepthStencilView* oldDsv = nullptr;
+    g_ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, &oldDsv);
+    g_ctx->OMSetRenderTargets(1, &g_rtv, nullptr);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    g_ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, oldDsv);
+    for (auto r : oldRtv) if (r) r->Release();
+    if (oldDsv) oldDsv->Release();
+
+    if (g_snapshotAt && g_presents >= g_snapshotAt) { Snapshot(); g_snapshotAt = 0; }
+    if (g_mt) g_mt->Leave();
+}
+
+static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT flags)
+{
+    if (!(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); }
+    return ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))Orig(sc, 8))(sc, sync, flags);
+}
+static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* pp)
+{
+    if (!(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); }
+    return ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*))Orig(sc, 22))(sc, sync, flags, pp);
+}
+static HRESULT STDMETHODCALLTYPE H_ResizeBuffers(IDXGISwapChain* sc, UINT n, UINT w, UINT h, DXGI_FORMAT f, UINT fl)
+{
+    if (sc == g_sc) ReleaseRtv();
+    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT))Orig(sc, 13))(sc, n, w, h, f, fl);
+    Log("overlay: ResizeBuffers %ux%u -> 0x%08X", w, h, r);
+    return r;
+}
+static HRESULT STDMETHODCALLTYPE H_ResizeBuffers1(IDXGISwapChain3* sc, UINT n, UINT w, UINT h, DXGI_FORMAT f, UINT fl, const UINT* mask, IUnknown* const* q)
+{
+    if (sc == g_sc) ReleaseRtv();
+    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, UINT, UINT, UINT, DXGI_FORMAT, UINT, const UINT*, IUnknown* const*))Orig(sc, 39))(sc, n, w, h, f, fl, mask, q);
+    Log("overlay: ResizeBuffers1 %ux%u -> 0x%08X", w, h, r);
+    return r;
+}
+
+static void HookSwapChain(IUnknown* sc, const char* how)
+{
+    Log("overlay: swapchain %p created via %s", sc, how);
+    PatchVt(sc, 8, (void*)&H_Present, "IDXGISwapChain::Present");
+    PatchVt(sc, 13, (void*)&H_ResizeBuffers, "IDXGISwapChain::ResizeBuffers");
+    IDXGISwapChain1* s1 = nullptr;
+    if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1))) { PatchVt(s1, 22, (void*)&H_Present1, "IDXGISwapChain1::Present1"); s1->Release(); }
+    IDXGISwapChain3* s3 = nullptr;
+    if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&s3))) { PatchVt(s3, 39, (void*)&H_ResizeBuffers1, "IDXGISwapChain3::ResizeBuffers1"); s3->Release(); }
+}
+
+static HRESULT STDMETHODCALLTYPE H_CreateSwapChain(IDXGIFactory* f, IUnknown* dev, DXGI_SWAP_CHAIN_DESC* d, IDXGISwapChain** out)
+{
+    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**))Orig(f, 10))(f, dev, d, out);
+    if (SUCCEEDED(r) && out && *out) HookSwapChain(*out, "CreateSwapChain");
+    return r;
+}
+static HRESULT STDMETHODCALLTYPE H_CreateSwapChainForHwnd(IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d,
+                                                          const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fd, IDXGIOutput* o, IDXGISwapChain1** out)
+{
+    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*,
+                                              IDXGIOutput*, IDXGISwapChain1**))Orig(f, 15))(f, dev, w, d, fd, o, out);
+    if (d) Log("overlay: CreateSwapChainForHwnd %ux%u fmt %d buffers %u swap effect %d flags 0x%X -> 0x%08X",
+               d->Width, d->Height, (int)d->Format, d->BufferCount, (int)d->SwapEffect, d->Flags, r);
+    if (SUCCEEDED(r) && out && *out) HookSwapChain(*out, "CreateSwapChainForHwnd");
+    return r;
+}
+
+static void HookFactory(IUnknown* any, const char* how)
+{
+    if (!g_vtpInit) { InitializeCriticalSection(&g_vtpLock); g_vtpInit = true; }
+    IDXGIFactory* f1 = nullptr;
+    if (SUCCEEDED(any->QueryInterface(__uuidof(IDXGIFactory), (void**)&f1))) { PatchVt(f1, 10, (void*)&H_CreateSwapChain, "IDXGIFactory::CreateSwapChain"); f1->Release(); }
+    IDXGIFactory2* f2 = nullptr;
+    if (SUCCEEDED(any->QueryInterface(__uuidof(IDXGIFactory2), (void**)&f2))) {
+        PatchVt(f2, 15, (void*)&H_CreateSwapChainForHwnd, "IDXGIFactory2::CreateSwapChainForHwnd");
+        PatchVt(f2, 10, (void*)&H_CreateSwapChain, "IDXGIFactory::CreateSwapChain (via Factory2)");
+        f2->Release();
+    }
+    static bool logged = false;
+    if (!logged) { logged = true; Log("overlay: DXGI factory class hooked (found via %s)", how); }
+}
+
+static HRESULT WINAPI H_CreateDXGIFactory2(UINT flags, REFIID riid, void** out)
+{
+    HRESULT r = ((HRESULT(WINAPI*)(UINT, REFIID, void**))g_iat[kIatFactory].orig)(flags, riid, out);
+    if (SUCCEEDED(r) && out && *out) HookFactory((IUnknown*)*out, "CreateDXGIFactory2");
+    return r;
+}
+
+void Overlay_OnDevice(ID3D11Device* dev)
+{
+    IDXGIDevice* xd = nullptr;
+    if (FAILED(dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&xd))) return;
+    IDXGIAdapter* a = nullptr;
+    if (SUCCEEDED(xd->GetAdapter(&a))) {
+        IDXGIFactory* f = nullptr;
+        if (SUCCEEDED(a->GetParent(__uuidof(IDXGIFactory), (void**)&f))) { HookFactory(f, "the D3D11 device"); f->Release(); }
+        a->Release();
+    }
+    xd->Release();
+}
