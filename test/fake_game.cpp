@@ -6,6 +6,8 @@
 #include <dxgi1_2.h>
 #include <d3dcompiler.h>
 #include <cstdio>
+#include <cstdint>
+#include <cstring>
 #include <cmath>
 #include <vector>
 #include <algorithm>
@@ -329,10 +331,125 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     return 0;
 }
 
+// ---------------------------------------------------------------- layer mode
+// Models what NVIDIA Smooth Motion and the Steam overlay do around the game's swapchain (v20.1 crashed a few
+// seconds after launch with Smooth Motion on: an endless ResizeBuffers loop between the mod and the Steam overlay).
+// Both hook dxgi's code itself; here a 14-byte jump is written over the start of dxgi's CreateSwapChainForHwnd,
+// ResizeBuffers and Present, and the original is called by putting the bytes back around the call.
+//  - driver part: inside the game's CreateSwapChainForHwnd it first makes a swapchain of its own (hidden window)
+//    through the factory's public method, then the game's. At start it resizes its own swapchain, and it presents
+//    it after every game frame.
+//  - overlay part: for each new swapchain it notes what the swapchain's vtable holds for ResizeBuffers and Present,
+//    and later forwards to that when it is not dxgi's own function (chaining to whoever hooked the vtable).
+// With the old class-wide vtable patch the value noted for the game's swapchain was the mod's hook (patched in when
+// the driver part's swapchain was made), whose "original" is dxgi's function, i.e. this layer again.
+struct InlineHook {
+    uint8_t* at = nullptr; uint8_t saved[14] = {}; void* to = nullptr;
+    void set(bool en)
+    {
+        DWORD old; VirtualProtect(at, 14, PAGE_EXECUTE_READWRITE, &old);
+        if (en) { uint8_t j[14] = { 0xFF, 0x25, 0, 0, 0, 0 }; memcpy(j + 6, &to, 8); memcpy(at, j, 14); }
+        else memcpy(at, saved, 14);
+        VirtualProtect(at, 14, old, &old); FlushInstructionCache(GetCurrentProcess(), at, 14);
+    }
+    void install(void* target, void* hook) { at = (uint8_t*)target; to = hook; memcpy(saved, at, 14); set(true); }
+};
+static InlineHook g_lhCreate, g_lhResize, g_lhPresent;
+struct LayerNoted { void* sc; void* resize; void* present; };
+static LayerNoted g_noted[8]; static int g_nNoted = 0;
+static HWND g_layerWnd = nullptr; static IDXGISwapChain1* g_layerSc = nullptr;
+static int g_layerDepth = 0, g_layerChained = 0, g_layerCalls = 0;
+
+typedef HRESULT(STDMETHODCALLTYPE* LCreateFn)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*,
+                                              IDXGIOutput*, IDXGISwapChain1**);
+typedef HRESULT(STDMETHODCALLTYPE* LResizeFn)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
+typedef HRESULT(STDMETHODCALLTYPE* LPresentFn)(IDXGISwapChain*, UINT, UINT);
+
+static void LayerNote(IUnknown* sc)
+{
+    void** vt = *(void***)sc;
+    if (g_nNoted < 8) g_noted[g_nNoted++] = { sc, vt[13], vt[8] };
+    printf("layer: noted swapchain %p (ResizeBuffers %s, Present %s)\n", sc, vt[13] == g_lhResize.at ? "dxgi" : "hooked",
+           vt[8] == g_lhPresent.at ? "dxgi" : "hooked");
+}
+static LayerNoted* LayerFind(void* sc) { for (int i = 0; i < g_nNoted; ++i) if (g_noted[i].sc == sc) return &g_noted[i]; return nullptr; }
+
+static HRESULT STDMETHODCALLTYPE L_Create(IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d,
+                                          const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fd, IDXGIOutput* o, IDXGISwapChain1** out)
+{
+    if (g_layerDepth == 0 && !g_layerSc) { // the game's call: the driver part's own swapchain first, via the public method
+        ++g_layerDepth;
+        DXGI_SWAP_CHAIN_DESC1 d2 = *d; d2.Width = 320; d2.Height = 180;
+        HRESULT h = f->CreateSwapChainForHwnd(dev, g_layerWnd, &d2, nullptr, nullptr, &g_layerSc);
+        printf("layer: own swapchain %p 0x%08lX\n", g_layerSc, h);
+        --g_layerDepth;
+    }
+    g_lhCreate.set(false);
+    HRESULT r = ((LCreateFn)g_lhCreate.at)(f, dev, w, d, fd, o, out);
+    g_lhCreate.set(true);
+    if (SUCCEEDED(r) && out && *out) LayerNote(*out);
+    return r;
+}
+static HRESULT STDMETHODCALLTYPE L_Resize(IDXGISwapChain* sc, UINT n, UINT w, UINT h, DXGI_FORMAT fmt, UINT fl)
+{
+    ++g_layerCalls;
+    LayerNoted* x = LayerFind(sc);
+    if (x && x->resize != g_lhResize.at) { ++g_layerChained; return ((LResizeFn)x->resize)(sc, n, w, h, fmt, fl); }
+    g_lhResize.set(false);
+    HRESULT r = ((LResizeFn)g_lhResize.at)(sc, n, w, h, fmt, fl);
+    g_lhResize.set(true);
+    return r;
+}
+static HRESULT STDMETHODCALLTYPE L_Present(IDXGISwapChain* sc, UINT sync, UINT fl)
+{
+    ++g_layerCalls;
+    LayerNoted* x = LayerFind(sc);
+    if (x && x->present != g_lhPresent.at) { ++g_layerChained; return ((LPresentFn)x->present)(sc, sync, fl); }
+    g_lhPresent.set(false);
+    HRESULT r = ((LPresentFn)g_lhPresent.at)(sc, sync, fl);
+    g_lhPresent.set(true);
+    return r;
+}
+
+static bool InDxgi(void* p)
+{
+    HMODULE m = nullptr;
+    return GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)p, &m) &&
+           m == GetModuleHandleA("dxgi.dll");
+}
+
+// Before the game-style device exists: find dxgi's own functions through a throwaway factory/device/swapchain made
+// past the mod's import hooks, then hook their code. False (test skipped) if they cannot be found clean.
+static bool LayerSetup()
+{
+    WNDCLASSEXW wc{ sizeof(wc) }; wc.lpfnWndProc = DefWindowProcW; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"fake_layer";
+    RegisterClassExW(&wc);
+    g_layerWnd = CreateWindowExW(0, L"fake_layer", L"layer", WS_OVERLAPPEDWINDOW, 0, 0, 320, 180, nullptr, nullptr, wc.hInstance, nullptr);
+    auto cf = (HRESULT(WINAPI*)(UINT, REFIID, void**))GetProcAddress(LoadLibraryA("dxgi.dll"), "CreateDXGIFactory2");
+    auto cd = (decltype(&D3D11CreateDevice))GetProcAddress(GetModuleHandleA("d3d11.dll"), "D3D11CreateDevice");
+    IDXGIFactory2* f = nullptr; ID3D11Device* dev = nullptr; IDXGISwapChain1* sc = nullptr;
+    if (!cf || !cd || FAILED(cf(0, __uuidof(IDXGIFactory2), (void**)&f))) { printf("layer: SKIP (no factory)\n"); return false; }
+    void* create = (*(void***)f)[15];
+    if (FAILED(cd(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, nullptr))) { printf("layer: SKIP (no device)\n"); return false; }
+    DXGI_SWAP_CHAIN_DESC1 d{}; d.Width = 64; d.Height = 64; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
+    d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 2; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    HRESULT hr = ((LCreateFn)create)(f, dev, g_layerWnd, &d, nullptr, nullptr, &sc);
+    if (FAILED(hr) || !sc) { printf("layer: SKIP (probe swapchain 0x%08lX)\n", hr); return false; }
+    void* resize = (*(void***)sc)[13]; void* present = (*(void***)sc)[8];
+    sc->Release(); dev->Release(); f->Release();
+    if (!InDxgi(create) || !InDxgi(resize) || !InDxgi(present)) { printf("layer: SKIP (dxgi functions already hooked)\n"); return false; }
+    g_lhCreate.install(create, (void*)&L_Create);
+    g_lhResize.install(resize, (void*)&L_Resize);
+    g_lhPresent.install(present, (void*)&L_Present);
+    printf("layer: dxgi CreateSwapChainForHwnd / ResizeBuffers / Present hooked\n");
+    return true;
+}
+
 // modes: imm  - device from the IAT import, TAA drawn on the immediate context
 //        dyn  - a throwaway IAT device first, then the real one via GetProcAddress (bypasses the IAT hook)
 //        haz  - motion texture still bound as an RTV when set as SRV (runtime drops it)
 //        win  - imm + a window and flip swapchain from CreateDXGIFactory2, presented every frame (overlay test)
+//        layer - win with a Smooth Motion / Steam overlay style layer hooked into dxgi (see LayerSetup)
 //        def3 - IAT device, TAA recorded on a CreateDeferredContext3 context and run via ExecuteCommandList
 // mip mode: which mip level the GPU samples through three game-style samplers (anisotropic wrap, trilinear wrap,
 // trilinear clamp), drawn on a deferred context. A 256x256 texture drawn into 64x64 pixels selects mip 2; each mip
@@ -559,6 +676,8 @@ int main(int argc, char** argv)
         }
     }
 
+    const bool layer = !strcmp(mode, "layer");
+    if (layer && !LayerSetup()) return 3;
     if (!strcmp(mode, "mip")) ProbeDevice(); // the game creates and releases probe devices first
     ID3D11Device* dev; ID3D11DeviceContext* ctx; D3D_FEATURE_LEVEL fl;
     // FAKE_D3D_DEBUG=1: D3D11 debug layer (needs the Windows "Graphics Tools" feature); dlss/jit modes print its
@@ -612,7 +731,7 @@ int main(int argc, char** argv)
 
     // win: window + swapchain the way the game makes them (CreateDXGIFactory2 -> CreateSwapChainForHwnd)
     IDXGISwapChain1* sc = nullptr; ID3D11RenderTargetView* bbRtv = nullptr; HWND wnd = nullptr;
-    if (!strcmp(mode, "win")) {
+    if (!strcmp(mode, "win") || layer) {
         WNDCLASSEXW wc{ sizeof(wc) }; wc.lpfnWndProc = DefWindowProcW; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"fake_game";
         RegisterClassExW(&wc);
         RECT r{ 0, 0, 960, 540 }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
@@ -626,6 +745,7 @@ int main(int argc, char** argv)
         printf("CreateSwapChainForHwnd 0x%08lX\n", hr);
         f->Release();
         if (FAILED(hr)) return 1;
+        if (g_layerSc) printf("layer: own swapchain ResizeBuffers 0x%08lX\n", g_layerSc->ResizeBuffers(0, 640, 360, DXGI_FORMAT_UNKNOWN, 0));
         ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
         dev->CreateRenderTargetView(bb, nullptr, &bbRtv); bb->Release();
     }
@@ -720,6 +840,7 @@ int main(int argc, char** argv)
             const float bg[4] = { 0.15f, 0.35f, 0.55f, 1 };
             ctx->OMSetRenderTargets(1, &bbRtv, nullptr); ctx->ClearRenderTargetView(bbRtv, bg);
             sc->Present(1, 0);
+            if (g_layerSc) g_layerSc->Present(0, 0);
             MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
             if (frame == 60) { // menu is open (RELINK_HOOK_MENU=1): the game's key reads must come back empty
                 auto realGetKeyState = (SHORT(WINAPI*)(int))GetProcAddress(GetModuleHandleA("user32.dll"), "GetKeyState");
@@ -731,6 +852,7 @@ int main(int argc, char** argv)
         if (frame < 3 || frame == kFrames - 1) printf("  frame %d device removed reason: 0x%08lX\n", frame, dev->GetDeviceRemovedReason());
         Sleep(10);
     }
+    if (layer) printf("layer: %d calls, %d forwarded to a hook noted on the swapchain\n", g_layerCalls, g_layerChained);
     if (def) {
         bindPipeline(def, ps2);
         def->OMSetRenderTargets(1, rtv, nullptr);

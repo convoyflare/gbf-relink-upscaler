@@ -55,11 +55,12 @@ Delete the 4 files above, plus `relink_hook.ini`, `relink_hook.log` and `relink_
 
 ## Compatibility and known limitations
 
-- **Tested on:** one PC with Windows 11 and an NVIDIA GeForce RTX 5070 Ti, with ReShade 6.7.3 and Ultimate ASI Loader 10.1.2. Anything not listed is untested, including other GPUs, Linux / Steam Deck and online co-op.
+- **Tested on:** one PC with Windows 11 and an NVIDIA GeForce RTX 5070 Ti, with ReShade 6.7.3, Ultimate ASI Loader 10.1.2 and NVIDIA Smooth Motion. Anything not listed is untested, including other GPUs, Linux / Steam Deck and online co-op.
 - **Conflicts with:** other upscaler or anti-aliasing mods (DLSS/FSR/XeSS swappers, TAA replacements).
 - **Game updates:** after an update that changes the game's executable, DLSS / FSR switch themselves off until the mod is updated. The game keeps working with its own anti-aliasing.
 - **Online play:** the mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. It hasn't been tested in online co-op, and Cygames hasn't published a policy on mods for this game, so use it online at your own risk.
 - The menu key is hidden from the game while it's the menu key.
+- **NVIDIA Smooth Motion:** works since v20.2. v20.1 crashed the game a few seconds after launch with Smooth Motion on.
 
 ## Support
 
@@ -81,7 +82,7 @@ The mod never reads or ships game files at build time. You need Visual Studio 20
 Steps:
 1. Run `build.cmd`. It writes `bin\dinput8.dll`.
 2. Run `test\run_test.cmd` to build a fake game and check the hook without the real game.
-3. Optionally run `test\run_compat.cmd`, `test\run_menukey.cmd` and `test\run_reshade.cmd` (after step 2).
+3. Optionally run `test\run_compat.cmd`, `test\run_menukey.cmd`, `test\run_reshade.cmd` and `test\run_layer.cmd` (after step 2).
 
 `tools\fsr11_build_shaders.ps1` and `tools\fsr11_gen.cpp` regenerate `src\fsr11_shaders.h` from AMD's HLSL. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the technical details of every version.
 

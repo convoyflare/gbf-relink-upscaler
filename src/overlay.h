@@ -16,7 +16,7 @@ inline bool DevEnv(const wchar_t*, wchar_t* buf, DWORD n) { if (buf && n) buf[0]
 inline bool DevKey(int) { return false; }
 #endif
 
-#define RELINK_VERSION "v20.1"
+#define RELINK_VERSION "v20.2"
 
 enum Upscaler { kUpDLSS = 0, kUpGameTAA = 1, kUpOff = 2, kUpFSR = 3, kUpAuto = 4 }; // Auto: DLSS, else FSR, else game TAA at native
 enum DlssMode { kDlssDLAA = 0, kDlssQuality, kDlssBalanced, kDlssPerformance, kDlssUltraPerf, kDlssCustom, kDlssModeCount };

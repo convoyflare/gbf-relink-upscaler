@@ -4,7 +4,8 @@ Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards) or [b]AMD F
 
 [b]Author:[/b] convoyflare  |  [b]Source code:[/b] [url=https://github.com/convoyflare/gbf-relink-upscaler]github.com/convoyflare/gbf-relink-upscaler[/url]
 
-[b]New in v20.1:[/b] DLSS / FSR now work together with ReShade (nothing to set up, see "ReShade" below), and the menu key can be changed (see "Change the menu key").
+[b]New in v20.2:[/b] fixed the game crashing a few seconds after launch with NVIDIA Smooth Motion turned on.
+[b]v20.1:[/b] DLSS / FSR now work together with ReShade (nothing to set up, see "ReShade" below), and the menu key can be changed (see "Change the menu key").
 
 [quote][b]Before you report a problem:[/b]
 [list]
@@ -81,6 +82,7 @@ DLSS / FSR work together with ReShade: install ReShade as usual, nothing to set 
 [list]
 [*]DLSS and FSR (AMD runtime), the menu, F8 comparison screenshots.
 [*]ReShade 6.7.3 as [i]dxgi.dll[/i], with DLSS Performance and MXAO + Vibrance + LumaSharpen: no upscaling failures, depth effects follow the camera, Home opens only ReShade's overlay.
+[*]NVIDIA Smooth Motion on and off (Steam overlay on), with DLSS and the menu.
 [*]Ultimate ASI Loader 10.1.2, both ways: this mod as [i]relink_upscaler.asi[/i], and this mod as [i]dinput8.dll[/i] next to the loader installed as [i]winmm.dll[/i].
 [/list]
 [b]Anything not listed here has not been tested, and there is no guarantee it works.[/b] That includes other GPUs and PCs, Linux / Steam Deck, online co-op, other ReShade versions or setups, and any other mod or tool.

@@ -2,8 +2,9 @@
 //
 // Swapchain discovery: the game imports dxgi!CreateDXGIFactory2 (no D3D11CreateDeviceAndSwapChain), so we
 // IAT-hook it and also reach the factory class from the real device (fallback if the DRM stub restores the IAT
-// late). Factory slots 10 (CreateSwapChain) / 15 (CreateSwapChainForHwnd) are patched class-wide; the created
-// swapchain's vtable gets Present (8), ResizeBuffers (13), Present1 (22), ResizeBuffers1 (39).
+// late). Factory slots 10 (CreateSwapChain) / 15 (CreateSwapChainForHwnd) are patched class-wide. The game's
+// swapchain itself gets a private copy of its vtable with Present (8) and Present1 (22) replaced; the shared
+// swapchain vtable is never touched (see HookSwapChain: other layers' swapchains must not run into our hooks).
 //
 // Input while the menu is open (the game imports all of these): DirectInput keyboard/mouse reads, user32
 // GetAsyncKeyState/GetKeyState, XInputGetState report "nothing pressed"; SetCursorPos/ClipCursor from the game are
@@ -23,6 +24,7 @@
 #include "dlss.h"
 #include "fsr.h"
 #include <atomic>
+#include <intrin.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -1055,61 +1057,145 @@ static void RenderOverlay(IDXGISwapChain* sc)
     g_ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, oldDsv);
     for (auto r : oldRtv) if (r) r->Release();
     if (oldDsv) oldDsv->Release();
+    ReleaseRtv(); // hold no backbuffer reference between frames, so the game's ResizeBuffers never needs us
 
     if (g_snapshotAt && g_presents >= g_snapshotAt) { Snapshot(); g_snapshotAt = 0; }
     if (g_mt) g_mt->Leave();
 }
 
+// ---------------------------------------------------------------- swapchain hooks
+// The game's swapchain gets a private copy of its vtable with Present / Present1 replaced; the vtable that every
+// swapchain of the class shares stays untouched. Other layers create and hook swapchains of their own (NVIDIA
+// Smooth Motion makes a second swapchain inside the game's CreateSwapChainForHwnd, the Steam overlay hooks them):
+// with the old class-wide patch their calls ran into our hooks, and our "original" led back into theirs, an endless
+// ResizeBuffers loop that overflowed the stack a few seconds after launch (v20.1 with Smooth Motion on).
+// There is no ResizeBuffers hook any more: the overlay holds the backbuffer's view only while it draws.
+static const int kScSlots = 48;    // IDXGISwapChain4 has 41 methods
+static const int kMaxNest = 4;     // re-entry depth on one thread at which a hook stops a call cycle
+struct ScVt { void* orig[kScSlots]; void* vt[kScSlots]; };
+static ScVt* g_scv[16];            // private vtables made so far (never freed: a stale object may still point at one)
+static std::atomic<int> g_nScv{0};   // written under g_vtpLock
+static thread_local int t_present = 0;
+static thread_local int t_scCreate = 0;
+
+static void* ScOrig(void* obj, int slot)
+{
+    void** vt = *(void***)obj;
+    int n = g_nScv.load();
+    for (int i = n - 1; i >= 0; --i) if (g_scv[i]->vt == vt) return g_scv[i]->orig[slot];
+    // A layer that came after us swapped the object's vtable again (and called us from its copy): our newest copy's
+    // originals are the right ones.
+    return n ? g_scv[n - 1]->orig[slot] : nullptr;
+}
+
+static HRESULT CycleStop(const char* what)
+{
+    static volatile LONG logged = 0;
+    if (!InterlockedExchange(&logged, 1))
+        Log("overlay: hook cycle in %s (another layer keeps calling back into this mod), call dropped to avoid a crash", what);
+    return S_OK;
+}
+
 static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT flags)
 {
-    if (!(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); }
-    return ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))Orig(sc, 8))(sc, sync, flags);
+    auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))ScOrig(sc, 8);
+    if (!orig || t_present >= kMaxNest) return CycleStop("Present");
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); } // nested: pass through only
+    ++t_present; HRESULT r = orig(sc, sync, flags); --t_present;
+    return r;
 }
 static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* pp)
 {
-    if (!(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); }
-    return ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*))Orig(sc, 22))(sc, sync, flags, pp);
-}
-static HRESULT STDMETHODCALLTYPE H_ResizeBuffers(IDXGISwapChain* sc, UINT n, UINT w, UINT h, DXGI_FORMAT f, UINT fl)
-{
-    if (sc == g_sc) ReleaseRtv();
-    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT))Orig(sc, 13))(sc, n, w, h, f, fl);
-    Log("overlay: ResizeBuffers %ux%u -> 0x%08X", w, h, r);
-    return r;
-}
-static HRESULT STDMETHODCALLTYPE H_ResizeBuffers1(IDXGISwapChain3* sc, UINT n, UINT w, UINT h, DXGI_FORMAT f, UINT fl, const UINT* mask, IUnknown* const* q)
-{
-    if (sc == g_sc) ReleaseRtv();
-    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, UINT, UINT, UINT, DXGI_FORMAT, UINT, const UINT*, IUnknown* const*))Orig(sc, 39))(sc, n, w, h, f, fl, mask, q);
-    Log("overlay: ResizeBuffers1 %ux%u -> 0x%08X", w, h, r);
+    auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*))ScOrig(sc, 22);
+    if (!orig || t_present >= kMaxNest) return CycleStop("Present1");
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); }
+    ++t_present; HRESULT r = orig(sc, sync, flags, pp); --t_present;
     return r;
 }
 
-static void HookSwapChain(IUnknown* sc, const char* how)
+// "dxgi.dll+0x84C0" (module base name only), plus a note if the code there starts with a jump (hooked by someone).
+static void DescribeCode(const void* p, char* out, size_t n)
 {
-    Log("overlay: swapchain %p created via %s", sc, how);
-    PatchVt(sc, 8, (void*)&H_Present, "IDXGISwapChain::Present");
-    PatchVt(sc, 13, (void*)&H_ResizeBuffers, "IDXGISwapChain::ResizeBuffers");
+    HMODULE m = nullptr;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)p, &m) && m) {
+        char full[MAX_PATH] = "?"; GetModuleFileNameA(m, full, MAX_PATH);
+        const char* b = strrchr(full, '\\');
+        snprintf(out, n, "%s+0x%llX", b ? b + 1 : full, (unsigned long long)((const uint8_t*)p - (const uint8_t*)m));
+    } else snprintf(out, n, "%p (no module)", p);
+    MEMORY_BASIC_INFORMATION mbi;
+    if (p && VirtualQuery(p, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+        const uint8_t* c = (const uint8_t*)p;
+        if (c[0] == 0xE9 || c[0] == 0xEB || (c[0] == 0xFF && c[1] == 0x25) || (c[0] == 0x48 && c[1] == 0xB8 && c[10] == 0xFF))
+            strncat_s(out, n, " (starts with a jump)", _TRUNCATE);
+    }
+}
+
+// Gives one interface pointer of the swapchain its own vtable copy. False if it could not.
+static bool CloneScVt(void* obj, bool present1)
+{
+    void** vt = *(void***)obj;
+    for (int i = 0; i < g_nScv.load(); ++i) if (g_scv[i]->vt == vt) return true; // already ours
+    if (g_nScv.load() >= (int)(sizeof g_scv / sizeof g_scv[0])) { Log("overlay: too many swapchains, not hooking another"); return false; }
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!VirtualQuery(vt, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
+    size_t avail = (size_t)((uint8_t*)mbi.BaseAddress + mbi.RegionSize - (uint8_t*)vt) / sizeof(void*);
+    int n = avail < (size_t)kScSlots ? (int)avail : kScSlots;
+    if (n <= 22) { Log("overlay: swapchain vtable too short (%d slots readable)", n); return false; }
+    ScVt* s = new ScVt{};
+    for (int i = 0; i < n; ++i) s->orig[i] = s->vt[i] = vt[i];
+    if (s->orig[8] == (void*)&H_Present || s->orig[22] == (void*)&H_Present1) { delete s; return true; } // already chained to us
+    s->vt[8] = (void*)&H_Present;
+    if (present1) s->vt[22] = (void*)&H_Present1;
+    g_scv[g_nScv.load()] = s;
+    g_nScv.fetch_add(1);
+    InterlockedExchangePointer((void**)obj, s->vt);
+    char a[160], b[160], c[160];
+    DescribeCode(vt, a, sizeof a); DescribeCode(s->orig[8], b, sizeof b); DescribeCode(s->orig[22], c, sizeof c);
+    Log("overlay: swapchain interface %p now uses its own vtable copy (class vtable %s; Present -> %s; Present1 -> %s)", obj, a, b, c);
+    return true;
+}
+
+static void HookSwapChain(IUnknown* sc, const char* how, const void* caller)
+{
+    char who[160]; DescribeCode(caller, who, sizeof who);
+    Log("overlay: swapchain %p created via %s, called from %s", sc, how, who);
     IDXGISwapChain1* s1 = nullptr;
-    if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1))) { PatchVt(s1, 22, (void*)&H_Present1, "IDXGISwapChain1::Present1"); s1->Release(); }
-    IDXGISwapChain3* s3 = nullptr;
-    if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&s3))) { PatchVt(s3, 39, (void*)&H_ResizeBuffers1, "IDXGISwapChain3::ResizeBuffers1"); s3->Release(); }
+    sc->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1);
+    EnterCriticalSection(&g_vtpLock);
+    bool ok = CloneScVt(sc, s1 == (void*)sc);
+    if (s1 && s1 != (void*)sc) ok = CloneScVt(s1, true) && ok; // separate interface pointer with its own vtable
+    LeaveCriticalSection(&g_vtpLock);
+    if (s1) s1->Release();
+    if (!ok) Log("overlay: could not hook swapchain %p (no menu on it)", sc);
+}
+
+static void OnSwapChainCreated(IUnknown* sc, const char* how, const void* caller, int depth)
+{
+    if (depth == 0) { HookSwapChain(sc, how, caller); return; }
+    char who[160]; DescribeCode(caller, who, sizeof who);
+    Log("overlay: swapchain %p created via %s by %s inside another swapchain creation (another layer's own), left alone", sc, how, who);
 }
 
 static HRESULT STDMETHODCALLTYPE H_CreateSwapChain(IDXGIFactory* f, IUnknown* dev, DXGI_SWAP_CHAIN_DESC* d, IDXGISwapChain** out)
 {
-    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**))Orig(f, 10))(f, dev, d, out);
-    if (SUCCEEDED(r) && out && *out) HookSwapChain(*out, "CreateSwapChain");
+    const void* caller = _ReturnAddress();
+    auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**))Orig(f, 10);
+    if (!orig || t_scCreate >= kMaxNest) { CycleStop("CreateSwapChain"); return DXGI_ERROR_INVALID_CALL; }
+    ++t_scCreate; HRESULT r = orig(f, dev, d, out); int depth = --t_scCreate;
+    if (SUCCEEDED(r) && out && *out) OnSwapChainCreated(*out, "CreateSwapChain", caller, depth);
     return r;
 }
 static HRESULT STDMETHODCALLTYPE H_CreateSwapChainForHwnd(IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d,
                                                           const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fd, IDXGIOutput* o, IDXGISwapChain1** out)
 {
-    HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*,
-                                              IDXGIOutput*, IDXGISwapChain1**))Orig(f, 15))(f, dev, w, d, fd, o, out);
+    const void* caller = _ReturnAddress();
+    auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*,
+                                             IDXGIOutput*, IDXGISwapChain1**))Orig(f, 15);
+    if (!orig || t_scCreate >= kMaxNest) { CycleStop("CreateSwapChainForHwnd"); return DXGI_ERROR_INVALID_CALL; }
+    ++t_scCreate; HRESULT r = orig(f, dev, w, d, fd, o, out); int depth = --t_scCreate;
     if (d) Log("overlay: CreateSwapChainForHwnd %ux%u fmt %d buffers %u swap effect %d flags 0x%X -> 0x%08X",
                d->Width, d->Height, (int)d->Format, d->BufferCount, (int)d->SwapEffect, d->Flags, r);
-    if (SUCCEEDED(r) && out && *out) HookSwapChain(*out, "CreateSwapChainForHwnd");
+    if (SUCCEEDED(r) && out && *out) OnSwapChainCreated(*out, "CreateSwapChainForHwnd", caller, depth);
     return r;
 }
 

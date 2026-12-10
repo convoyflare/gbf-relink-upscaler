@@ -84,6 +84,7 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 
 - DLSS and FSR (AMD's runtime), the menu, settings saving, comparison screenshots (F8).
 - **ReShade 6.7.3** installed as `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects: no upscaling failures, depth effects follow the camera, and ReShade's Home key opens only ReShade's overlay.
+- **NVIDIA Smooth Motion** on and off (with the Steam overlay on), with DLSS and the menu. Versions before v20.2 crashed a few seconds after launch with Smooth Motion on.
 - **Ultimate ASI Loader 10.1.2**, both ways: the loader as `dinput8.dll` with this mod as `relink_upscaler.asi`, and the loader as `winmm.dll` with this mod as `dinput8.dll`.
 
 **Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, Linux / Steam Deck, online co-op, other ReShade versions or setups, and any other mod or tool.
