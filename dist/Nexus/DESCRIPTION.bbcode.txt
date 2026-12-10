@@ -1,0 +1,153 @@
+[size=5][b]Relink Upscaler: NVIDIA DLSS and AMD FSR for Granblue Fantasy: Relink[/b][/size]
+
+Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards) or [b]AMD FSR 3.1[/b] (any modern GPU). Copy 4 files into the game folder and start the game. Press [b]Insert[/b] in game for the menu (the key can be changed, see Installation).
+
+[b]Author:[/b] convoyflare  |  [b]Source code:[/b] [url=https://github.com/convoyflare/gbf-relink-upscaler]github.com/convoyflare/gbf-relink-upscaler[/url]
+
+[b]New in v20.1:[/b] DLSS / FSR now work together with ReShade (nothing to set up, see "ReShade" below), and the menu key can be changed (see "Change the menu key").
+
+[quote][b]Before you report a problem:[/b]
+[list]
+[*][b]Attach your log.[/b] Reports without [i]relink_hook.log[/i] can't be looked into. See "Logs and reporting problems".
+[*][b]Other mods are not supported.[/b] Please check that the problem still happens with only this mod installed. See "Support".
+[/list][/quote]
+
+[line]
+[size=4][b]What it does[/b][/size]
+[list]
+[*][b]DLSS Super Resolution[/b]: DLAA (native), Quality, Balanced, Performance, Ultra Performance, or a custom render scale. Model preset selectable.
+[*][b]AMD FSR 3.1[/b]: Native AA, Quality, Balanced, Performance, Ultra Performance or custom, with optional sharpening. Uses AMD's official runtime on Windows, and a built-in DirectX 11 version of FSR 3.1.4 when that runtime can't run (always the case under Proton / Steam Deck). On Radeon RX 9000 GPUs, AMD's runtime may also offer FSR 4 (pick it under FSR → Version). Untested: no AMD GPU was available.
+[*][b]Automatic by default[/b]: DLSS on NVIDIA RTX cards, FSR on other GPUs. If neither can run, the game simply keeps its own anti-aliasing.
+[*][b]The game's own options stay available[/b]: its TAA at any render scale, or anti-aliasing off.
+[*][b]Texture detail kept at lower render scales[/b] (mip bias, on by default).
+[*][b]F8 comparison screenshots[/b]: saves the same view with each upscaler to [i]relink_shots[/i], so you can judge on your own screen.
+[/list]
+At Quality, the game renders 2560 x 1440 for a 4K screen: 44 % of the pixels. How many frames per second that gains depends on your GPU and scene; no numbers are claimed here.
+
+[size=4][b]Images[/b][/size]
+All images show the same 4K view, captured in game with F8 a few seconds apart with the camera still (only animated things such as characters and leaves moved). Detail crops are shown at 200 % with nearest-neighbour scaling, so every pixel you see is a real output pixel: no sharpening, no resampling.
+[list]
+[*][b]Mod off vs DLSS Quality[/b]: full frame, the game's native 4K TAA against DLSS rendering 1440p.
+[*][b]Same render resolution[/b]: the game's own upscaling, FSR and DLSS, all rendering 2560 x 1440.
+[*][b]Against native 4K[/b]: the game at full resolution against FSR and DLSS Quality.
+[*][b]Ultra Performance[/b]: 720p to 4K, the hardest case.
+[*][b]DLSS Quality, full 4K frame[/b]: no overlay, view at 100 %.
+[/list]
+The FSR images were taken with AMD's runtime (FSR 3.1.6). The built-in FSR used under Proton is FSR 3.1.4; in an automated test against a reference image the two scored within 0.1 dB of each other.
+
+[line]
+[size=4][b]Requirements[/b][/size]
+[list]
+[*]Granblue Fantasy: Relink on Steam, current build.
+[*]Windows 10 or 11 (tested on Windows 11 only), or Linux / Steam Deck through Proton (not tested).
+[*][b]DLSS:[/b] an NVIDIA RTX 20-series GPU or newer, with a recent driver.
+[*][b]FSR:[/b] a DirectX 12 GPU for AMD's runtime. The built-in FSR needs a DirectX 11.0 GPU (practically every desktop GPU since 2015, and the Steam Deck).
+[/list]
+
+[size=4][b]Installation[/b][/size]
+[list=1]
+[*]Steam → right-click Granblue Fantasy: Relink → Manage → Browse local files.
+[*]Copy [b]dinput8.dll[/b], [b]nvngx_dlss.dll[/b], [b]amd_fidelityfx_loader_dx12.dll[/b] and [b]amd_fidelityfx_upscaler_dx12.dll[/b] next to [i]granblue_fantasy_relink.exe[/i].
+[*]Start the game. Press [b]Insert[/b] to change settings (saved to [i]relink_hook.ini[/i]).
+[/list]
+[b]Change the menu key[/b] (no Insert key, or you prefer another):
+[list=1]
+[*]Start the game once with the mod, then quit. This creates [i]relink_hook.ini[/i] in the game folder.
+[*]Open [i]relink_hook.ini[/i] with Notepad. Near the top you'll find [i][menu][/i] and the line [i]menu_key=insert[/i].
+[*]Change [i]insert[/i] to the key you want, for example [i]menu_key=end[/i], [i]menu_key=f10[/i] or [i]menu_key=pageup[/i]. Two keys at once: [i]menu_key=insert,end[/i].
+[*]Save the file and start the game. The message at the top left at game start shows the key the menu now uses.
+[/list]
+All key names: [i]insert[/i], [i]home[/i], [i]end[/i], [i]delete[/i], [i]pageup[/i], [i]pagedown[/i], [i]pause[/i], [i]scrolllock[/i], [i]f1[/i] to [i]f12[/i]. The menu key is hidden from the game, so choose one you don't need in game. With ReShade installed, if this mod's key is the same as ReShade's (Home by default), the mod's menu uses Insert instead and tells you so.
+
+[b]Other mods use dinput8.dll / you use an ASI loader:[/b] rename this mod's [i]dinput8.dll[/i] to [i]relink_upscaler.asi[/i]. If your ASI loader is installed as [i]winmm.dll[/i] (as GBFRelinkFix does), keep this mod as [i]dinput8.dll[/i]. Don't combine it with other upscaler or anti-aliasing mods.
+
+[b]Steam Deck / Linux (Proton):[/b] add to the game's launch options:
+[code]WINEDLLOVERRIDES="dinput8=n,b" %command%[/code]
+On NVIDIA GPUs under Linux, also add [i]PROTON_ENABLE_NVAPI=1[/i] before [i]%command%[/i] for DLSS. Under Proton, FSR uses the built-in DirectX 11 version (marked experimental). It was tested on Windows under DXVK, the same Vulkan layer Proton uses, but [b]never on Linux or a Steam Deck[/b]. If it costs more than it saves on the Deck, choose Game TAA in the menu. The log records the GPU time FSR takes.
+
+[size=4][b]Uninstallation[/b][/size]
+Delete the 4 files, plus [i]relink_hook.ini[/i] and the [i]relink_hook*.log[/i] files.
+
+[size=4][b]ReShade[/b][/size]
+DLSS / FSR work together with ReShade: install ReShade as usual, nothing to set up. The mod connects to ReShade as an add-on and runs DLSS / FSR underneath it, so your effects go on top of the upscaled image. ReShade's Add-ons tab lists it as "Relink Upscaler (relink_hook)".
+[list]
+[*][b]Depth effects[/b] (MXAO, depth of field...): the mod sets ReShade's "Aspect ratio heuristic" to [i]Multiples of resolution[/i], ReShade's own option for DLSS. Without it, depth effects can draw shapes that stay fixed on screen at lower render resolutions. If you set this option yourself to something else, your choice is kept.
+[*]If the mod can't connect to ReShade (for example a very old ReShade), the game still starts, DLSS / FSR stay off, and the menu tells you which file is in the way.
+[/list]
+
+[line]
+[size=4][b]Compatibility and known limitations[/b][/size]
+[b]Tested on one PC:[/b] Windows 11, NVIDIA RTX 5070 Ti, current Steam build. On that PC, in the game:
+[list]
+[*]DLSS and FSR (AMD runtime), the menu, F8 comparison screenshots.
+[*]ReShade 6.7.3 as [i]dxgi.dll[/i], with DLSS Performance and MXAO + Vibrance + LumaSharpen: no upscaling failures, depth effects follow the camera, Home opens only ReShade's overlay.
+[*]Ultimate ASI Loader 10.1.2, both ways: this mod as [i]relink_upscaler.asi[/i], and this mod as [i]dinput8.dll[/i] next to the loader installed as [i]winmm.dll[/i].
+[/list]
+[b]Anything not listed here has not been tested, and there is no guarantee it works.[/b] That includes other GPUs and PCs, Linux / Steam Deck, online co-op, other ReShade versions or setups, and any other mod or tool.
+
+[b]Known limits:[/b]
+[list]
+[*]After a game update that changes the .exe, DLSS / FSR switch off until the mod is updated (see "Game updates").
+[*]Another upscaler or anti-aliasing mod conflicts with this one.
+[*]The menu key is hidden from the game while it is the menu key.
+[/list]
+
+[b]Game updates: please read.[/b] The mod needs a few addresses inside the game's executable (render size, camera, TAA jitter), and those belong to the current Steam build. [b]It is not guaranteed to keep working after a game update.[/b] What is designed in:
+[list]
+[*]At every start the mod checks the game's code. If the executable has changed, [b]DLSS and FSR switch themselves off[/b] and the game renders with its own anti-aliasing, as if the mod weren't installed. The menu says "Game build not recognised". You can leave the files in place until an update of the mod is out.
+[*]Game updates that only change game data (not the .exe) don't affect this.
+[*]This fallback was tested with a simulated mismatch. A real updated game build doesn't exist yet, so it hasn't been tested against one.
+[/list]
+
+[b]Online play:[/b] the mod only changes rendering on your PC. It doesn't touch save data, game files or network traffic. It has not been tested in online co-op, and Cygames hasn't published a mod policy for this game: use it online at your own risk.
+
+[b]Safety:[/b]
+[list]
+[*]The mod loads only the NVIDIA and AMD DLLs listed above and checks that each one carries a valid NVIDIA or AMD digital signature before using it. It never loads other mods' files.
+[*]The mod itself has no network code, no updater and no telemetry.
+[*]Built with Microsoft's standard hardening options (control-flow guard, shadow-stack compatible, ASLR, DEP).
+[/list]
+
+[b]Why no mod manager, and why its own menu:[/b]
+[list]
+[*][b]No mod manager:[/b] the mod changes how frames are rendered, not the game's data files, so there is nothing for a manager to manage. Four files in the game folder is the whole install, it is the same on Windows and Steam Deck, and there is no extra tool that can go out of date or conflict. If you already use an ASI loader, the [i].asi[/i] option above works with it.
+[*][b]Own menu instead of entries in the game's options screens:[/b] adding entries to the game's menus would mean patching its menu code and UI data, which are different in every game build. The mod draws its own small menu instead, so it keeps opening and tells you clearly what is wrong if something stops working. The game's files are never changed.
+[/list]
+
+[line]
+[size=4][b]Support[/b][/size]
+Provided as is. Updates for future game patches are not guaranteed.
+[list]
+[*][b]No log, no investigation.[/b] Attach [i]relink_hook.log[/i] to every report (see below).
+[*][b]No support with other mods.[/b] This covers any mod that changes the game: gameplay mods, trainers and cheat tools, anything that injects code or changes the game in memory, other DLL/ASI mods, mod loaders and frameworks. Skin and texture mods haven't caused problems in my own play, but they aren't guaranteed either. Remove your other mods and check that the problem still happens before reporting it, and list the mods you use in your report.
+[/list]
+[b]Logs and reporting problems:[/b] the mod always writes [i]relink_hook.log[/i] in the game folder. It is capped (about 30 KB for a normal session; the two log files together never exceed 1 MB), and each launch replaces it; the session before is kept as [i]relink_hook.prev.log[/i].
+To report a problem, attach [i]relink_hook.log[/i] (and [i]relink_hook.prev.log[/i] if the game crashed and you restarted it). Say what you saw and when, list the other mods and tools you use (and whether the problem still happens without them), and with ReShade also attach [i]ReShade.log[/i]. The log contains your GPU, driver and Windows/Proton version, the names of other DLL/ASI files in the game folder, and the game folder path, which may include your user name.
+
+[size=4][b]How this was made[/b][/size]
+[b][color=#ff9900]AI-assisted.[/color][/b] The mod was written with an AI coding assistant (Claude, by Anthropic), directed and play-tested by convoyflare. It has been tested [b]only[/b] on one Windows 11 PC with an NVIDIA RTX 5070 Ti. It may work on other PCs, AMD and Intel GPUs, Linux and Steam Deck, but none of those are tested or guaranteed, and they will not be tested.
+
+[line]
+[size=4][b]Permissions[/b][/size]
+© 2026 convoyflare. The mod's own code is under the [b]MIT License[/b]: you may use, change, port and share it, [b]as long as you keep the copyright notice and credit convoyflare[/b]. Don't reupload this mod as your own.
+The NVIDIA, AMD and Dear ImGui parts keep their own licences (THIRD_PARTY_NOTICES.txt in the download). In particular, [i]nvngx_dlss.dll[/i] may only be redistributed as part of a mod or application under NVIDIA's terms, never on its own.
+
+[b]Assets from other authors included in this download:[/b]
+[list]
+[*][b]NVIDIA DLSS runtime[/b] ([i]nvngx_dlss.dll[/i], and NVIDIA's NGX library built into [i]dinput8.dll[/i]): redistributed under the NVIDIA RTX SDK licence. Unmodified and signed by NVIDIA.
+[*][b]AMD FidelityFX FSR runtime[/b] ([i]amd_fidelityfx_loader_dx12.dll[/i], [i]amd_fidelityfx_upscaler_dx12.dll[/i]) and the [b]FSR 3.1.4 shaders[/b] built into [i]dinput8.dll[/i]: MIT licence, Advanced Micro Devices. The DLLs are unmodified and signed by AMD.
+[*][b]Dear ImGui[/b] (the in-game menu): MIT licence, Omar Cornut.
+[/list]
+
+[size=4][b]Credits[/b][/size]
+[list]
+[*]NVIDIA DLSS: NVIDIA Corporation
+[*]AMD FidelityFX Super Resolution: Advanced Micro Devices
+[*]Dear ImGui (menu): Omar Cornut
+[*]Code written with Claude (Anthropic).
+[/list]
+
+[size=4][b]Legal notice[/b][/size]
+Granblue Fantasy: Relink is © Cygames, Inc. NVIDIA, GeForce RTX and DLSS are trademarks of NVIDIA Corporation. AMD, FidelityFX and FSR are trademarks of Advanced Micro Devices, Inc. This is an unofficial, non-commercial fan project, not affiliated with, endorsed by or sponsored by Cygames, NVIDIA, AMD or Anthropic. It contains no original game files or executables and doesn't change any game files. You need your own legitimate copy of the game. This mod is free; convoyflare does not sell it or accept payment for it. Provided as is, without warranty, and convoyflare is not liable for any claim or damage arising from its use; use at your own risk. If a rights holder asks for its removal, it will be taken down.
+
+[b]Official sources:[/b] this Nexus Mods page and the GitHub repository above are the only official sources. Copies published anywhere else are not by convoyflare.

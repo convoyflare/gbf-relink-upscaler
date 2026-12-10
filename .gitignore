@@ -4,6 +4,7 @@
 !/.gitignore
 !/README.md
 !/docs/
+!/dist/
 !/INSTALL.md
 !/LICENSE.txt
 !/THIRD_PARTY_NOTICES.txt
