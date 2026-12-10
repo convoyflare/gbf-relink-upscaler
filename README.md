@@ -5,7 +5,7 @@ NVIDIA DLSS and AMD FSR upscaling for Granblue Fantasy: Relink, replacing the ga
 | | |
 |---|---|
 | **Game** | Granblue Fantasy: Relink (Steam, build 26700131) |
-| **Mod version** | 20.1 |
+| **Mod version** | 20.2 |
 | **Status** | Released. Updates are not guaranteed |
 | **Author** | convoyflare |
 | **Download** | [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909) |
