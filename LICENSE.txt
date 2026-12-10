@@ -19,15 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-Scope: this licence covers the mod's own code (dinput8.dll / relink_upscaler.asi
-and its source). It does NOT cover the third-party parts shipped with it, which
-keep their own licences (see THIRD_PARTY_NOTICES.txt):
-  - nvngx_dlss.dll, and NVIDIA's NGX library linked into dinput8.dll: NVIDIA RTX
-    SDKs licence. They may only be redistributed inside an application or mod
-    under NVIDIA's terms, and may not be placed under an open-source licence.
-    Anyone redistributing a build of this mod must follow those terms too.
-  - amd_fidelityfx_*_dx12.dll and the FSR 3.1.4 shaders built into dinput8.dll:
-    AMD, MIT licence.
-  - Dear ImGui: Omar Cornut, MIT licence.
