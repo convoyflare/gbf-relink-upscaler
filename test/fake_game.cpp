@@ -684,7 +684,28 @@ int main(int argc, char** argv)
     // errors and warnings at the end, grouped by message
     UINT devFlags = 0;
     { char ev[4]; if (GetEnvironmentVariableA("FAKE_D3D_DEBUG", ev, 4) && ev[0] == '1') devFlags = D3D11_CREATE_DEVICE_DEBUG; }
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, devFlags, nullptr, 0, D3D11_SDK_VERSION, &dev, &fl, &ctx);
+    // FAKE_ADAPTER=<text>: create the device on the first GPU whose name contains <text> (e.g. "Radeon" for an AMD
+    // integrated GPU next to an NVIDIA card), so the FSR runtime can be checked on that GPU
+    IDXGIAdapter1* pick = nullptr;
+    {
+        char want[64] = "";
+        if (GetEnvironmentVariableA("FAKE_ADAPTER", want, sizeof(want)) && want[0]) {
+            IDXGIFactory1* fac = nullptr;
+            if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&fac))) {
+                IDXGIAdapter1* a = nullptr;
+                for (UINT i = 0; !pick && fac->EnumAdapters1(i, &a) == S_OK; ++i) {
+                    DXGI_ADAPTER_DESC1 d{}; a->GetDesc1(&d);
+                    char name[128]; WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, sizeof(name), nullptr, nullptr);
+                    if (strstr(name, want)) { pick = a; printf("FAKE_ADAPTER: using %s\n", name); } else a->Release();
+                }
+                fac->Release();
+            }
+            if (!pick) { printf("FAKE_ADAPTER: no GPU name contains \"%s\"\n", want); return 1; }
+        }
+    }
+    HRESULT hr = D3D11CreateDevice(pick, pick ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, devFlags, nullptr, 0,
+                                   D3D11_SDK_VERSION, &dev, &fl, &ctx);
+    if (pick) pick->Release();
     printf("D3D11CreateDevice 0x%08lX%s\n", hr, devFlags ? " (debug layer)" : "");
     if (FAILED(hr)) return 1;
     ID3D11InfoQueue* iq = nullptr;

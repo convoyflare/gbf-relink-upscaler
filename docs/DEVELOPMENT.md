@@ -92,7 +92,10 @@ Delete `dinput8.dll`, `relink_hook.log` and `relink_dumps\` from the game folder
 - Same capture/run markers as DLSS (`hook.cpp` picks the backend at execution time).
 - Exposure: a constant 1x1 R32_FLOAT texture of 1.0 (LDR input).
 - **Not recovered yet:** the engine's camera near/far/vertical FOV. FSR uses `[fsr] camera_near/camera_far/camera_fov_deg` (defaults 0.1 / 3000 / 55), which only feed its disocclusion checks.
-- FSR versions the runtime offers on an RTX 5070 Ti: 3.1.6 and 2.3.4. FSR 4 is offered only on AMD GPUs that support it and is untested here (no AMD GPU available).
+- FSR versions the runtime offers on an RTX 5070 Ti: 3.1.6 and 2.3.4.
+- FSR 4: `amd_fidelityfx_upscaler_dx12.dll` from SDK v2.4.0 contains FSR 4.1.2 itself (FP8 and INT8 providers; it uses AMD's driver extension `amdxc64.dll`), so FSR 4 does not come from the driver. AMD lists RX 9000 (FP8), RX 7000 (INT8) and RX 6000 / some Ryzen APUs (INT8); reports differ on whether RX 6000 gets it now or with a 2027 driver. The mod lists whatever the runtime offers; `version=auto` leaves the choice to the runtime.
+- **Verified on an AMD GPU** (Ryzen 7800X3D integrated Radeon, RDNA 2, driver 32.0.21045.29003; fake_game `jit` with `FAKE_ADAPTER=Radeon`): runtime offers 3.1.6 and 2.3.4 there (no FSR 4, as expected for that iGPU), FSR 3.1.6 evaluated 199/199 frames, 0 failures.
+- **Not verified:** FSR 4 itself (needs an RX 6000/7000/9000 card). It goes through the same API with only a different version id.
 - Build: `..\sdk\ffx` is a junction to `..\sdk\FidelityFX\Kits\FidelityFX`, created by `build.cmd`, because the SDK's relative includes go past MAX_PATH under deep folders.
 - `RELINK_HOOK_FSRDEBUG=1` turns on FSR's API checking (messages go to the log).
 - Harness (`test\run_test.cmd dlss` with `mode=fsr` in `testrun\relink_hook.ini`): 148/148 frames evaluated, no failures, one FSR context.

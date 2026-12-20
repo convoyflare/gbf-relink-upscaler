@@ -1,6 +1,6 @@
 [size=5][b]Relink Upscaler: NVIDIA DLSS and AMD FSR for Granblue Fantasy: Relink[/b][/size]
 
-Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards) or [b]AMD FSR 3.1[/b] (any modern GPU). Copy 4 files into the game folder and start the game. Press [b]Insert[/b] in game for the menu (the key can be changed, see Installation).
+Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards) or [b]AMD FSR[/b] (FSR 3.1 on any modern GPU, FSR 4 on supported Radeon GPUs). Copy 4 files into the game folder and start the game. Press [b]Insert[/b] in game for the menu (the key can be changed, see Installation).
 
 [b]Author:[/b] convoyflare  |  [b]Source code:[/b] [url=https://github.com/convoyflare/gbf-relink-upscaler]github.com/convoyflare/gbf-relink-upscaler[/url]
 
@@ -17,7 +17,7 @@ Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards) or [b]AMD F
 [size=4][b]What it does[/b][/size]
 [list]
 [*][b]DLSS Super Resolution[/b]: DLAA (native), Quality, Balanced, Performance, Ultra Performance, or a custom render scale. Model preset selectable.
-[*][b]AMD FSR 3.1[/b]: Native AA, Quality, Balanced, Performance, Ultra Performance or custom, with optional sharpening. Uses AMD's official runtime on Windows, and a built-in DirectX 11 version of FSR 3.1.4 when that runtime can't run (always the case under Proton / Steam Deck). On Radeon RX 9000 GPUs, AMD's runtime may also offer FSR 4 (pick it under FSR → Version). Untested: no AMD GPU was available.
+[*][b]AMD FSR 3.1 / FSR 4[/b]: Native AA, Quality, Balanced, Performance, Ultra Performance or custom, with optional sharpening. Uses AMD's official runtime on Windows, and a built-in DirectX 11 version of FSR 3.1.4 when that runtime can't run (always the case under Proton / Steam Deck). [b]FSR 4[/b] (4.1.2) is included in AMD's runtime and is used automatically on the Radeon GPUs AMD supports it on (RX 9000 and RX 7000; RX 6000 per AMD's rollout), with a current AMD driver. Other GPUs get FSR 3.1. FSR → Version in the menu lists what AMD offers for your GPU. FSR 3.1 through AMD's runtime was tested on an AMD Radeon GPU; FSR 4 itself is untested (no supported Radeon card available).
 [*][b]Automatic by default[/b]: DLSS on NVIDIA RTX cards, FSR on other GPUs. If neither can run, the game simply keeps its own anti-aliasing.
 [*][b]The game's own options stay available[/b]: its TAA at any render scale, or anti-aliasing off.
 [*][b]Texture detail kept at lower render scales[/b] (mip bias, on by default).

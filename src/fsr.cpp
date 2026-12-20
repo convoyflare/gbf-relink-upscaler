@@ -496,7 +496,7 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool /*pre
 
 // ---------------------------------------------------------------- backend choice
 // [fsr] backend: auto | amd_runtime | builtin. auto = the built-in D3D11 port (fsr11.cpp) under Wine/Proton, where the
-// AMD runtime's D3D11 <-> D3D12 sharing is unavailable; elsewhere the AMD runtime (FSR 3.1.x / FSR 4 from the driver),
+// AMD runtime's D3D11 <-> D3D12 sharing is unavailable; elsewhere the AMD runtime (FSR 3.1.x, or FSR 4.1.x on Radeon GPUs it supports),
 // and the built-in port if the runtime cannot start.
 enum { kBeNone, kBeAmd, kBeBuiltin };
 static int g_active = kBeNone;
