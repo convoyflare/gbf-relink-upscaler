@@ -25,6 +25,12 @@ call :case v20ini dev "v20" "Insert (default)" "menu_key=insert"
 findstr /b /c:"mode=fsr" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: v20 setting mode=fsr not kept & set /a FAILS+=1)
 findstr /b /c:"dlss_custom_percent=55" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: v20 setting dlss_custom_percent=55 not kept & set /a FAILS+=1)
 call :case release rel "menu_key=home" "Home" "menu_key=home"
+rem big: 200 %% menu text in high contrast on the 3840x2160 test window; the menu is then taller than the screen and
+rem must be kept whole on it (moved up, the rest scrolls)
+call :case big dev "big" "Insert" "text_size=200"
+findstr /b /c:"theme=high_contrast" %ROOT%\big\relink_hook.ini >nul || (echo   FAIL: theme=high_contrast not kept & set /a FAILS+=1)
+findstr /c:"(menu text size 200%%)" %ROOT%\big\relink_hook.log >nul || (echo   FAIL: menu text size 200%% not applied & set /a FAILS+=1)
+findstr /c:"moved back inside the 3840x2160 screen" %ROOT%\big\relink_hook.log >nul || (echo   FAIL: menu not kept on the screen & set /a FAILS+=1)
 echo.
 if %FAILS%==0 (echo MENU KEY TESTS: ALL PASSED) else (echo MENU KEY TESTS: %FAILS% FAILED)
 exit /b %FAILS%
@@ -47,6 +53,13 @@ if "%~3"=="v20" (
     echo dlss_custom_percent=55
     echo [fsr]
     echo quality=balanced
+  )
+) else if "%~3"=="big" (
+  > %D%\relink_hook.ini (
+    echo [menu]
+    echo menu_key=insert
+    echo text_size=200
+    echo theme=high_contrast
   )
 ) else if not "%~3"=="" (
   > %D%\relink_hook.ini (
@@ -73,6 +86,6 @@ if "%2"=="dev" (
   findstr /c:"overlay: menu opened" %D%\relink_hook.log >nul || (echo   FAIL: simulated menu key did not open the menu & set OK=0)
   findstr /c:"overlay: menu closed" %D%\relink_hook.log >nul || (echo   FAIL: simulated menu key did not close the menu & set OK=0)
 )
-findstr /c:"menu key" /c:"self-test" /c:"menu opened" /c:"menu closed" /c:"menu_key" /c:"settings saved" %D%\relink_hook.log
+findstr /c:"menu key" /c:"self-test" /c:"menu opened" /c:"menu closed" /c:"menu_key" /c:"settings saved" /c:"moved back inside" /c:"ui scale" %D%\relink_hook.log
 if !OK!==1 (echo   PASS) else (set /a FAILS+=1)
 exit /b 0

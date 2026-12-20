@@ -7,12 +7,15 @@
 //   jitter  engine (x, y) = NDC jitter * size / 2, in proj[0][2]/[1][2] with w = -z, so the image moves by (-x, +y)
 //           y-down pixels -> DLSS offset (-x, +y) (harness: 2.4x less flicker than (x, -y), sharpest of the 4 signs)
 // Inputs are copied at the capture point (right after the TAA draw executes); output goes to our own UAV texture
-// and is copied over the game's target at the run point (right after TUP). Everything runs inside a private device-context state (SwapDeviceContextState), so the game's immediate
+// and is copied over the game's target at the run point (right after TUP). Optional sharpening ([upscaler]
+// dlss_sharpening): AMD's RCAS filter (FidelityFX FSR 1, MIT; the same filter FSR uses) run on that texture before the
+// copy, since current DLSS versions no longer sharpen themselves. Everything runs inside a private device-context state (SwapDeviceContextState), so the game's immediate
 // context state is untouched whatever ExecuteCommandList restore flag it uses.
 #define WIN32_LEAN_AND_MEAN
 #include "dlss.h"
 #include "verify.h"
 #include "overlay.h"
+#include "rcas.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <cstdio>
@@ -37,6 +40,11 @@ static ID3D11Texture2D* g_mv = nullptr;       // R16G16_FLOAT copy of the motion
 static UINT g_texRW = 0, g_texRH = 0, g_texOW = 0, g_texOH = 0, g_mvW = 0, g_mvH = 0;
 static ID3D11VertexShader* g_vs = nullptr;
 static ID3D11PixelShader* g_psDepth = nullptr;
+static ID3D11ComputeShader* g_csRcas = nullptr;  // sharpening (null: not available, DLSS output used as is)
+static ID3D11Buffer* g_cbRcas = nullptr;
+static ID3D11ShaderResourceView* g_outSrv = nullptr;
+static ID3D11Texture2D* g_sharp = nullptr;       // sharpened output, output size
+static ID3D11UnorderedAccessView* g_sharpUav = nullptr;
 static ID3DDeviceContextState* g_ctxState = nullptr;
 static int g_depthReversed = -1;               // auto-detected once (-1 unknown)
 static LARGE_INTEGER g_lastEval{}, g_qpf{};
@@ -68,6 +76,7 @@ float4 VS(uint id : SV_VertexID) : SV_Position {
 float PSDepth(float4 p : SV_Position) : SV_Target { return tDepth.Load(int3(p.xy, 0)); }
 )";
 
+// separate source, so a problem here can never stop the depth pass (and DLSS) from compiling
 static bool Fail(const char* fmt, ...)
 {
     va_list a; va_start(a, fmt); vsnprintf(g_status, sizeof(g_status), fmt, a); va_end(a);
@@ -117,6 +126,15 @@ bool Dlss_EnsureInit(ID3D11Device* dev)
     if (FAILED(D3DCompile(kShaders, strlen(kShaders), "relink_dlss", nullptr, nullptr, "PSDepth", "ps_5_0", 0, 0, &b, &err)))
         return Fail("DLSS: PS compile failed: %s", err ? (const char*)err->GetBufferPointer() : "?");
     dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psDepth); b->Release();
+    // sharpening is optional: if it cannot be set up, DLSS still runs (without it)
+    if (SUCCEEDED(D3DCompile(kRcasShader, strlen(kRcasShader), "relink_dlss_rcas", nullptr, nullptr, "CSRcas", "cs_5_0", 0, 0, &b, &err))) {
+        dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_csRcas); b->Release();
+        D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        if (!g_csRcas || FAILED(dev->CreateBuffer(&bd, nullptr, &g_cbRcas))) SafeRelease(g_csRcas);
+    } else {
+        Log("DLSS: sharpening shader compile failed (sharpening unavailable): %s", err ? (const char*)err->GetBufferPointer() : "?");
+        SafeRelease(err);
+    }
 
     ID3D11Device1* d1 = nullptr;
     if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device1), (void**)&d1))) return Fail("DLSS: no ID3D11Device1");
@@ -138,6 +156,7 @@ void Dlss_ReleaseFeature()
 {
     if (g_feature) { NVSDK_NGX_D3D11_ReleaseFeature(g_feature); g_feature = nullptr; Log("DLSS: feature released"); }
     g_key = {};
+    SafeRelease(g_outSrv); SafeRelease(g_sharpUav); SafeRelease(g_sharp);
     SafeRelease(g_out); SafeRelease(g_color); SafeRelease(g_depthRtv); SafeRelease(g_depth); SafeRelease(g_mv);
     g_texRW = g_texRH = g_texOW = g_texOH = g_mvW = g_mvH = 0;
     if (g_state == kReady) snprintf(g_status, sizeof(g_status), "DLSS: ready (idle)");
@@ -207,6 +226,37 @@ static void DetectDepthDirection(ID3D11DeviceContext* ctx, UINT w, UINT h)
 
 // The last capture (inputs already copied into g_color / g_depth / g_mv).
 static struct { bool valid; UINT rw, rh, renderW, renderH; float jx, jy; bool reset; } g_cap{};
+
+// RCAS over g_out into g_sharp (output size). pct 1..100 maps like FSR's slider: stops = 2 - 2 * pct / 100,
+// sharpness = exp2(-stops) (0.25 .. 1). False: not available (the caller copies g_out unsharpened).
+static bool Sharpen(ID3D11DeviceContext* imm, UINT ow, UINT oh, int pct)
+{
+    if (!g_csRcas || !g_cbRcas) return false;
+    if (!g_sharp) {
+        g_sharp = MakeTex(ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS);
+        if (g_sharp) g_dev->CreateUnorderedAccessView(g_sharp, nullptr, &g_sharpUav);
+        if (g_out) g_dev->CreateShaderResourceView(g_out, nullptr, &g_outSrv);
+        if (!g_sharp || !g_sharpUav || !g_outSrv) {
+            SafeRelease(g_outSrv); SafeRelease(g_sharpUav); SafeRelease(g_sharp);
+            SafeRelease(g_csRcas); // do not retry every frame
+            Log("DLSS: sharpening textures could not be created - sharpening off");
+            return false;
+        }
+        Log("DLSS: sharpening texture %ux%u", ow, oh);
+    }
+    struct { float sharp; UINT w, h; float pad; } cb{ exp2f(-(2.0f - 2.0f * pct / 100.0f)), ow, oh, 0 };
+    imm->UpdateSubresource(g_cbRcas, 0, nullptr, &cb, 0, 0);
+    imm->CSSetShader(g_csRcas, nullptr, 0);
+    imm->CSSetConstantBuffers(0, 1, &g_cbRcas);
+    { ID3D11UnorderedAccessView* none[8] = {}; imm->CSSetUnorderedAccessViews(0, 8, none, nullptr); } // NGX may leave g_out bound as a UAV
+    imm->CSSetShaderResources(0, 1, &g_outSrv);
+    imm->CSSetUnorderedAccessViews(0, 1, &g_sharpUav, nullptr);
+    imm->Dispatch((ow + 7) / 8, (oh + 7) / 8, 1);
+    ID3D11ShaderResourceView* ns = nullptr; ID3D11UnorderedAccessView* nu = nullptr; ID3D11Buffer* nb = nullptr;
+    imm->CSSetShaderResources(0, 1, &ns); imm->CSSetUnorderedAccessViews(0, 1, &nu, nullptr);
+    imm->CSSetConstantBuffers(0, 1, &nb); imm->CSSetShader(nullptr, nullptr, 0);
+    return true;
+}
 
 // Runs fn inside our private device-context state, so the game's immediate-context state is untouched; or, when
 // the state does not need keeping, directly followed by ClearState. (SwapDeviceContextState makes the runtime
@@ -287,8 +337,10 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
     const int mode = Overlay_DlssMode();
     const int quality = QualityFor(mode, (double)g_cap.renderW / ow);
     const int preset = Overlay_DlssPresetValue();
+    const int sharpPct = Overlay_DlssSharpenPct();
     return InPrivateState(imm, preserve, [&]() -> bool {
         if (g_texOW != ow || g_texOH != oh || !g_out) {
+            SafeRelease(g_outSrv); SafeRelease(g_sharpUav); SafeRelease(g_sharp); // recreated at the new size when used
             SafeRelease(g_out);
             g_out = MakeTex(ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE);
             g_texOW = ow; g_texOH = oh;
@@ -332,12 +384,16 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         ep.InFrameTimeDeltaInMsec = dt;
         NVSDK_NGX_Result r = NGX_D3D11_EVALUATE_DLSS_EXT(imm, g_feature, g_params, &ep);
         if (NVSDK_NGX_FAILED(r)) return Fail("DLSS: evaluate failed (0x%08X)", (unsigned)r);
-        imm->CopySubresourceRegion(output, 0, 0, 0, 0, g_out, 0, nullptr);
+        const bool sharpened = sharpPct > 0 && Sharpen(imm, ow, oh, sharpPct);
+        imm->CopySubresourceRegion(output, 0, 0, 0, 0, sharpened ? g_sharp : g_out, 0, nullptr);
+        {   static int lastLogged = -1;
+            const int shownPct = sharpened ? sharpPct : 0;
+            if (shownPct != lastLogged) { if (shownPct) Log("DLSS: sharpening on, %d%%", shownPct); else Log("DLSS: sharpening off"); lastLogged = shownPct; } }
         if (g_nEval++ < 3 || g_cap.reset)
             Log("DLSS: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d dt %.1f ms", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)g_cap.reset, dt);
         static const char* const modeNames[] = { "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance", "Custom" };
-        snprintf(g_status, sizeof(g_status), "DLSS active: %u x %u -> %u x %u (%s, preset %d%s)", g_cap.renderW, g_cap.renderH, ow, oh,
-                 modeNames[mode < 0 || mode > 5 ? 5 : mode], preset, reversed ? ", reversed depth" : "");
+        snprintf(g_status, sizeof(g_status), "DLSS active: %u x %u -> %u x %u (%s, preset %d%s%s)", g_cap.renderW, g_cap.renderH, ow, oh,
+                 modeNames[mode < 0 || mode > 5 ? 5 : mode], preset, reversed ? ", reversed depth" : "", sharpened ? ", sharpened" : "");
         return true;
     });
 }

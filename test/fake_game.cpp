@@ -17,6 +17,9 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d3dcompiler.lib")
 
+// FAKE_PRESENT_SYNC=0: present without vsync (frame limiter tests); default 1
+static UINT PresentSync() { static int v = -1; if (v < 0) { char e[4] = ""; v = GetEnvironmentVariableA("FAKE_PRESENT_SYNC", e, 4) && e[0] == '0' ? 0 : 1; } return (UINT)v; }
+
 static const char* kHlsl = R"(
 Texture2D<float4> tCol : register(t0); Texture2D<float4> tHis : register(t1);
 Texture2D<float>  tZ0  : register(t2); Texture2D<float>  tZ1  : register(t3);
@@ -242,7 +245,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             }
             ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
             ctx->CopyResource(bb, C); bb->Release();
-            sc->Present(1, 0);
+            sc->Present(PresentSync(), 0);
             MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
             continue;
         }
@@ -274,7 +277,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             if (clTup) { ctx->ExecuteCommandList(clTup, FALSE); clTup->Release(); }
             ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
             ctx->CopyResource(bb, C); bb->Release();
-            sc->Present(1, 0);
+            sc->Present(PresentSync(), 0);
             MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
             continue;
         }
@@ -322,7 +325,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); } else printf("FinishCommandList 0x%08lX\n", hr);
         ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
         ctx->CopyResource(bb, C); bb->Release();
-        sc->Present(1, 0);
+        sc->Present(PresentSync(), 0);
         MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
         if (fr == 2 || fr == frames - 1) printf("frame %d device removed reason 0x%08lX\n", fr, dev->GetDeviceRemovedReason());
     }
@@ -860,7 +863,7 @@ int main(int argc, char** argv)
         if (sc) {
             const float bg[4] = { 0.15f, 0.35f, 0.55f, 1 };
             ctx->OMSetRenderTargets(1, &bbRtv, nullptr); ctx->ClearRenderTargetView(bbRtv, bg);
-            sc->Present(1, 0);
+            sc->Present(PresentSync(), 0);
             if (g_layerSc) g_layerSc->Present(0, 0);
             MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
             if (frame == 60) { // menu is open (RELINK_HOOK_MENU=1): the game's key reads must come back empty

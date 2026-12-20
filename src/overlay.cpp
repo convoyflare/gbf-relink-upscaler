@@ -23,6 +23,8 @@
 #include "imgui_impl_win32.h"
 #include "dlss.h"
 #include "fsr.h"
+#include "xess.h"
+#include "latency.h"
 #include <atomic>
 #include <intrin.h>
 
@@ -34,6 +36,10 @@ struct Settings {
     int dlssMode = kDlssQuality;
     int customPct = 67;
     int preset = 0;
+    int dlssSharpPct = 0;           // sharpening (RCAS) after DLSS: 0 = off .. 100
+    int fpsLimit = 0;               // [latency] fps_limit: 0 = off, else 20..500
+    int reflex = 0;                 // [latency] reflex: ReflexMode (NVIDIA)
+    int antiLag2 = 0;               // [latency] antilag2: 1 = on (AMD)
     int taaPct = 100;
     DlssCalib cal{};
     int fsrMode = kDlssQuality;
@@ -42,10 +48,16 @@ struct Settings {
     char fsrVersion[48] = "auto";
     int fsrSrgb = 1;
     int fsrBackend = 0;                 // kFsrBackend*
+    int xessMode = kDlssQuality;        // DlssMode index; XeSS names (kXessModeKeys) and FSR's render scales
+    int xessCustomPct = 67;
+    int xessSharpPct = 0;               // the mod's RCAS sharpening after XeSS
+    int af16 = 0;                       // [upscaler] anisotropic_16x
     float camNear = 0.1f, camFar = 3000.0f, fovDeg = 55.0f;
     int mipBias = 1;                // sharper texture mips when rendering below output resolution
     float mipBiasOffset = 0.0f;     // added to log2(render scale)
     char menuKey[64] = "insert";    // [menu] menu_key, canonical form ("insert", "home", "insert,home", ...)
+    int menuTextPct = 100;          // [menu] text_size: 75..200 % of the normal menu size
+    int menuTheme = 0;              // [menu] theme: kThemeKeys index
 };
 static Settings g_set;          // edited by the menu
 static Settings g_applied;      // what the hooks use (copied from g_set when no slider is being dragged)
@@ -53,12 +65,15 @@ static volatile bool g_menuOpen = false;
 static bool g_dirty = false;
 static ULONGLONG g_dirtyTick = 0;
 
-static const char* const kUpKeys[] = { "dlss", "taa", "off", "fsr", "auto" }; // index = Upscaler value
+static const char* const kUpKeys[] = { "dlss", "taa", "off", "fsr", "auto", "xess" }; // index = Upscaler value
 static const char* const kModeKeys[] = { "dlaa", "quality", "balanced", "performance", "ultra_performance", "custom" };
 static const double kModeScale[] = { 1.0, 2.0 / 3.0, 0.58, 0.5, 1.0 / 3.0, 0 };
 static const double kFsrScale[] = { 1.0, 1 / 1.5, 1 / 1.7, 0.5, 1 / 3.0, 0 };       // FSR quality modes (per-dimension ratio)
 static const char* const kFsrBackendKeys[] = { "auto", "amd_runtime", "builtin" };
 static const char* const kFsrModeKeys[] = { "native_aa", "quality", "balanced", "performance", "ultra_performance", "custom" };
+// XeSS uses FSR's render scales (100, 66.7, 58.8, 50, 33.3 %) under Intel's XeSS 2 names for those scales
+static const char* const kXessModeKeys[] = { "native_aa", "ultra_quality", "quality", "balanced", "ultra_performance", "custom" };
+static const char* const kThemeKeys[] = { "dark", "light", "classic", "high_contrast" };
 static const char* const kPresetKeys[] = { "default", "K", "J", "L", "M", "F", "E" };
 static const int kPresetValues[] = { 0, 11, 10, 12, 13, 6, 5 }; // NVSDK_NGX_DLSS_Hint_Render_Preset_* (SDK 310.9.16)
 
@@ -192,8 +207,11 @@ static void SaveSettings()
         "; key that opens and closes the menu: insert | home | end | delete | pageup | pagedown | pause | scrolllock | f1 .. f12\n"
         "; Several keys: menu_key=insert,home. The menu key is hidden from the game. Takes effect at the next start.\n"
         "menu_key=%s\n"
+        "; menu text size in percent (75..200) and colours: dark | light | classic | high_contrast\n"
+        "text_size=%d\n"
+        "theme=%s\n"
         "[upscaler]\n"
-        "; mode: auto | dlss | fsr | taa | off   (auto = DLSS on NVIDIA RTX, otherwise FSR, otherwise the game's TAA)\n"
+        "; mode: auto | dlss | fsr | xess | taa | off   (auto = DLSS on NVIDIA RTX, otherwise FSR, otherwise the game's TAA)\n"
         "mode=%s\n"
         "; dlss_quality: dlaa | quality | balanced | performance | ultra_performance | custom\n"
         "dlss_quality=%s\n"
@@ -201,14 +219,18 @@ static void SaveSettings()
         "dlss_custom_percent=%d\n"
         "; dlss_preset: default | K | J | L | M (transformer) | F | E (legacy CNN, deprecated)\n"
         "dlss_preset=%s\n"
+        "; dlss_sharpening: 0 (off) .. 100   (AMD's RCAS sharpening applied after DLSS)\n"
+        "dlss_sharpening=%d\n"
         "; internal render scale for the game's own TAA in percent (100 = native; lower uses the game's upscaler)\n"
         "taa_scale_percent=%d\n"
         "; texture detail below native resolution: 1 = texture LOD bias log2(render scale) (recommended), 0 = off\n"
         "mip_bias=%d\n"
         "; added to that bias: negative = sharper textures (more shimmer), positive = softer\n"
-        "mip_bias_offset=%.2f\n",
-        g_set.menuKey, kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.taaPct,
-        g_set.mipBias, g_set.mipBiasOffset);
+        "mip_bias_offset=%.2f\n"
+        "; anisotropic_16x: 1 = 16x anisotropic filtering on the game's textures (the game uses 2x..8x), 0 = the game's own\n"
+        "anisotropic_16x=%d\n",
+        g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct,
+        g_set.mipBias, g_set.mipBiasOffset, g_set.af16);
     fprintf(f,
         "[fsr]\n"
         "; quality: native_aa | quality | balanced | performance | ultra_performance | custom\n"
@@ -228,6 +250,25 @@ static void SaveSettings()
         "camera_near=%.3f\ncamera_far=%.1f\ncamera_fov_deg=%.1f\n",
         kFsrModeKeys[g_set.fsrMode], g_set.fsrCustomPct, g_set.fsrVersion, kFsrBackendKeys[g_set.fsrBackend], g_set.fsrSharpPct, g_set.fsrSrgb,
         g_set.camNear, g_set.camFar, g_set.fovDeg);
+    fprintf(f,
+        "[xess]\n"
+        "; quality: native_aa | ultra_quality (66.7%%) | quality (58.8%%) | balanced (50%%) | ultra_performance (33.3%%) | custom\n"
+        "quality=%s\n"
+        "; render scale in percent for quality=custom (33..100)\n"
+        "custom_percent=%d\n"
+        "; sharpening 0 (off) .. 100   (AMD's RCAS sharpening applied after XeSS)\n"
+        "sharpening=%d\n",
+        kXessModeKeys[g_set.xessMode], g_set.xessCustomPct, g_set.xessSharpPct);
+    static const char* const kReflexKeys[] = { "off", "on", "boost" };
+    fprintf(f,
+        "[latency]\n"
+        "; fps_limit: 0 = off, else 20..500. Uses Reflex's or Anti-Lag 2's driver limiter when those are on\n"
+        "fps_limit=%d\n"
+        "; reflex: off | on | boost   (NVIDIA Reflex low-latency mode; NVIDIA GPUs)\n"
+        "reflex=%s\n"
+        "; antilag2: 0 | 1   (AMD Anti-Lag 2; AMD Radeon RX 5000 and newer with a current driver)\n"
+        "antilag2=%d\n",
+        g_set.fpsLimit, kReflexKeys[Clamp(g_set.reflex, 0, 2)], g_set.antiLag2);
     const DlssCalib& c = g_set.cal;
     fprintf(f,
         "[dlss_calibration]\n"
@@ -240,8 +281,8 @@ static void SaveSettings()
         c.flipJitX, c.flipJitY, c.flipMvX, c.flipMvY, c.noJitter, c.depthMode, c.jitterFrameOffset);
     fclose(f);
     g_dirty = false;
-    Log("settings saved: mode=%s dlss_quality=%s custom=%d%% preset=%s taa_scale=%d%%",
-        kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.taaPct);
+    Log("settings saved: mode=%s dlss_quality=%s custom=%d%% preset=%s sharpening=%d taa_scale=%d%%",
+        kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct);
 }
 
 void Overlay_Init()
@@ -254,6 +295,9 @@ void Overlay_Init()
         const bool haveKey = GetPrivateProfileStringA("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
         SetMenuKeys(haveKey ? mk : "insert", g_set.menuKey, sizeof(g_set.menuKey));
         Log("menu key: %s%s", g_menuKeyLabel, haveKey ? "" : " (default)");
+        g_set.menuTextPct = Clamp((int)GetPrivateProfileIntA("menu", "text_size", 100, path), 75, 200);
+        GetPrivateProfileStringA("menu", "theme", "dark", v, sizeof(v), path);
+        g_set.menuTheme = KeyIndex(v, kThemeKeys, 4, 0);
         if (!haveKey && GetPrivateProfileStringA("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // v20 ini: add [menu]
 #ifdef RELINK_DEV
         wchar_t ev[8];
@@ -276,14 +320,20 @@ void Overlay_Init()
 #endif
     }
     if (GetPrivateProfileStringA("upscaler", "mode", "", v, sizeof(v), path)) {
-        g_set.upscaler = KeyIndex(v, kUpKeys, 5, kUpAuto);
+        g_set.upscaler = KeyIndex(v, kUpKeys, 6, kUpAuto);
         GetPrivateProfileStringA("upscaler", "dlss_quality", "quality", v, sizeof(v), path);
         g_set.dlssMode = KeyIndex(v, kModeKeys, kDlssModeCount, kDlssQuality);
         g_set.customPct = Clamp((int)GetPrivateProfileIntA("upscaler", "dlss_custom_percent", 67, path), 33, 100);
         GetPrivateProfileStringA("upscaler", "dlss_preset", "default", v, sizeof(v), path);
         g_set.preset = KeyIndex(v, kPresetKeys, 7, 0);
+        g_set.dlssSharpPct = Clamp((int)GetPrivateProfileIntA("upscaler", "dlss_sharpening", 0, path), 0, 100);
         g_set.taaPct = Clamp((int)GetPrivateProfileIntA("upscaler", "taa_scale_percent", 100, path), 33, 100);
         g_set.mipBias = GetPrivateProfileIntA("upscaler", "mip_bias", 1, path) != 0;
+        g_set.af16 = GetPrivateProfileIntA("upscaler", "anisotropic_16x", 0, path) != 0;
+        GetPrivateProfileStringA("xess", "quality", "ultra_quality", v, sizeof(v), path);
+        g_set.xessMode = KeyIndex(v, kXessModeKeys, kDlssModeCount, kDlssQuality);
+        g_set.xessCustomPct = Clamp((int)GetPrivateProfileIntA("xess", "custom_percent", 67, path), 33, 100);
+        g_set.xessSharpPct = Clamp((int)GetPrivateProfileIntA("xess", "sharpening", 0, path), 0, 100);
         { char b[32]; GetPrivateProfileStringA("upscaler", "mip_bias_offset", "0", b, sizeof(b), path);
           float x = (float)atof(b); g_set.mipBiasOffset = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x; }
         DlssCalib& c = g_set.cal;
@@ -308,9 +358,13 @@ void Overlay_Init()
         g_set.camNear = rf("camera_near", 0.1f, 0.001f, 100.0f);
         g_set.camFar = rf("camera_far", 3000.0f, 1.0f, 1e7f);
         g_set.fovDeg = rf("camera_fov_deg", 55.0f, 10.0f, 150.0f);
+        { const int fl = (int)GetPrivateProfileIntA("latency", "fps_limit", 0, path); g_set.fpsLimit = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
+        { static const char* const kReflexKeys[] = { "off", "on", "boost" };
+          GetPrivateProfileStringA("latency", "reflex", "off", v, sizeof(v), path); g_set.reflex = KeyIndex(v, kReflexKeys, 3, 0); }
+        g_set.antiLag2 = GetPrivateProfileIntA("latency", "antilag2", 0, path) != 0;
         g_applied = g_set;
-        Log("relink_hook.ini: mode=%s dlss_quality=%s custom=%d%% preset=%s taa_scale=%d%%",
-            kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.taaPct);
+        Log("relink_hook.ini: mode=%s dlss_quality=%s custom=%d%% preset=%s sharpening=%d taa_scale=%d%%",
+            kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct);
         return;
     }
     // First run of this version: carry over the v7/v8 experiment setting ([render] scale_percent) if present.
@@ -349,6 +403,8 @@ int Overlay_DlssPresetValue() { return kPresetValues[Clamp(g_applied.preset, 0, 
 static volatile int g_forceMode = -1;
 void Overlay_ForceDlssMode(int mode) { g_forceMode = mode; }
 static volatile int g_forceUp = -1, g_forceLevel = kDlssQuality, g_forceTaa = 100;
+static volatile int g_forceSharp = -1, g_forceMip = -1, g_forceAf = -1;
+void Overlay_ForceExtras(int dlssSharpPct, int mipBias, int af16) { g_forceSharp = dlssSharpPct; g_forceMip = mipBias; g_forceAf = af16; }
 void Overlay_ForceUpscaler(int upscaler, int level, int taaPct)
 {
     g_forceLevel = Clamp(level, 0, kDlssModeCount - 2); g_forceTaa = Clamp(taaPct, 33, 100);
@@ -358,13 +414,13 @@ void Overlay_ForceUpscaler(int upscaler, int level, int taaPct)
 int Overlay_MenuQualityLevel()
 {
     Settings s = g_applied; ResolveAuto(s);
-    const int m = s.upscaler == kUpDLSS ? s.dlssMode : s.upscaler == kUpFSR ? s.fsrMode : kDlssQuality;
+    const int m = s.upscaler == kUpDLSS ? s.dlssMode : s.upscaler == kUpFSR ? s.fsrMode : s.upscaler == kUpXeSS ? s.xessMode : kDlssQuality;
     return m == kDlssCustom ? kDlssQuality : Clamp(m, 0, kDlssModeCount - 2);
 }
 double Overlay_LevelScale(int upscaler, int level)
 {
     const int l = Clamp(level, 0, kDlssModeCount - 2);
-    return upscaler == kUpFSR ? kFsrScale[l] : kModeScale[l];
+    return upscaler == kUpFSR || upscaler == kUpXeSS ? kFsrScale[l] : kModeScale[l];
 }
 static Settings Effective()
 {
@@ -377,12 +433,20 @@ static Settings Effective()
         s.upscaler = up;
         if (up == kUpDLSS) s.dlssMode = g_forceLevel;
         else if (up == kUpFSR) s.fsrMode = g_forceLevel;
+        else if (up == kUpXeSS) s.xessMode = g_forceLevel;
         else if (up == kUpGameTAA) s.taaPct = g_forceTaa;
     }
     if (f >= 0 && f < kDlssModeCount && s.upscaler == kUpDLSS) s.dlssMode = f;
+    if (g_forceSharp >= 0) s.dlssSharpPct = g_forceSharp;
+    if (g_forceMip >= 0) s.mipBias = g_forceMip;
+    if (g_forceAf >= 0) s.af16 = g_forceAf;
     return s;
 }
 int Overlay_DlssMode() { return Effective().dlssMode; }
+int Overlay_DlssSharpenPct() { return Clamp(Effective().dlssSharpPct, 0, 100); }
+int Overlay_FpsLimit() { return g_applied.fpsLimit; }
+int Overlay_ReflexMode() { return Clamp(g_applied.reflex, 0, 2); }
+bool Overlay_AntiLag2() { return g_applied.antiLag2 != 0; }
 void Overlay_GetDlssCalib(DlssCalib* c) { *c = g_applied.cal; }
 int Overlay_FsrBackend() { return g_applied.fsrBackend; }
 void Overlay_GetFsrSettings(FsrSettings* o)
@@ -393,6 +457,13 @@ void Overlay_GetFsrSettings(FsrSettings* o)
     o->backend = s.fsrBackend;
     o->camNear = s.camNear; o->camFar = s.camFar; o->fovDeg = s.fovDeg;
 }
+
+void Overlay_GetXessSettings(XessSettings* o)
+{
+    const Settings s = Effective();
+    o->mode = s.xessMode; o->sharpenPct = s.xessSharpPct;
+}
+bool Overlay_Anisotropic16() { return Effective().af16 != 0; }
 
 static double RenderScaleOf(const Settings& s);
 float Overlay_MipBias()
@@ -411,6 +482,7 @@ static double RenderScaleOf(const Settings& s)
     switch (s.upscaler) {
     case kUpDLSS: return s.dlssMode == kDlssCustom ? s.customPct / 100.0 : kModeScale[Clamp(s.dlssMode, 0, kDlssModeCount - 2)];
     case kUpFSR: return s.fsrMode == kDlssCustom ? s.fsrCustomPct / 100.0 : kFsrScale[Clamp(s.fsrMode, 0, kDlssModeCount - 2)];
+    case kUpXeSS: return s.xessMode == kDlssCustom ? s.xessCustomPct / 100.0 : kFsrScale[Clamp(s.xessMode, 0, kDlssModeCount - 2)];
     case kUpGameTAA: return s.taaPct / 100.0;
     default: return 1.0; // Off: native resolution, no upscaler
     }
@@ -550,6 +622,7 @@ static BOOL WINAPI H_ClipCursor(const RECT* r)
 static DWORD WINAPI H_XInputGetState(DWORD i, XINPUT_STATE* s)
 {
     DWORD r = ((DWORD(WINAPI*)(DWORD, XINPUT_STATE*))g_iat[kIatXInput].orig)(i, s);
+    if (r == ERROR_SUCCESS) Latency_OnInputRead();
     if (g_menuOpen && r == ERROR_SUCCESS && s) ZeroMemory(&s->Gamepad, sizeof(s->Gamepad));
     return r;
 }
@@ -581,6 +654,7 @@ static HRESULT STDMETHODCALLTYPE H_DIGetDeviceState(void* self, DWORD cb, void* 
 {
     HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, void*))Orig(self, 9))(self, cb, data);
     if (FAILED(r) || !data) return r;
+    Latency_OnInputRead();
     const int type = DiType(self);
     if (type == kDevKeyboard) FilterKbState((uint8_t*)data, cb, g_menuOpen); // menu key(s) always hidden
     else if (g_menuOpen && type != kDevOther) memset(data, 0, cb);
@@ -592,6 +666,7 @@ static HRESULT STDMETHODCALLTYPE H_DIGetDeviceData(void* self, DWORD cbObj, void
 {
     HRESULT r = ((HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, void*, DWORD*, DWORD))Orig(self, 10))(self, cbObj, rgdod, inOut, flags);
     int type = DiType(self);
+    if (SUCCEEDED(r)) Latency_OnInputRead();
     if (FAILED(r) || !rgdod || !inOut || type == kDevOther || cbObj < 8) return r;
     if (type == kDevKeyboard) { *inOut = FilterKbData((uint8_t*)rgdod, *inOut, cbObj, g_menuOpen); return r; }
     if (!g_menuOpen) return r;
@@ -642,16 +717,40 @@ static bool g_imgui = false, g_imguiFailed = false;
 static float g_scale = 0.0f;
 static ID3D11Multithread* g_mt = nullptr;
 
-// Rebuilt from scratch on every scale change (ScaleAllSizes is multiplicative).
-static void ApplyStyle(float s)
+static float g_baseScale = 0.0f;  // from the backbuffer height (1 at 1080p, 2 at 4K)
+static int g_themeApplied = -1;
+// High contrast: black background, white text, yellow for what is selected or under the mouse.
+static void StyleHighContrast(ImGuiStyle& st)
 {
-    ImGuiStyle st;
     ImGui::StyleColorsDark(&st);
+    ImVec4* c = st.Colors;
+    const ImVec4 black(0, 0, 0, 1), white(1, 1, 1, 1), yellow(1, 0.85f, 0, 1), dimYellow(0.55f, 0.45f, 0, 1), grey(0.75f, 0.75f, 0.75f, 1);
+    c[ImGuiCol_Text] = white; c[ImGuiCol_TextDisabled] = grey;
+    c[ImGuiCol_WindowBg] = c[ImGuiCol_PopupBg] = c[ImGuiCol_ChildBg] = black;
+    c[ImGuiCol_Border] = white; c[ImGuiCol_Separator] = grey;
+    c[ImGuiCol_FrameBg] = ImVec4(0.12f, 0.12f, 0.12f, 1); c[ImGuiCol_FrameBgHovered] = dimYellow; c[ImGuiCol_FrameBgActive] = yellow;
+    c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.1f, 0.1f, 0.1f, 1);
+    c[ImGuiCol_Button] = ImVec4(0.15f, 0.15f, 0.15f, 1); c[ImGuiCol_ButtonHovered] = dimYellow; c[ImGuiCol_ButtonActive] = yellow;
+    c[ImGuiCol_Header] = ImVec4(0.2f, 0.2f, 0.2f, 1); c[ImGuiCol_HeaderHovered] = dimYellow; c[ImGuiCol_HeaderActive] = yellow;
+    c[ImGuiCol_CheckMark] = yellow; c[ImGuiCol_SliderGrab] = yellow; c[ImGuiCol_SliderGrabActive] = white;
+    st.WindowBorderSize = 2; st.FrameBorderSize = 1;
+}
+// Rebuilt from scratch on every change (ScaleAllSizes is multiplicative). base: the backbuffer scale; the menu's
+// text size setting multiplies it.
+static void ApplyStyle(float base)
+{
+    const int theme = Clamp(g_applied.menuTheme, 0, 3);
+    const float s = base * Clamp(g_applied.menuTextPct, 75, 200) / 100.0f;
+    ImGuiStyle st;
+    if (theme == 1) ImGui::StyleColorsLight(&st);
+    else if (theme == 2) ImGui::StyleColorsClassic(&st);
+    else if (theme == 3) StyleHighContrast(st);
+    else ImGui::StyleColorsDark(&st);
     st.WindowRounding = 6; st.FrameRounding = 4; st.GrabRounding = 4;
     st.ScaleAllSizes(s);
     st.FontScaleDpi = s;
     ImGui::GetStyle() = st;
-    g_scale = s;
+    g_baseScale = base; g_scale = s; g_themeApplied = theme;
 }
 static UINT g_bbW = 0, g_bbH = 0;
 static ULONGLONG g_toastEnd = 0;
@@ -816,7 +915,7 @@ static bool EnsureRtv()
     bb->Release();
     if (FAILED(hr)) { Log("overlay: backbuffer RTV failed 0x%08X (fmt %d)", hr, (int)td.Format); return false; }
     float s = g_bbH > 1080 ? g_bbH / 1080.0f : 1.0f; // the game resizes 1080p -> 4K right after creating the swapchain
-    if (s != g_scale) { ApplyStyle(s); Log("overlay: backbuffer %ux%u, ui scale %.2f", g_bbW, g_bbH, s); }
+    if (s != g_baseScale) { ApplyStyle(s); Log("overlay: backbuffer %ux%u, ui scale %.2f (menu text size %d%%)", g_bbW, g_bbH, s, g_applied.menuTextPct); }
     return true;
 }
 
@@ -840,6 +939,25 @@ static void Snapshot()
     }
     bb->Release();
 }
+
+// "(?)" after the previous item: hovering it (or the item itself) shows a short plain-language explanation.
+static void Help(const char* text)
+{
+    const bool itemHover = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    if (itemHover || ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::BeginTooltip();
+        // about 32 characters per em, but never wider than the screen (large text on a small screen)
+        const float wrap = ImGui::GetFontSize() * 32.0f, room = ImGui::GetIO().DisplaySize.x * 0.9f;
+        ImGui::PushTextWrapPos(wrap < room ? wrap : room);
+        ImGui::TextUnformatted(text);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+}
+// Label for features that could not be tested on the developer's PC.
+static void Experimental() { ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1), "EXPERIMENTAL - not tested"); }
 
 static bool DrawCalibration(float s)
 {
@@ -867,35 +985,85 @@ static void DrawMenu(const HookStatus& hs)
 {
     const float s = g_scale;
     ImGui::SetNextWindowPos(ImVec2(40 * s, 40 * s), ImGuiCond_Appearing);
-    ImGui::SetNextWindowBgAlpha(0.92f);
+    // The menu always stays whole on the screen, on any display and at any text size: never larger than the screen
+    // (what does not fit scrolls, both ways), and moved back inside it every frame (dragged off, resolution changed).
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const float edge = 8 * g_baseScale;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(disp.x - 2 * edge > 1 ? disp.x - 2 * edge : 1, disp.y - 2 * edge > 1 ? disp.y - 2 * edge : 1));
+    ImGui::SetNextWindowBgAlpha(g_themeApplied == 3 ? 1.0f : 0.92f); // high contrast: nothing of the game shows through
     bool open = true;
-    ImGui::Begin("relink_hook  -  upscaling", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::Begin("relink_hook  -  upscaling", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+                                                     ImGuiWindowFlags_HorizontalScrollbar);
+    {
+        const ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
+        const float maxX = disp.x - sz.x - edge, maxY = disp.y - sz.y - edge;
+        ImVec2 q(p.x > maxX ? maxX : p.x, p.y > maxY ? maxY : p.y);
+        if (q.x < edge) q.x = edge;
+        if (q.y < edge) q.y = edge;
+        if (q.x != p.x || q.y != p.y) {
+            ImGui::SetWindowPos(q);
+            static int n = 0;
+            if (n++ < 5) Log("overlay: menu %.0fx%.0f at (%.0f, %.0f) moved back inside the %.0fx%.0f screen to (%.0f, %.0f)",
+                             sz.x, sz.y, p.x, p.y, disp.x, disp.y, q.x, q.y);
+        }
+    }
     bool changed = false;
     const bool nvidia = wcsstr(hs.adapter, L"NVIDIA") != nullptr;
 
     ImGui::SeparatorText("Anti-aliasing / upscaler");
+    const unsigned vendor = Hook_AdapterVendor();
     changed |= ImGui::RadioButton("Automatic (recommended)", &g_set.upscaler, kUpAuto);
+    Help("Picks the best choice for your PC: NVIDIA DLSS on NVIDIA RTX graphics cards, otherwise AMD FSR. "
+         "Pick this if you are not sure.");
     changed |= ImGui::RadioButton("NVIDIA DLSS", &g_set.upscaler, kUpDLSS);
+    Help("NVIDIA's AI upscaler. The game draws fewer pixels and DLSS rebuilds a sharp, stable picture, "
+         "so you get more frames per second with little or no loss in quality. Needs an NVIDIA RTX graphics card.");
     changed |= ImGui::RadioButton("AMD FSR", &g_set.upscaler, kUpFSR);
+    Help("AMD's upscaler. Works on almost any graphics card (AMD, NVIDIA or Intel). "
+         "On recent AMD Radeon cards AMD's driver can switch to FSR 4, which looks better.");
+    changed |= ImGui::RadioButton("Intel XeSS", &g_set.upscaler, kUpXeSS);
+    Help("Intel's AI upscaler. Works on most graphics cards from the last few years (Intel, NVIDIA or AMD). "
+         "Another alternative to FSR: try both and keep the one you like.\n\n"
+         "Tested on an NVIDIA card only. On AMD and Intel cards it is experimental and not tested. "
+         "Not available on Steam Deck / Linux.");
+    if (vendor && vendor != 0x10DE) { ImGui::SameLine(); Experimental(); }
     changed |= ImGui::RadioButton("Game TAA (built in)", &g_set.upscaler, kUpGameTAA);
+    Help("The game's own anti-aliasing, exactly as in the original game. "
+         "Use it to compare, or if the other options give you problems.");
     changed |= ImGui::RadioButton("Off (no anti-aliasing)", &g_set.upscaler, kUpOff);
+    Help("No anti-aliasing at all: the sharpest but most jagged and flickering picture. Mainly useful for comparisons.");
     const bool autoSel = g_set.upscaler == kUpAuto;
     const int shown = autoSel ? AutoPick() : g_set.upscaler; // Automatic shows the settings of what it picked
     if (autoSel) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", shown == kUpDLSS ? "Automatic: using NVIDIA DLSS"
         : shown == kUpFSR ? "Automatic: using AMD FSR" : "Automatic: DLSS and FSR are not available here - game TAA at native resolution");
 
+    static const char* const kModeHelp =
+        "How many pixels the game draws before upscaling, as a share of your screen resolution. "
+        "Lower = more frames per second but a softer picture.\n\n"
+        "DLAA / Native AA draw at full resolution and only smooth jagged edges: the best picture, no speed gain. "
+        "Quality is a good balance. At 4K, Performance still looks good.";
+    static const char* const kScaleHelp = "Your own render resolution, in percent of your screen resolution per side (100% = native).";
+    static const char* const kSharpHelp =
+        "Makes the picture crisper. Too much looks grainy or puts bright outlines on edges. 0 = off; 20 to 50% is a good start.";
     if (shown == kUpDLSS) {
         ImGui::SeparatorText("DLSS");
         static const char* const modes[] = { "DLAA (100%)", "Quality (66.7%)", "Balanced (58%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::Combo("Mode", &g_set.dlssMode, modes, kDlssModeCount);
-        if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.customPct, 33, 100, "%d%%"); }
+        Help(kModeHelp);
+        if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.customPct, 33, 100, "%d%%"); Help(kScaleHelp); }
         static const char* const presets[] = {
             "Default (driver picks per mode)", "K - transformer, best quality", "J - transformer, less ghosting, more shimmer",
             "L - transformer (Ultra Performance default)", "M - transformer (Performance default)",
             "F - legacy CNN (deprecated)", "E - legacy CNN (deprecated)" };
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::Combo("Preset", &g_set.preset, presets, 7);
+        Help("Which DLSS AI model is used. K is the best all-rounder. J leaves fewer trails behind moving things but can shimmer more. "
+             "L and M are tuned for Ultra Performance and Performance. F and E are older models. "
+             "Default lets the NVIDIA driver choose.");
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt("Sharpening##dlss", &g_set.dlssSharpPct, 0, 100, g_set.dlssSharpPct ? "%d%%" : "off");
+        Help(kSharpHelp);
         char st[200]; Dlss_GetStatus(st, sizeof(st));
         const bool bad = strstr(st, "failed") || strstr(st, "not available") || strstr(st, "required");
         ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
@@ -907,10 +1075,15 @@ static void DrawMenu(const HookStatus& hs)
         static const char* const modes[] = { "Native AA (100%)", "Quality (66.7%)", "Balanced (58.8%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::Combo("Mode", &g_set.fsrMode, modes, kDlssModeCount);
-        if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.fsrCustomPct, 33, 100, "%d%%"); }
+        Help(kModeHelp);
+        if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.fsrCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
         static const char* const backends[] = { "Automatic", "AMD runtime (DirectX 12)", "Built-in (DirectX 11, experimental)" };
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::Combo("Backend", &g_set.fsrBackend, backends, 3);
+        Help("Leave this on Automatic.\n\n"
+             "AMD runtime: AMD's official FSR, including FSR 4 on Radeon cards that support it.\n"
+             "Built-in: a copy of FSR 3.1.4 inside the mod, for Steam Deck / Linux, where AMD's runtime cannot run. "
+             "Tested on Windows only: on Steam Deck / Linux it is experimental and not tested.");
         const char* names[17]; names[0] = "Auto (newest for this GPU)";
         int n = 1 + Fsr_GetVersions(names + 1, 16), cur = 0;
         if (n > 1) { // versions exist only for the AMD runtime
@@ -919,17 +1092,39 @@ static void DrawMenu(const HookStatus& hs)
             if (ImGui::Combo("Version", &cur, names, n)) {
                 strncpy_s(g_set.fsrVersion, cur ? names[cur] : "auto", _TRUNCATE); changed = true;
             }
+            Help("Which FSR version AMD's runtime uses. Auto picks the newest one your graphics card supports.");
         }
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::SliderInt("Sharpening", &g_set.fsrSharpPct, 0, 100, g_set.fsrSharpPct ? "%d%%" : "off");
+        Help(kSharpHelp);
         bool srgb = g_set.fsrSrgb != 0;
         if (ImGui::Checkbox("Colour input is gamma-encoded (default on)", &srgb)) { g_set.fsrSrgb = srgb; changed = true; }
+        Help("Technical setting: leave it on. Only turn it off if colours look wrong with FSR.");
         char st[220]; Fsr_GetStatus(st, sizeof(st));
         const bool bad = strstr(st, "failed") || strstr(st, "not ") || strstr(st, "needed") || strstr(st, "no FSR");
         ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
         if (bad) ImGui::TextDisabled("Falling back to the game's TAA upscaler at this render resolution.");
-        ImGui::TextDisabled(n > 1 ? "FSR 4 is used automatically on AMD GPUs whose driver offers it."
-                                  : "Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck. Experimental.");
+        if (n > 1) { ImGui::TextDisabled("FSR 4 is used automatically on AMD GPUs whose driver offers it."); ImGui::SameLine(); Experimental(); }
+        else { ImGui::TextDisabled("Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck."); ImGui::SameLine(); Experimental(); }
+        changed |= DrawCalibration(s);
+    } else if (shown == kUpXeSS) {
+        ImGui::SeparatorText("XeSS");
+        static const char* const modes[] = { "Native AA (100%)", "Ultra Quality (66.7%)", "Quality (58.8%)", "Balanced (50%)", "Ultra Performance (33.3%)", "Custom" };
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::Combo("Mode", &g_set.xessMode, modes, kDlssModeCount);
+        Help("How many pixels the game draws before upscaling, as a share of your screen resolution. "
+             "Lower = more frames per second but a softer picture.\n\n"
+             "Intel names its modes differently from NVIDIA and AMD: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality, "
+             "and XeSS Balanced as many as DLSS / FSR Performance.");
+        if (g_set.xessMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.xessCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt("Sharpening##xess", &g_set.xessSharpPct, 0, 100, g_set.xessSharpPct ? "%d%%" : "off");
+        Help(kSharpHelp);
+        char st[220]; Xess_GetStatus(st, sizeof(st));
+        const bool bad = strstr(st, "failed") || strstr(st, "not ") || strstr(st, "needs") || strstr(st, "could not");
+        ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
+        if (bad) ImGui::TextDisabled("Falling back to the game's TAA upscaler at this render resolution.");
+        if (vendor && vendor != 0x10DE) { ImGui::TextDisabled("XeSS on this graphics card:"); ImGui::SameLine(); Experimental(); }
         changed |= DrawCalibration(s);
     } else if (autoSel) {
         // Automatic fell back to the game's TAA at native resolution: nothing to set
@@ -937,6 +1132,7 @@ static void DrawMenu(const HookStatus& hs)
         ImGui::SeparatorText("Game TAA");
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::SliderInt("Render scale", &g_set.taaPct, 33, 100, "%d%%");
+        Help("100% = native resolution. Lower draws fewer pixels and uses the game's own (simpler) upscaler: faster, but blurrier than DLSS / FSR / XeSS.");
         ImGui::TextDisabled("100%% = native. Lower renders fewer pixels and uses the game's own upscaler.");
     } else {
         ImGui::SeparatorText("Off");
@@ -944,17 +1140,60 @@ static void DrawMenu(const HookStatus& hs)
         if (hs.taaDraws && !hs.offActive) ImGui::TextDisabled("(waiting for the render resolution to return to native)");
     }
 
+    ImGui::SeparatorText("Texture detail");
     if (g_set.upscaler != kUpOff) {
-        ImGui::SeparatorText("Texture detail");
         bool mb = g_set.mipBias != 0;
         if (ImGui::Checkbox("Keep native texture detail at lower render scales (mip bias)", &mb)) { g_set.mipBias = mb; changed = true; }
+        Help("When the game draws fewer pixels than your screen has, it would also use blurrier versions of its textures. "
+             "This keeps textures as detailed as at full resolution. Recommended: on. It has no effect at 100% / DLAA / Native AA.");
         if (mb) {
             ImGui::SetNextItemWidth(320 * s);
             changed |= ImGui::SliderFloat("Extra bias", &g_set.mipBiasOffset, -1.0f, 1.0f, "%+.2f");
+            Help("Fine-tunes the option above. Negative: even sharper textures, but fine patterns may shimmer. Positive: softer. 0 is recommended.");
             ImGui::TextDisabled("0 = recommended. Negative: sharper textures, more shimmer. Positive: softer.");
             const float cur = Overlay_MipBias();
             ImGui::TextDisabled(cur != 0.0f ? "Texture LOD bias now: %.2f" : "Texture LOD bias now: none (native render resolution)", cur);
         }
+    }
+    {
+        bool af = g_set.af16 != 0;
+        if (ImGui::Checkbox("16x anisotropic filtering", &af)) { g_set.af16 = af; changed = true; }
+        Help("Keeps textures sharp on surfaces seen at a shallow angle, such as floors, roads and walls in the distance. "
+             "The game uses 2x to 8x; this raises it to 16x. Very small performance cost.");
+    }
+    ImGui::SeparatorText("Frame rate and latency");
+    {
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt("Frame rate limit", &g_set.fpsLimit, 0, 500, g_set.fpsLimit ? "%d fps" : "off");
+        Help("Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) "
+             "gives smoother motion and less input delay. Off = no cap.");
+        if (vendor == 0x10DE) {
+            static const char* const modes[] = { "Off", "On", "On + Boost" };
+            ImGui::SetNextItemWidth(320 * s);
+            changed |= ImGui::Combo("NVIDIA Reflex", &g_set.reflex, modes, 3);
+            Help("Shortens the delay between pressing a button and seeing it happen on screen. On is recommended. "
+                 "On + Boost also keeps the graphics card's clock speed up: slightly lower delay, more power use.");
+            if (!Latency_ReflexAvailable()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Reflex is not available with this driver (see relink_hook.log).");
+        } else if (vendor == 0x1002) {
+            bool al = g_set.antiLag2 != 0;
+            if (ImGui::Checkbox("AMD Anti-Lag 2", &al)) { g_set.antiLag2 = al; changed = true; }
+            Help("AMD's version of NVIDIA Reflex: shortens the delay between pressing a button and seeing it on screen. "
+                 "Needs a Radeon RX 5000 or newer with a current driver.\n\nExperimental: not tested on such a card yet.");
+            ImGui::SameLine(); Experimental();
+            if (!Latency_AntiLag2Available()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Anti-Lag 2 is not available with this GPU or driver (see relink_hook.log).");
+        }
+        char st[200]; Latency_GetStatus(st, sizeof(st));
+        ImGui::TextDisabled("Now: %s", st);
+        ImGui::TextDisabled("Lower input latency; a limit just below your monitor's refresh rate gives the smoothest pacing.");
+    }
+    if (ImGui::CollapsingHeader("Menu appearance")) {
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt("Text size", &g_set.menuTextPct, 75, 200, "%d%%");
+        Help("Makes the menu's text (and the whole menu) bigger or smaller. 100% is the normal size. Applies when you let go of the slider.");
+        static const char* const themes[] = { "Dark", "Light", "Classic", "High contrast" };
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::Combo("Colours", &g_set.menuTheme, themes, 4);
+        Help("The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading.");
     }
     ImGui::SeparatorText("Status");
     if (hs.buildOk) ImGui::Text("Render %d x %d  ->  output %d x %d", hs.renderW, hs.renderH, hs.outputW, hs.outputH);
@@ -969,11 +1208,14 @@ static void DrawMenu(const HookStatus& hs)
     if (hs.adapter[0]) ImGui::Text("GPU: %ls", hs.adapter);
     float fps = ImGui::GetIO().Framerate;
     ImGui::Text("%.0f FPS  (%.2f ms)", fps, fps > 0 ? 1000.0f / fps : 0.0f);
+    { const float up = Hook_UpscalerGpuMs();
+      if (up > 0 && (Overlay_Upscaler() == kUpDLSS || Overlay_Upscaler() == kUpFSR || Overlay_Upscaler() == kUpXeSS)) { ImGui::SameLine(); ImGui::TextDisabled("  upscaler: %.2f ms GPU", up); } }
     ImGui::TextDisabled("%s / Esc: close.  Settings are saved to relink_hook.ini (menu key: [menu] menu_key).", g_menuKeyLabel);
     ImGui::TextDisabled("Problem? Quit the game, then attach relink_hook.log from the game folder to your report.");
     if (ImGui::CollapsingHeader("About")) {
-        ImGui::TextDisabled("relink_hook " RELINK_VERSION ": unofficial mod, not made or endorsed by Cygames, NVIDIA or AMD.");
-        ImGui::TextDisabled("Uses NVIDIA DLSS (NVIDIA Corporation) and AMD FidelityFX Super Resolution (Advanced Micro Devices).");
+        ImGui::TextDisabled("relink_hook " RELINK_VERSION ": unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel.");
+        ImGui::TextDisabled("Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices)");
+        ImGui::TextDisabled("and Intel XeSS (Intel Corporation).");
         ImGui::TextDisabled("Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download.");
     }
     ImGui::End();
@@ -981,6 +1223,10 @@ static void DrawMenu(const HookStatus& hs)
     if (changed) {
         g_set.customPct = Clamp(g_set.customPct, 33, 100); g_set.taaPct = Clamp(g_set.taaPct, 33, 100);
         g_set.fsrCustomPct = Clamp(g_set.fsrCustomPct, 33, 100); g_set.fsrSharpPct = Clamp(g_set.fsrSharpPct, 0, 100);
+        g_set.dlssSharpPct = Clamp(g_set.dlssSharpPct, 0, 100);
+        g_set.menuTextPct = Clamp(g_set.menuTextPct, 75, 200); g_set.menuTheme = Clamp(g_set.menuTheme, 0, 3);
+        g_set.xessCustomPct = Clamp(g_set.xessCustomPct, 33, 100); g_set.xessSharpPct = Clamp(g_set.xessSharpPct, 0, 100);
+        g_set.fpsLimit = g_set.fpsLimit <= 0 ? 0 : Clamp(g_set.fpsLimit, 20, 500); g_set.reflex = Clamp(g_set.reflex, 0, 2);
         g_set.fsrBackend = Clamp(g_set.fsrBackend, 0, 2);
         g_dirty = true; g_dirtyTick = GetTickCount64();
     }
@@ -1029,6 +1275,8 @@ static void RenderOverlay(IDXGISwapChain* sc)
     if (!g_menuOpen && !toast && !g_snapshotAt) return; // nothing to draw: no ImGui work at all
     if (!EnsureRtv()) return;
 
+    if (g_baseScale > 0 && (g_themeApplied != Clamp(g_applied.menuTheme, 0, 3)
+                            || g_scale != g_baseScale * Clamp(g_applied.menuTextPct, 75, 200) / 100.0f)) ApplyStyle(g_baseScale); // menu appearance changed
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGuiIO& io = ImGui::GetIO();
@@ -1041,10 +1289,12 @@ static void RenderOverlay(IDXGISwapChain* sc)
         ImGui::SetNextWindowBgAlpha(0.6f);
         ImGui::Begin("##toast", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PushTextWrapPos(io.DisplaySize.x - 72 * g_scale); // wraps instead of running off a small screen
         ImGui::Text("relink_hook loaded  -  press %s for upscaler settings", g_menuKeyLabel);
         if (hs.wrapped) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), "%ls is active: DLSS / FSR are off (see the menu)", hs.wrapper);
         else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), "%ls detected: DLSS / FSR run underneath it", hs.under);
         if (g_menuKeyNote[0]) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_menuKeyNote);
+        ImGui::PopTextWrapPos();
         ImGui::End();
     }
     ImGui::Render();
@@ -1100,16 +1350,20 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT f
 {
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))ScOrig(sc, 8);
     if (!orig || t_present >= kMaxNest) return CycleStop("Present");
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); } // nested: pass through only
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); } // nested: pass through only
     ++t_present; HRESULT r = orig(sc, sync, flags); --t_present;
+    // start of the game's next frame: only for the swapchain the menu draws on (another layer's own swapchain, or an
+    // old one still presenting, must not be paced too) and only when the Present went through (a retried one is not a new frame)
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) Latency_OnPresentDone();
     return r;
 }
 static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* pp)
 {
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*))ScOrig(sc, 22);
     if (!orig || t_present >= kMaxNest) return CycleStop("Present1");
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); }
     ++t_present; HRESULT r = orig(sc, sync, flags, pp); --t_present;
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) Latency_OnPresentDone();
     return r;
 }
 

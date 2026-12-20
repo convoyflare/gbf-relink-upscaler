@@ -1,4 +1,4 @@
-// Signature check for the third-party DLLs the mod loads (nvngx_dlss.dll, amd_fidelityfx_*_dx12.dll): each must carry
+// Signature check for the third-party DLLs the mod loads (nvngx_dlss.dll, amd_fidelityfx_*_dx12.dll, libxess.dll): each must carry
 // a valid Authenticode signature whose signer organisation is the expected vendor. Offline only: no revocation
 // fetch, nothing goes over the network. Each file is kept open without write sharing from its check to the end of
 // the session, so it cannot be replaced between the check and the load. Under Wine the Windows root certificates are
@@ -24,6 +24,7 @@ Entry g_ent[kVerCount] = {
     { L"nvngx_dlss.dll", L"NVIDIA Corporation" },
     { L"amd_fidelityfx_loader_dx12.dll", L"Advanced Micro Devices" },
     { L"amd_fidelityfx_upscaler_dx12.dll", L"Advanced Micro Devices" },
+    { L"libxess.dll", L"Intel Corporation" },
 };
 HANDLE g_done = nullptr;              // manual-reset event: all checks finished
 volatile LONG g_started = 0;

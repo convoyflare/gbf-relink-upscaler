@@ -16,9 +16,9 @@ inline bool DevEnv(const wchar_t*, wchar_t* buf, DWORD n) { if (buf && n) buf[0]
 inline bool DevKey(int) { return false; }
 #endif
 
-#define RELINK_VERSION "v20.2"
+#define RELINK_VERSION "v20.3"
 
-enum Upscaler { kUpDLSS = 0, kUpGameTAA = 1, kUpOff = 2, kUpFSR = 3, kUpAuto = 4 }; // Auto: DLSS, else FSR, else game TAA at native
+enum Upscaler { kUpDLSS = 0, kUpGameTAA = 1, kUpOff = 2, kUpFSR = 3, kUpAuto = 4, kUpXeSS = 5 }; // Auto: DLSS, else FSR, else game TAA at native (never XeSS)
 enum DlssMode { kDlssDLAA = 0, kDlssQuality, kDlssBalanced, kDlssPerformance, kDlssUltraPerf, kDlssCustom, kDlssModeCount };
 
 // Provided by hook.cpp
@@ -46,6 +46,8 @@ void Hook_OnPresent();                          // overlay: called at each Prese
 const char* Hook_WineVersion();
 unsigned Hook_AdapterVendor();                  // PCI vendor of the game's GPU (0 until the device exists)                 // Wine / Proton version, or nullptr on Windows
 bool Hook_WriteDDS(const wchar_t* path, DXGI_FORMAT fmt, UINT w, UINT h, const uint8_t* data, UINT rowPitch);
+float Hook_UpscalerGpuMs();                    // upscaler GPU time per frame, ms (smoothed; 0 until measured)
+ID3D11Device* Hook_RealDevice();               // the game's D3D11 device once created (real one under ReShade), else null
 bool Hook_D3DWrapped();                         // another tool (ReShade, ...) wraps the game's D3D11 objects: no upscaling
 
 // Provided by overlay.cpp
@@ -57,14 +59,20 @@ HRESULT Overlay_WrapDirectInput(HRESULT hr, LPVOID* out); // DirectInput8Create 
 int    Overlay_Upscaler();                      // Upscaler
 double Overlay_RenderScale();                   // effective internal render scale (0.33..1) for the current settings
 float  Overlay_MipBias();                       // texture LOD bias for the current render scale (0 = none)
+bool   Overlay_Anisotropic16();                 // 16x anisotropic filtering on the game's material samplers
 int    Overlay_DlssPresetValue();               // NVSDK_NGX_DLSS_Hint_Render_Preset_* value (0 = default)
 int    Overlay_DlssMode();                      // DlssMode
+int    Overlay_DlssSharpenPct();                // sharpening after DLSS: 0 = off, 1..100
+int    Overlay_FpsLimit();                      // frame rate limit, 0 = off
+int    Overlay_ReflexMode();                    // ReflexMode (latency.h)
+bool   Overlay_AntiLag2();                      // AMD Anti-Lag 2 on
 void   Overlay_ForceDlssMode(int mode);         // resolution audit: temporary DLSS mode (-1 = the menu setting); not saved
 // comparison screenshots (F8): temporary upscaler (-1 = the menu setting), its quality level (DlssMode values, also
 // used for FSR) and the game-TAA render scale in percent; not saved
 void   Overlay_ForceUpscaler(int upscaler, int level, int taaPct);
+void   Overlay_ForceExtras(int dlssSharpPct, int mipBias, int af16); // Shift+F8: temporary sharpening / mip bias / 16x filtering (-1 = menu)
 int    Overlay_MenuQualityLevel();              // DlssMode of the menu's DLSS / FSR quality (Quality if neither is selected)
-double Overlay_LevelScale(int upscaler, int level); // render scale of a quality level for DLSS / FSR
+double Overlay_LevelScale(int upscaler, int level); // render scale of a quality level for DLSS / FSR / XeSS
 struct DlssCalib {                              // menu "DLSS calibration" switches
     bool flipJitX, flipJitY, flipMvX, flipMvY, noJitter;
     int depthMode;                              // 0 auto-detect, 1 standard, 2 reversed

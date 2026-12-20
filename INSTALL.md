@@ -1,14 +1,15 @@
 # Relink Upscaler: installation
 
 1. Open the game folder: Steam → right-click Granblue Fantasy: Relink → Manage → Browse local files.
-2. Copy these 4 files into it (next to `granblue_fantasy_relink.exe`):
+2. Copy these 5 files into it (next to `granblue_fantasy_relink.exe`):
    - `dinput8.dll`
    - `nvngx_dlss.dll`
    - `amd_fidelityfx_loader_dx12.dll`
    - `amd_fidelityfx_upscaler_dx12.dll`
+   - `libxess.dll` (new in v20.3, for Intel XeSS; updating from v20.2, copy all 5 again)
 3. Start the game. It works straight away: **DLSS Quality** on NVIDIA RTX cards, **FSR Quality** on other GPUs.
    If neither can run on your system, the game keeps its own anti-aliasing at full resolution.
-4. Press **Insert** in game to change the upscaler, its quality level and the other options. Settings are saved to `relink_hook.ini`.
+4. Press **Insert** in game to change the upscaler, its quality level and the other options. Hover the **(?)** next to an option for a short explanation of what it does. Settings are saved to `relink_hook.ini`.
    No Insert key on your keyboard? See "Menu key" below.
 
 ## Menu key
@@ -39,13 +40,36 @@ The menu opens and closes with **Insert**. **Esc** also closes it. To use anothe
 - The menu key is hidden from the game, so pick a key you don't need in the game.
 - **Using ReShade?** ReShade's own menu opens with **Home** by default. If this mod's key is the same as ReShade's, the mod's menu uses **Insert** instead while ReShade is installed (or **End**, if ReShade uses Insert). The message at game start and the mod's menu say so. Your `relink_hook.ini` is not changed.
 
-`THIRD_PARTY_NOTICES.txt` holds the licences of the NVIDIA, AMD and Dear ImGui parts the mod includes; `LICENSE.txt` is the licence of the mod's own code. Neither needs to go into the game folder.
+`THIRD_PARTY_NOTICES.txt` holds the licences of the NVIDIA, AMD, Intel and Dear ImGui parts the mod includes (`libxess_third_party_programs.txt` lists the open-source parts inside Intel's `libxess.dll`); `LICENSE.txt` is the licence of the mod's own code. Neither needs to go into the game folder.
 
 No mod manager is needed. The game's own files are not changed.
 
+## New in v20.3
+
+All in the menu, all new options off by default, saved to `relink_hook.ini`. Options that could not be tested are marked **EXPERIMENTAL - not tested** in the menu.
+
+- **Intel XeSS:** a third upscaler next to DLSS and FSR, using Intel's official XeSS 2 (`libxess.dll`, XeSS SDK 3.0.2). Modes Native AA, Ultra Quality, Quality, Balanced, Ultra Performance or a custom render scale. Intel names its modes differently: XeSS **Ultra Quality** draws as many pixels as DLSS / FSR **Quality**, and XeSS **Balanced** as many as DLSS / FSR **Performance**. Needs a DirectX 12 GPU with Shader Model 6.4 and DP4a (Intel's requirement) and the Microsoft Visual C++ 2015-2022 Redistributable (x64), which most PCs already have; if it is missing, the menu says so. Tested on an NVIDIA card; on AMD and Intel cards it is experimental. Not available under Proton / Steam Deck. XeSS has its own Sharpening slider.
+- **Sharpening (DLSS):** 0 to 100%. Current DLSS versions no longer sharpen by themselves; this applies AMD's RCAS filter (the same one FSR uses) to the DLSS image. FSR has its own Sharpening slider, as before.
+- **16x anisotropic filtering** (Texture detail): keeps textures sharp on surfaces seen at a shallow angle, such as floors and roads in the distance. The game uses 2x to 8x. Very small performance cost.
+- **Frame rate limit:** caps the frame rate (20 to 500, or off). A limit a few frames below your monitor's refresh rate gives the smoothest pacing.
+- **NVIDIA Reflex** (NVIDIA GPUs only): Off, On, or On + Boost. Lowers input latency. While Reflex is on, the driver does the frame rate limit. The mod also sends Reflex latency markers, so tools that read the driver's latency report (for example RTSS / the NVIDIA overlay) can show it.
+- **AMD Anti-Lag 2** (AMD GPUs only): lowers input latency. While it is on, the driver does the frame rate limit. Needs a Radeon RX 5000 or newer and Adrenalin 24.6.1 or newer (AMD's SDK requirements); if the driver doesn't offer it, the menu says so and the mod's own limiter is used.
+- The menu's Status line shows the frame rate and how long the upscaler takes on the GPU each frame.
+- **Help popups:** every option has a **(?)**; hover it for a plain-language explanation.
+- **Menu appearance:** text size 75 to 200%, and Dark, Light, Classic or High contrast colours (`[menu] text_size`, `theme`). The menu always stays inside the screen, whatever its size or the screen resolution.
+- **Shift+F8:** like F8, plus DLSS sharpening 50% and 100%, mip bias off, and 16x anisotropic filtering, for comparing those too.
+
+## Frame generation
+
+The mod has no frame generation of its own: NVIDIA's and AMD's frame generation only exist for DirectX 12 and Vulkan games, and this game uses DirectX 11. Tools that generate frames from outside the game work together with the mod:
+
+- **Lossless Scaling** (paid app on Steam): tested, version 3.3 with LSFG 4.0 at 2x. With the game capped at 60 fps by this mod, Lossless Scaling showed 120 frames per second (counted from Windows' own present events), DLSS kept running on every frame, and the mod's menu could be used through it. Set Lossless Scaling's own scaling type to **Off** and let this mod do the upscaling.
+- **NVIDIA Smooth Motion** (NVIDIA app / driver): tested with v20.2.
+- **AMD Fluid Motion Frames (AFMF)** (Radeon driver): **not tested**.
+
 ## Uninstall
 
-Delete the 4 files above, plus `relink_hook.ini`, `relink_hook.log` and `relink_hook.prev.log`.
+Delete the 5 files above, plus `relink_hook.ini`, `relink_hook.log` and `relink_hook.prev.log`.
 
 ## Game updates
 
@@ -72,9 +96,10 @@ The mod always writes `relink_hook.log` in the game folder, so a log exists when
 
 ## Using it with other mods
 
-- **Another mod also ships a `dinput8.dll`, or you use an ASI loader:** rename this mod's `dinput8.dll` to `relink_upscaler.asi` and put it wherever your loader looks for plugins. Keep the other 3 files in the game folder. The mod never loads another mod's files itself.
+- **Another mod also ships a `dinput8.dll`, or you use an ASI loader:** rename this mod's `dinput8.dll` to `relink_upscaler.asi` and put it wherever your loader looks for plugins. Keep the other 4 files in the game folder. The mod never loads another mod's files itself.
 - **ASI loader installed as `winmm.dll`** (GBFRelinkFix ships Ultimate ASI Loader under this name, according to its readme): keep this mod as `dinput8.dll`; no renaming needed.
 - **Installed twice by mistake** (for example as both `dinput8.dll` and an `.asi`): only one copy runs, the other does nothing, and the log says so.
+- **Overlays (MSI Afterburner / RivaTuner Statistics Server):** if the game crashes or the overlay misbehaves with RTSS running, update RTSS and turn on **"Use Microsoft Detours API hooking"** in RTSS's setup (or add a profile for `granblue_fantasy_relink.exe` with it on). That is RTSS's own setting for programs that hook the same DirectX functions it does, and the usual fix other DirectX mods recommend. The mod was tested with RTSS 7.3.5 at its default settings (Detours off) without trouble; the Detours setting itself was not tested.
 - **Don't combine it with another upscaler or anti-aliasing mod** (DLSS/FSR/XeSS swappers or TAA replacements). Both would try to replace the same image.
 - **Any other mod:** not tested and not guaranteed; see "Support" below.
 
@@ -85,15 +110,22 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 - DLSS and FSR (AMD's runtime), the menu, settings saving, comparison screenshots (F8).
 - **ReShade 6.7.3** installed as `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects: no upscaling failures, depth effects follow the camera, and ReShade's Home key opens only ReShade's overlay.
 - **NVIDIA Smooth Motion** on and off (with the Steam overlay on), with DLSS and the menu. Versions before v20.2 crashed a few seconds after launch with Smooth Motion on.
+- **v20.3 features** (in a town, with DLSS Performance 1080p -> 4K): DLSS sharpening 0% and 100%, the frame rate limit (60 fps), NVIDIA Reflex On and On + Boost (the driver reported low latency on), switching Reflex off again with the limit kept, DLSS Quality and preset K, built-in FSR and AMD's FSR runtime, the game's TAA, and the upscaler GPU time in the menu. No upscaling failures.
+- **MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5** (RTSS at its default settings, hooked into the game) for about 40 minutes in a town: no crash; the menu, switching upscalers, the F8 comparison screenshots, the frame rate limit and Reflex worked. RTSS's own frame rate limiter was not tested together with the mod's limit.
+- **Intel XeSS** on the NVIDIA card: Ultra Quality (1440p -> 4K), over 6,000 frames with no failures, about 1.7 ms of GPU time.
+- **16x anisotropic filtering**, NVIDIA Reflex latency markers (the driver returned its latency report), the help popups, menu text size 150% and 200%, the High contrast colours, the menu staying inside the screen when dragged to its corners, and Shift+F8.
+- **Lossless Scaling 3.3** (LSFG 4.0, 2x): see "Frame generation" above.
+- **AMD Anti-Lag 2:** only on an AMD integrated GPU (Ryzen 7000, 2 compute units) whose driver does not offer it. The mod reported it as not available and used its own limiter. Anti-Lag 2 actually running has **not** been tested (no Radeon graphics card here).
 - **Ultimate ASI Loader 10.1.2**, both ways: the loader as `dinput8.dll` with this mod as `relink_upscaler.asi`, and the loader as `winmm.dll` with this mod as `dinput8.dll`.
 
-**Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, Linux / Steam Deck, online co-op, other ReShade versions or setups, and any other mod or tool.
+**Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, XeSS on AMD or Intel cards, FSR 4, AMD Fluid Motion Frames, Linux / Steam Deck, online co-op, other ReShade versions or setups, and any other mod or tool.
 
 ## Known limits
 
 - **Game updates:** after an update that changes the game's executable, DLSS / FSR switch themselves off until the mod is updated (see "Game updates").
 - **Another upscaler or anti-aliasing mod** conflicts with this one.
 - **The menu key is hidden from the game**, so a key the game uses stops working in game while it is the menu key.
+- **XeSS** is not available under Proton / Steam Deck, and needs the Microsoft Visual C++ 2015-2022 Redistributable (x64).
 
 ## Support: please read before reporting
 
@@ -122,7 +154,7 @@ Under Proton the mod uses its **built-in FSR** (FSR 3.1.4 running directly in Di
 
 ## Permissions
 
-Anyone may modify, fix, port or re-release this mod as they see fit. The mod's own code is under the MIT licence (`LICENSE.txt`). The NVIDIA, AMD and Dear ImGui parts stay under their own licences (`THIRD_PARTY_NOTICES.txt`); in particular, `nvngx_dlss.dll` may only be redistributed as part of a mod or app under NVIDIA's terms.
+Anyone may modify, fix, port or re-release this mod as they see fit. The mod's own code is under the MIT licence (`LICENSE.txt`). The NVIDIA, AMD, Intel and Dear ImGui parts stay under their own licences (`THIRD_PARTY_NOTICES.txt`); in particular, `nvngx_dlss.dll` may only be redistributed as part of a mod or app under NVIDIA's terms.
 
 ## Credits
 

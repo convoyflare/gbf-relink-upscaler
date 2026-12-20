@@ -54,6 +54,14 @@ static ID3D12GraphicsCommandList* g_cl = nullptr;
 static ID3D12Fence* g_fence12 = nullptr;
 static UINT64 g_fenceVal = 0;
 static HANDLE g_fenceEvent = nullptr;
+// FSR's own GPU time on the D3D12 queue (the D3D11 timer around the run point also counts the cross-queue wait):
+// two timestamps per allocator slot, read when the slot is reused
+static ID3D12QueryHeap* g_tsHeap = nullptr;
+static ID3D12Resource* g_tsBuf = nullptr;
+static UINT64 g_tsFreq = 0;
+static bool g_tsPending[kAllocs] = {};
+static double g_tsSumMs = 0; static int g_tsN = 0;
+static float g_amdMs = 0;
 // FidelityFX
 static HMODULE g_ffxDll = nullptr;
 static PfnFfxCreateContext pCreate = nullptr;
@@ -167,6 +175,18 @@ static bool Amd_EnsureInit(ID3D11Device* dev)
         if (FAILED(hr)) return Fail("FSR: could not share a fence between D3D12 and D3D11 (0x%08X)", hr);
     }
     g_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    {   // optional: FSR GPU time (left out if the queue cannot take timestamps)
+        D3D12_QUERY_HEAP_DESC hd{}; hd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP; hd.Count = kAllocs * 2;
+        D3D12_HEAP_PROPERTIES hp{}; hp.Type = D3D12_HEAP_TYPE_READBACK;
+        D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; rd.Width = kAllocs * 2 * sizeof(UINT64); rd.Height = 1;
+        rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(g_q->GetTimestampFrequency(&g_tsFreq)) || !g_tsFreq
+            || FAILED(g_d12->CreateQueryHeap(&hd, __uuidof(ID3D12QueryHeap), (void**)&g_tsHeap))
+            || FAILED(g_d12->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, __uuidof(ID3D12Resource), (void**)&g_tsBuf))) {
+            SafeRelease(g_tsHeap); SafeRelease(g_tsBuf); g_tsFreq = 0;
+            Log("FSR: GPU timestamps not available (FSR GPU time not measured)");
+        }
+    }
 
     // FidelityFX runtime, next to this DLL: loader and upscaler must be AMD-signed (checked in the background at
     // start-up, and locked against changes from then on)
@@ -432,8 +452,24 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool /*pre
         g_fence12->SetEventOnCompletion(g_allocFence[g_allocIdx], g_fenceEvent);
         if (WaitForSingleObject(g_fenceEvent, 2000) != WAIT_OBJECT_0) return Fail("FSR: D3D12 queue stalled");
     }
+    if (g_tsBuf && g_tsPending[g_allocIdx]) { // this slot's previous frame has finished: read its timestamps
+        g_tsPending[g_allocIdx] = false;
+        D3D12_RANGE rr{ g_allocIdx * 2 * sizeof(UINT64), (g_allocIdx * 2 + 2) * sizeof(UINT64) }; void* p = nullptr;
+        if (SUCCEEDED(g_tsBuf->Map(0, &rr, &p))) {
+            const UINT64* t = (const UINT64*)p + g_allocIdx * 2;
+            if (t[1] > t[0]) { g_tsSumMs += (double)(t[1] - t[0]) * 1000.0 / (double)g_tsFreq; ++g_tsN; }
+            D3D12_RANGE none{ 0, 0 }; g_tsBuf->Unmap(0, &none);
+        }
+        if (g_tsN >= 60) {
+            g_amdMs = (float)(g_tsSumMs / g_tsN);
+            static int logs = 0;
+            if (logs++ < 20) Log("FSR: GPU time %.2f ms per frame on its D3D12 queue (average of %d frames)", g_amdMs, g_tsN);
+            g_tsSumMs = 0; g_tsN = 0;
+        }
+    }
     g_alloc[g_allocIdx]->Reset();
     g_cl->Reset(g_alloc[g_allocIdx], nullptr);
+    if (g_tsHeap) g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_allocIdx * 2);
 
     D3D12_RESOURCE_BARRIER b[5];
     const D3D12_RESOURCE_STATES rd = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -472,6 +508,11 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool /*pre
 
     for (auto& x : b) std::swap(x.Transition.StateBefore, x.Transition.StateAfter);
     g_cl->ResourceBarrier(5, b);
+    if (g_tsHeap) {
+        g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_allocIdx * 2 + 1);
+        g_cl->ResolveQueryData(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_allocIdx * 2, 2, g_tsBuf, g_allocIdx * 2 * sizeof(UINT64));
+        g_tsPending[g_allocIdx] = rc == FFX_API_RETURN_OK;
+    }
     g_cl->Close();
     if (rc != FFX_API_RETURN_OK) return Fail("FSR: dispatch failed (0x%X)", rc); // recorded list is never executed
 
@@ -551,6 +592,9 @@ void Fsr_ReleaseFeature()
     if (g_active == kBeAmd) Amd_ReleaseFeature();
     else if (g_active == kBeBuiltin) Fsr11_Release();
 }
+
+bool Fsr_BuiltinActive() { return g_active == kBeBuiltin; }
+float Fsr_AmdGpuMs() { return g_active == kBeAmd && g_state == kReady ? g_amdMs : 0.0f; }
 
 void Fsr_GetStatus(char* buf, size_t n)
 {

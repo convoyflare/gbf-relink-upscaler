@@ -24,6 +24,8 @@
 #include "verify.h"
 #include "dlss.h"
 #include "fsr.h"
+#include "xess.h"
+#include "latency.h"
 #include "fsr11.h"
 #include <d3d11_4.h>
 
@@ -627,10 +629,11 @@ static ID3D11Resource* g_knownTaaOut[4];  // TAA outputs seen (refs held); TUP i
 static std::atomic<uint64_t> g_nSplit{ 0 }, g_nTupMarks{ 0 }, g_nCaptures{ 0 }, g_nDlssOk{ 0 }, g_nDlssFail{ 0 }, g_nRunNoCap{ 0 }, g_nCutFail{ 0 }, g_nStale{ 0 };
 static ID3D11Multithread* g_immMt = nullptr;
 
-// The selected temporal upscaler (DLSS or FSR); both use the same capture/run points.
+// The selected temporal upscaler (DLSS, FSR or XeSS); all use the same capture/run points.
 struct UpBackend { bool (*ready)(); bool (*capture)(ID3D11DeviceContext*, const DlssCapture&, bool); bool (*run)(ID3D11DeviceContext*, ID3D11Resource*, bool); };
-static const UpBackend kDlssBackend{ Dlss_Ready, Dlss_Capture, Dlss_Run }, kFsrBackend{ Fsr_Ready, Fsr_Capture, Fsr_Run };
-static const UpBackend* Backend() { int up = Overlay_Upscaler(); return up == kUpDLSS ? &kDlssBackend : up == kUpFSR ? &kFsrBackend : nullptr; }
+static const UpBackend kDlssBackend{ Dlss_Ready, Dlss_Capture, Dlss_Run }, kFsrBackend{ Fsr_Ready, Fsr_Capture, Fsr_Run },
+                       kXessBackend{ Xess_Ready, Xess_Capture, Xess_Run };
+static const UpBackend* Backend() { int up = Overlay_Upscaler(); return up == kUpDLSS ? &kDlssBackend : up == kUpFSR ? &kFsrBackend : up == kUpXeSS ? &kXessBackend : nullptr; }
 static bool DlssActive() { const UpBackend* b = Backend(); return b && b->ready(); }
 static ID3D11Resource* ResOf(ID3D11View* v) { ID3D11Resource* r = nullptr; if (v) v->GetResource(&r); return r; } // +1 ref
 static UINT TexW(ID3D11Resource* r, UINT* h)
@@ -708,6 +711,63 @@ static bool HistoryReset(const Jit& j, float jx, float jy, bool recordFlag)
     return reset;
 }
 
+// Upscaler GPU time for the menu: D3D11 timestamps around each run (evaluate + copy back). For the D3D12 backends (AMD
+// FSR runtime, XeSS) that interval also holds the wait for their D3D12 queue (measured: up to a whole frame), so their own
+// queue timestamps are shown instead (the D3D11-side sharpening and copy-back after XeSS are then not included). The capture copies at the TAA point are not included. Read back without stalling, a few frames late.
+// The built-in FSR port reports its own timer instead: it clears the context state before its work when the state need
+// not be kept, and a timestamp query begun before that ClearState read back as ~0.01 ms (measured on an RTX 5070 Ti).
+namespace { struct GpuQ { ID3D11Query* dj = nullptr; ID3D11Query* t0 = nullptr; ID3D11Query* t1 = nullptr; bool pending = false; };
+            GpuQ g_gq[4]; ID3D11Device* g_gqDev = nullptr; bool g_gqFailed = false; std::atomic<float> g_upGpuMs{ 0.0f }; }
+float Hook_UpscalerGpuMs()
+{
+    if (Overlay_Upscaler() == kUpFSR && Fsr_BuiltinActive()) { const float ms = Fsr11_GpuMs(nullptr); return ms > 0 ? ms : 0.0f; }
+    // D3D12 backends: their own queue's timestamps (the D3D11 timer also counts the wait for that queue)
+    if (Overlay_Upscaler() == kUpFSR) { const float ms = Fsr_AmdGpuMs(); if (ms > 0) return ms; }
+    if (Overlay_Upscaler() == kUpXeSS) { const float ms = Xess_GpuMs(); if (ms > 0) return ms; }
+    return g_upGpuMs.load(std::memory_order_relaxed);
+}
+static void GpuTimePoll(ID3D11DeviceContext* imm)
+{
+    for (auto& q : g_gq) {
+        if (!q.pending) continue;
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{}; UINT64 a = 0, b = 0;
+        if (imm->GetData(q.dj, &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+            imm->GetData(q.t0, &a, sizeof(a), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+            imm->GetData(q.t1, &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) continue;
+        q.pending = false;
+        if (dj.Disjoint || !dj.Frequency || b < a) continue;
+        const float ms = (float)((b - a) * 1000.0 / dj.Frequency), o = g_upGpuMs.load(std::memory_order_relaxed);
+        g_upGpuMs.store(o > 0 ? o * 0.9f + ms * 0.1f : ms, std::memory_order_relaxed);
+    }
+}
+static GpuQ* GpuTimeBegin(ID3D11DeviceContext* imm)
+{
+    if (g_gqFailed) return nullptr;
+    {   // the queries belong to one device: a new device (recreated by the game) starts a new set
+        ID3D11Device* d = nullptr; imm->GetDevice(&d);
+        if (d != g_gqDev) {
+            for (auto& q : g_gq) { if (q.dj) q.dj->Release(); if (q.t0) q.t0->Release(); if (q.t1) q.t1->Release(); q = GpuQ{}; }
+            g_gqDev = d;
+        }
+        if (d) d->Release();
+    }
+    GpuTimePoll(imm);
+    for (auto& q : g_gq) {
+        if (q.pending) continue;
+        if (!q.dj) {
+            ID3D11Device* d = nullptr; imm->GetDevice(&d);
+            const D3D11_QUERY_DESC qd{ D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, qt{ D3D11_QUERY_TIMESTAMP, 0 };
+            const bool ok = d && SUCCEEDED(d->CreateQuery(&qd, &q.dj)) && SUCCEEDED(d->CreateQuery(&qt, &q.t0)) && SUCCEEDED(d->CreateQuery(&qt, &q.t1));
+            if (d) d->Release();
+            if (!ok) { g_gqFailed = true; Log("upscaler GPU timing unavailable (timestamp queries refused)"); return nullptr; }
+        }
+        imm->Begin(q.dj); imm->End(q.t0);
+        return &q;
+    }
+    return nullptr; // all four still in flight: skip this one
+}
+static void GpuTimeEnd(ID3D11DeviceContext* imm, GpuQ* q) { if (q) { imm->End(q->t1); imm->End(q->dj); q->pending = true; } }
+
 // Immediate context, in execution order.
 static void DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveState)
 {
@@ -736,7 +796,13 @@ static void DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
     MapNote((m.kind & kMarkCapture) && (m.kind & kMarkRun) ? "UPSCALER capture+run (native: output = TAA target)" : (m.kind & kMarkCapture) ? "UPSCALER capture (TAA inputs)" : "UPSCALER run (output = TUP target)");
     if ((m.kind & kMarkCapture) && be->capture(imm, cap, preserveState)) { ++g_nCaptures; ImgOnCapture(imm, cap.color); }
     if (m.kind & kMarkRun) {
-        if (be->run(imm, m.output, preserveState)) { ++g_nDlssOk; ImgOnRun(imm, m.output); }
+        static const UpBackend* timedBe = nullptr;
+        if (be != timedBe) { timedBe = be; g_upGpuMs.store(0.0f, std::memory_order_relaxed); } // a new upscaler: a new average
+        const bool ownTimer = be == &kFsrBackend && Fsr_BuiltinActive();
+        GpuQ* gq = ownTimer ? nullptr : GpuTimeBegin(imm);
+        const bool ran = be->run(imm, m.output, preserveState);
+        GpuTimeEnd(imm, gq);
+        if (ran) { ++g_nDlssOk; ImgOnRun(imm, m.output); }
         else if (be->ready()) ++g_nRunNoCap; // no capture since the last run: the game's TAA image stays
         else ++g_nDlssFail;
     }
@@ -923,16 +989,18 @@ static bool TakeReady(ID3D11CommandList* l2, ReadyChain* out)
 static void DlssHousekeeping(ID3D11DeviceContext* imm)
 {
     if (!g_immMt) imm->QueryInterface(__uuidof(ID3D11Multithread), (void**)&g_immMt);
-    static int last = -1; static bool triedDlss = false, triedFsr = false;
+    static int last = -1; static bool triedDlss = false, triedFsr = false, triedXess = false;
     int up = Overlay_Upscaler();
-    if ((up == kUpDLSS && !triedDlss) || (up == kUpFSR && !triedFsr)) {
-        (up == kUpDLSS ? triedDlss : triedFsr) = true;
+    bool* tried = up == kUpDLSS ? &triedDlss : up == kUpFSR ? &triedFsr : up == kUpXeSS ? &triedXess : nullptr;
+    if (tried && !*tried) {
+        *tried = true;
         ID3D11Device* d = nullptr; imm->GetDevice(&d);
-        if (d) { if (up == kUpDLSS) Dlss_EnsureInit(d); else Fsr_EnsureInit(d); d->Release(); }
+        if (d) { if (up == kUpDLSS) Dlss_EnsureInit(d); else if (up == kUpFSR) Fsr_EnsureInit(d); else Xess_EnsureInit(d); d->Release(); }
     }
     if (up != last) {
         if (last == kUpDLSS) Dlss_ReleaseFeature();
         if (last == kUpFSR) Fsr_ReleaseFeature();
+        if (last == kUpXeSS) Xess_ReleaseFeature();
     }
     last = up;
 }
@@ -1570,6 +1638,7 @@ static void STDMETHODCALLTYPE HookExecCL(ID3D11DeviceContext* ctx, ID3D11Command
     struct Depth { Depth() { ++depth; } ~Depth() { --depth; } } guard;
     if (HookedCtx* ie = FindCtx(ctx)) FlushViewBind(ie);
     DlssHousekeeping(ctx);
+    Latency_OnRenderSubmit();
     const ExecCLFn exec = OrigExec(ctx);
     static std::atomic<int> restoreLogs{ 0 };
     if (restoreLogs++ < 1) Log("game ExecuteCommandList restore flag: %d", (int)restore);
@@ -1789,12 +1858,15 @@ static void STDMETHODCALLTYPE HookUnmap(ID3D11DeviceContext* ctx, ID3D11Resource
 // Samplers are immutable, so material samplers are swapped for a copy with the bias added when the game binds them.
 // Material samplers = anisotropic, or linear minification with a wrapping/mirroring address mode; comparison
 // (shadow), min/max-reduction, single-mip (MaxLOD 0) and clamped linear samplers (post-processing, UI) stay as they are.
+// The same copies carry the optional 16x anisotropic filtering ([upscaler] anisotropic_16x): material samplers that are
+// already anisotropic (the game uses 2x..8x) get 16x, trilinear ones (linear min/mag/mip) become 16x anisotropic.
+// A copy is keyed by its variant: bias in 1/256 steps * 2 + (1 if 16x filtering).
 struct SampEnt {
     std::atomic<ID3D11SamplerState*> key;
     D3D11_SAMPLER_DESC desc;
     bool bias;                                       // eligible for the bias
     std::atomic<ID3D11SamplerState*> clone;          // biased copy (one reference of ours)
-    std::atomic<int> cloneQ;                         // bias of the copy, 1/256 steps
+    std::atomic<int> cloneQ;                         // variant of the copy (bias in 1/256 steps * 2 + 16x filtering)
 };
 static constexpr int kSampSlots = 8192;              // power of two
 static constexpr int kNoQ = -1000000;                // "no biased copy yet"
@@ -1803,6 +1875,7 @@ static std::atomic<int> g_nSamp{ 0 };
 static CRITICAL_SECTION g_sampLock;
 static thread_local bool t_ownSampler = false;
 static std::atomic<int> g_mipBiasQ{ 0 };             // current bias, 1/256 steps (0 = off); set by the monitor thread
+static std::atomic<int> g_af16{ 0 };                 // 1: 16x anisotropic filtering on material samplers; set by the monitor thread
 static ID3D11SamplerState* g_oldClones[512];         // copies of an earlier bias (a command list may still reference them)
 static int g_nOldClones = 0;
 static Stat g_nSampBiasedBinds;
@@ -1859,7 +1932,7 @@ static SampEnt* SampAdd(ID3D11SamplerState* s, const D3D11_SAMPLER_DESC* known, 
     return e;
 }
 
-static ID3D11SamplerState* SampBiased(ID3D11SamplerState* s, int q)
+static ID3D11SamplerState* SampBiased(ID3D11SamplerState* s, int q) // q: variant (see above)
 {
     SampEnt* e = SampFind(s);
     if (!e) e = SampAdd(s, nullptr, false);
@@ -1874,8 +1947,13 @@ static ID3D11SamplerState* SampBiased(ID3D11SamplerState* s, int q)
         ID3D11Device* dev = nullptr;
         s->GetDevice(&dev);
         D3D11_SAMPLER_DESC d = e->desc;
-        float b = d.MipLODBias + q / 256.0f;
+        const int af = q & 1, bq = (q - af) / 2;
+        float b = d.MipLODBias + bq / 256.0f;
         d.MipLODBias = b < -16.0f ? -16.0f : b > 15.99f ? 15.99f : b;
+        if (af) {
+            if (D3D11_DECODE_IS_ANISOTROPIC_FILTER(d.Filter)) d.MaxAnisotropy = 16;
+            else if (d.Filter == D3D11_FILTER_MIN_MAG_MIP_LINEAR) { d.Filter = D3D11_FILTER_ANISOTROPIC; d.MaxAnisotropy = 16; }
+        }
         ID3D11SamplerState* c = nullptr;
         t_ownSampler = true;
         HRESULT hr = dev ? dev->CreateSamplerState(&d, &c) : E_POINTER;
@@ -1902,7 +1980,7 @@ template <int K, int S>
 static void STDMETHODCALLTYPE HookSetSamplers(ID3D11DeviceContext* ctx, UINT start, UINT n, ID3D11SamplerState* const* s)
 {
     const SetSampFn f = (SetSampFn)g_orig[K][S];
-    const int q = g_mipBiasQ.load(std::memory_order_relaxed);
+    const int q = g_mipBiasQ.load(std::memory_order_relaxed) * 2 + g_af16.load(std::memory_order_relaxed);
     if (!q || (g_perfOff & 8) || t_inDlss || !s || !n || n > D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT) { f(ctx, start, n, s); return; }
     ID3D11SamplerState* t[D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT];
     bool any = false;
@@ -2096,6 +2174,8 @@ static CreateDeviceFn g_realCreateDevice = nullptr;
 static wchar_t g_adapterName[128];
 static volatile UINT g_adapterVendor = 0; // PCI vendor of the game's device (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel; 0 = not yet known)
 unsigned Hook_AdapterVendor() { return g_adapterVendor; }
+static ID3D11Device* g_realDev = nullptr;          // the game's D3D11 device (the real one under ReShade); one reference held
+ID3D11Device* Hook_RealDevice() { return g_realDev; }
 static std::atomic<bool> g_deviceHooked{ false };
 static bool g_templatesDone = false;
 
@@ -2337,6 +2417,7 @@ static HRESULT WINAPI HookCreateDevice(IDXGIAdapter* ad, D3D_DRIVER_TYPE dt, HMO
     HookContext(imm, "immediate");
     if (imm) imm->Release();
     HookDeviceVtable(dev);
+    if (g_realDev != dev) { dev->AddRef(); if (g_realDev) g_realDev->Release(); g_realDev = dev; } // kept alive for Reflex / Anti-Lag 2
     Overlay_OnDevice(*ppDev); // the game's device (ReShade's proxy when present): menu hooks as without the add-on path
     g_deviceHooked = true;
     return hr;
@@ -2592,8 +2673,9 @@ static bool ViewsMatch(int n, float* dmax, float* amax)
 
 static void ShotsTick()
 {
-    struct Step { int up; int level; int taaPct; char tag[48]; };
-    static Step steps[4]; static int nSteps = 0, step = -1, done = 0; static ULONGLONG t = 0; static bool prev = false;
+    // sharp / mip / af: temporary DLSS sharpening %, mip bias on/off, 16x filtering on/off (-1 = the menu setting)
+    struct Step { int up; int level; int taaPct; char tag[48]; int sharp = -1, mip = -1, af = -1; };
+    static Step steps[9]; static int nSteps = 0, step = -1, done = 0; static ULONGLONG t = 0; static bool prev = false;
     static const char* const kLvl[] = { "native", "quality", "balanced", "performance", "ultra_performance" };
     const ULONGLONG now = GetTickCount64();
     bool k = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
@@ -2604,6 +2686,9 @@ static void ShotsTick()
     if (k && !prev && step < 0) {
         if (g_seqBusy.exchange(true)) Log("F8: another capture sequence is running");
         else {
+            // Shift+F8: the full set, every image with the same fixed extras (sharpening off, mip bias on, the game's
+            // filtering) plus one image per extra, so each pair differs in one thing only
+            const bool full = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const int L = Overlay_MenuQualityLevel();
             const int pct = (int)(Overlay_LevelScale(kUpDLSS, L) * 100.0 + 0.5);
             nSteps = 0;
@@ -2611,9 +2696,21 @@ static void ShotsTick()
             if (pct < 100) { steps[nSteps] = { kUpGameTAA, 0, pct, "" }; sprintf_s(steps[nSteps++].tag, "2_game_upscaling_%d_percent", pct); }
             steps[nSteps] = { kUpDLSS, L, 100, "" }; sprintf_s(steps[nSteps++].tag, "3_dlss_%s", L == kDlssDLAA ? "dlaa" : kLvl[L]);
             steps[nSteps] = { kUpFSR, L, 100, "" }; sprintf_s(steps[nSteps++].tag, "4_fsr_%s", L == kDlssDLAA ? "native_aa" : kLvl[L]);
+            { const int xp = (int)(Overlay_LevelScale(kUpXeSS, L) * 100.0 + 0.5); // XeSS names its levels differently: tagged by render scale
+              steps[nSteps] = { kUpXeSS, L, 100, "" };
+              if (xp >= 100) strcpy_s(steps[nSteps++].tag, "5_xess_native_aa"); else sprintf_s(steps[nSteps++].tag, "5_xess_%d_percent", xp); }
+            if (full) {
+                for (int i = 0; i < nSteps; ++i) { steps[i].sharp = 0; steps[i].mip = 1; steps[i].af = 0; }
+                const char* lv = L == kDlssDLAA ? "dlaa" : kLvl[L];
+                steps[nSteps] = { kUpDLSS, L, 100, "" }; steps[nSteps].sharp = 50; steps[nSteps].mip = 1; steps[nSteps].af = 0; sprintf_s(steps[nSteps++].tag, "6_dlss_%s_sharpening_50", lv);
+                steps[nSteps] = { kUpDLSS, L, 100, "" }; steps[nSteps].sharp = 100; steps[nSteps].mip = 1; steps[nSteps].af = 0; sprintf_s(steps[nSteps++].tag, "7_dlss_%s_sharpening_100", lv);
+                steps[nSteps] = { kUpDLSS, L, 100, "" }; steps[nSteps].sharp = 0; steps[nSteps].mip = 0; steps[nSteps].af = 0; sprintf_s(steps[nSteps++].tag, "8_dlss_%s_mip_bias_off", lv);
+                steps[nSteps] = { kUpDLSS, L, 100, "" }; steps[nSteps].sharp = 0; steps[nSteps].mip = 1; steps[nSteps].af = 1; sprintf_s(steps[nSteps++].tag, "9_dlss_%s_anisotropic_16x", lv);
+            }
             g_imgShots = true; g_nAbCam = 0; done = 0; step = 0; t = now;
+            Overlay_ForceExtras(steps[0].sharp, steps[0].mip, steps[0].af);
             Overlay_ForceUpscaler(steps[0].up, steps[0].level, steps[0].taaPct);
-            Log("F8 -> comparison screenshots (%d images, %s level, ~%d s): keep the camera still", nSteps, kLvl[L], nSteps * 4 + 2);
+            Log(full ? "Shift+F8 -> full comparison set (%d images, %s level, ~%d s): keep the camera still" : "F8 -> comparison screenshots (%d images, %s level, ~%d s): keep the camera still", nSteps, kLvl[L], nSteps * 4 + 2);
         }
     }
     prev = k;
@@ -2622,13 +2719,13 @@ static void ShotsTick()
     const Step& s = steps[i];
     if (step % 2 == 0) {
         if (now - t > 3500) { // settled: history accumulated, targets reallocated
-            if (s.up != kUpGameTAA && !DlssActive()) { Log("screenshot '%s': %s is not running on this system - skipped", s.tag, s.up == kUpDLSS ? "DLSS" : "FSR"); step += 2; t = now; }
+            if (s.up != kUpGameTAA && !DlssActive()) { Log("screenshot '%s': %s is not running on this system - skipped", s.tag, s.up == kUpDLSS ? "DLSS" : s.up == kUpFSR ? "FSR" : "XeSS"); step += 2; t = now; }
             else {
                 ImgRequest(s.tag);
                 if (s.up == kUpGameTAA) g_snapWant = true;
                 ++step; t = now;
             }
-            if (step / 2 < nSteps && step % 2 == 0) { const Step& n2 = steps[step / 2]; Overlay_ForceUpscaler(n2.up, n2.level, n2.taaPct); }
+            if (step / 2 < nSteps && step % 2 == 0) { const Step& n2 = steps[step / 2]; Overlay_ForceExtras(n2.sharp, n2.mip, n2.af); Overlay_ForceUpscaler(n2.up, n2.level, n2.taaPct); }
         }
     } else if (g_imgState.load() == 0 || now - t > 4000) {
         g_snapWant = false;
@@ -2640,10 +2737,10 @@ static void ShotsTick()
             else { ++done; Log("screenshot '%s': kept as DDS (PNG conversion not available for this format)", s.tag); }
         }
         ++step; t = now;
-        if (step / 2 < nSteps) { const Step& n2 = steps[step / 2]; Overlay_ForceUpscaler(n2.up, n2.level, n2.taaPct); }
+        if (step / 2 < nSteps) { const Step& n2 = steps[step / 2]; Overlay_ForceExtras(n2.sharp, n2.mip, n2.af); Overlay_ForceUpscaler(n2.up, n2.level, n2.taaPct); }
     }
     if (step / 2 >= nSteps) {
-        Overlay_ForceUpscaler(-1, 0, 100); g_imgShots = false; step = -1;
+        Overlay_ForceUpscaler(-1, 0, 100); Overlay_ForceExtras(-1, -1, -1); g_imgShots = false; step = -1;
         float dm, am; const bool same = ViewsMatch(g_nAbCam, &dm, &am);
         bool known = g_nAbCam >= 2;
         for (int c = 0; c < g_nAbCam; ++c) known &= g_abCam[c].cam;
@@ -2729,6 +2826,10 @@ static DWORD WINAPI MonitorThread(LPVOID)
             static int lastQ = 0;
             if (q != lastQ) { lastQ = q; Log("texture mip bias: %.2f%s", b, q ? "" : " (off)"); }
             g_mipBiasQ.store(q, std::memory_order_relaxed);
+            const int af = Overlay_Anisotropic16() ? 1 : 0;
+            static int lastAf = 0;
+            if (af != lastAf) { lastAf = af; Log("16x anisotropic filtering %s", af ? "on (material samplers)" : "off"); }
+            g_af16.store(af, std::memory_order_relaxed);
         }
         ULONGLONG now = GetTickCount64();
         if (now - lastReport >= kStatusMs) {
@@ -2750,8 +2851,8 @@ static DWORD WINAPI MonitorThread(LPVOID)
                 g_jitMaxMilli.exchange(0) / 1000.0, g_jitScaleMilli.load() / 1000.0);
             Log("   view cb source: large cb Maps %llu, 48-constant VS binds %llu, window reads %llu, no Map seen %llu, faults %llu",
                 g_nBigCbMaps.load(), g_nVcbBinds.load(), g_nVcbReads.load(), g_nVcbNoBase.load(), g_nVcbFault.load());
-            Log("   mip bias %.2f: samplers seen %d (material %llu), biased copies %llu, binds changed %llu%s",
-                g_mipBiasQ.load() / 256.0, g_nSamp.load(), g_nSampEligible.load(), g_nSampClones.load(), g_nSampBiasedBinds.load(),
+            Log("   mip bias %.2f%s: samplers seen %d (material %llu), biased copies %llu, binds changed %llu%s",
+                g_mipBiasQ.load() / 256.0, g_af16.load() ? ", 16x anisotropic" : "", g_nSamp.load(), g_nSampEligible.load(), g_nSampClones.load(), g_nSampBiasedBinds.load(),
                 g_nSampFull.load() ? " (sampler table full)" : "");
             { unsigned long long fr = 0; const float ms = Fsr11_GpuMs(&fr);
               if (fr) Log("   FSR built-in: GPU %.2f ms per frame (average of 60 frames), %llu frames measured", ms, fr); }
