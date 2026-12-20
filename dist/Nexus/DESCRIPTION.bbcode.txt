@@ -97,7 +97,6 @@ All testing was done by me on [b]one PC[/b]: Windows 11, NVIDIA GeForce RTX 5070
 [*][b]Screen resolutions other than 3840 x 2160[/b] for the v20.3 features.
 [*][b]RivaTuner's own frame rate limiter[/b] used together with this mod's limit, and RTSS's "Use Microsoft Detours API hooking" option.
 [*][b]Other ReShade versions and setups[/b], and any other mod or tool not listed above.
-[*][b]Online co-op.[/b]
 [*][b]A real game update[/b] (none has been released since the mod came out).
 [*][b]Input latency[/b]: there is no equipment here to measure it, so no latency figures are claimed for Reflex or Anti-Lag 2.
 [/list]
@@ -159,7 +158,7 @@ DLSS / FSR work together with ReShade: install ReShade as usual, nothing to set 
 [*]This fallback was tested with a simulated mismatch. A real updated game build doesn't exist yet, so it hasn't been tested against one.
 [/list]
 
-[b]Online play:[/b] the mod only changes rendering on your PC. It doesn't touch save data, game files or network traffic. It has not been tested in online co-op, and Cygames hasn't published a mod policy for this game: use it online at your own risk.
+[b]Online play:[/b] the mod only changes rendering on your PC. It doesn't touch save data, game files or network traffic. It works in online co-op. Cygames hasn't published a mod policy for this game: use it online at your own risk.
 
 [b]Safety:[/b]
 [list]

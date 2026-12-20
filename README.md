@@ -62,10 +62,10 @@ Delete the 5 files above, plus `relink_hook.ini`, `relink_hook.log` and `relink_
 
 ## Compatibility and known limitations
 
-- **Tested on:** one PC with Windows 11 and an NVIDIA GeForce RTX 5070 Ti, with ReShade 6.7.3, Ultimate ASI Loader 10.1.2, NVIDIA Smooth Motion, Lossless Scaling 3.3 (LSFG 4.0 at 2x) and MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5 (default settings). NVIDIA Reflex and XeSS were tested on that card. AMD Anti-Lag 2 was only tested on an AMD integrated GPU whose driver does not offer it, so it has not been seen running. Anything not listed is untested, including other GPUs, XeSS on AMD or Intel GPUs, FSR 4, AMD Fluid Motion Frames, Linux / Steam Deck and online co-op.
+- **Tested on:** one PC with Windows 11 and an NVIDIA GeForce RTX 5070 Ti, with ReShade 6.7.3, Ultimate ASI Loader 10.1.2, NVIDIA Smooth Motion, Lossless Scaling 3.3 (LSFG 4.0 at 2x) and MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5 (default settings). NVIDIA Reflex and XeSS were tested on that card. AMD Anti-Lag 2 was only tested on an AMD integrated GPU whose driver does not offer it, so it has not been seen running. Anything not listed is untested, including other GPUs, XeSS on AMD or Intel GPUs, FSR 4, AMD Fluid Motion Frames, and Linux / Steam Deck.
 - **Conflicts with:** other upscaler or anti-aliasing mods (DLSS/FSR/XeSS swappers, TAA replacements).
 - **Game updates:** after an update that changes the game's executable, DLSS / FSR switch themselves off until the mod is updated. The game keeps working with its own anti-aliasing.
-- **Online play:** the mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. It hasn't been tested in online co-op, and Cygames hasn't published a policy on mods for this game, so use it online at your own risk.
+- **Online play:** the mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. It works in online co-op. Cygames hasn't published a policy on mods for this game, so use it online at your own risk.
 - The menu key is hidden from the game while it's the menu key.
 - **NVIDIA Smooth Motion:** works since v20.2. v20.1 crashed the game a few seconds after launch with Smooth Motion on.
 - **RivaTuner Statistics Server (RTSS):** tested with RTSS 7.3.5 at its default settings; RTSS's own frame rate limiter was not tested together with the mod's limit (use one of the two). If RTSS causes trouble on your PC, update it and turn on "Use Microsoft Detours API hooking" in its setup.

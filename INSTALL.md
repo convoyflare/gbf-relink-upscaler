@@ -118,7 +118,7 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 - **AMD Anti-Lag 2:** only on an AMD integrated GPU (Ryzen 7000, 2 compute units) whose driver does not offer it. The mod reported it as not available and used its own limiter. Anti-Lag 2 actually running has **not** been tested (no Radeon graphics card here).
 - **Ultimate ASI Loader 10.1.2**, both ways: the loader as `dinput8.dll` with this mod as `relink_upscaler.asi`, and the loader as `winmm.dll` with this mod as `dinput8.dll`.
 
-**Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, XeSS on AMD or Intel cards, FSR 4, AMD Fluid Motion Frames, Linux / Steam Deck, online co-op, other ReShade versions or setups, and any other mod or tool.
+**Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, XeSS on AMD or Intel cards, FSR 4, AMD Fluid Motion Frames, Linux / Steam Deck, other ReShade versions or setups, and any other mod or tool.
 
 ## Known limits
 
@@ -134,7 +134,7 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 
 ## Online play
 
-The mod only changes how the image is rendered on your PC: it doesn't touch save data, game files or network traffic. It has not been tested in online co-op, and Cygames has not published a policy on mods for this game, so use it online at your own risk.
+The mod only changes how the image is rendered on your PC: it doesn't touch save data, game files or network traffic. It works in online co-op. Cygames has not published a policy on mods for this game, so use it online at your own risk.
 
 ## Linux / Steam Deck (Proton)
 
