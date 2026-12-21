@@ -2735,7 +2735,7 @@ static void ShotsTick()
             g_imgShots = true; g_nAbCam = 0; done = 0; step = 0; t = now;
             apply(steps[0]);
             if (every) Log("Ctrl+F8 -> every upscaler, level and DLSS preset (%d images, ~%d min): keep the camera still; "
-                           "pausing the game (Esc) keeps characters still too", nSteps, (nSteps * 4 + 59) / 60);
+                           "the game's Photo Mode (Esc, then Tab) also freezes characters and effects", nSteps, (nSteps * 4 + 59) / 60);
             else Log(full ? "Shift+F8 -> full comparison set (%d images, %s level, ~%d s): keep the camera still" : "F8 -> comparison screenshots (%d images, %s level, ~%d s): keep the camera still", nSteps, kLvl[L], nSteps * 4 + 2);
         }
     }

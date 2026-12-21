@@ -58,7 +58,7 @@ All in the menu, all new options off by default, saved to `relink_hook.ini`. Opt
 - **Help popups:** every option has a **(?)**; hover it for a plain-language explanation.
 - **Menu appearance:** text size 75 to 200%, and Dark, Light, Classic or High contrast colours (`[menu] text_size`, `theme`). The menu always stays inside the screen, whatever its size or the screen resolution.
 - **Shift+F8:** like F8, plus DLSS sharpening 50% and 100%, mip bias off, and 16x anisotropic filtering, for comparing those too.
-- **Ctrl+F8:** everything: the game's own TAA and upscaling, every DLSS quality level with each of the six model presets, and every FSR and XeSS level. 45 images, about 3 minutes; keep the camera still (pausing the game with Esc also stops the characters moving). The files are named `all__<upscaler>__<level>__<render %>__<preset>.png`; `tools/compare_viewer.py` turns them into a comparison web page and `tools/compare_anim.py` into an animated image.
+- **Ctrl+F8:** everything: the game's own TAA and upscaling, every DLSS quality level with each of the six model presets, and every FSR and XeSS level. 45 images, about 3 minutes; keep the camera still. Best: open the game's Photo Mode first (Esc, then Tab), which freezes characters and effects; the mod's images don't include the Photo Mode menu. The files are named `all__<upscaler>__<level>__<render %>__<preset>.png`; `tools/compare_viewer.py` turns them into a comparison web page and `tools/compare_anim.py` into an animated image.
 
 ## Frame generation
 

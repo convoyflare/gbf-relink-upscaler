@@ -25,6 +25,8 @@ PRESETS = ["transformer_k", "transformer_j", "transformer2_m", "transformer2_l",
 PRESET_NAME = {"cnn_e": "CNN E", "cnn_f": "CNN F", "transformer_k": "Transformer K", "transformer_j": "Transformer J",
                "transformer2_m": "Transformer 2 M", "transformer2_l": "Transformer 2 L"}
 GROUP = {"game": "Game's own TAA", "dlss": "NVIDIA DLSS", "fsr": "AMD FSR", "xess": "Intel XeSS"}
+# exact render scale per level (src/overlay.cpp kModeScale / kFsrScale); the game's own TAA uses the whole percent
+SCALE = {"dlss": [1.0, 2 / 3, 0.58, 0.5, 1 / 3], "fsr": [1.0, 1 / 1.5, 1 / 1.7, 0.5, 1 / 3], "xess": [1.0, 1 / 1.5, 1 / 1.7, 0.5, 1 / 3]}
 PAT = re.compile(r"^all__(game|dlss|fsr|xess)__([a-z_]+)__(\d+)__([a-z0-9_\-]+)$")
 
 
@@ -82,7 +84,10 @@ def main():
         e["file"] = "img/" + dst.name
         print(f"{e['label']:40s} -> {dst.name} ({dst.stat().st_size // 1024} KB)")
 
-    data = [{"file": e["file"], "label": e["label"], "group": GROUP[e["up"]], "pct": e["pct"]} for e in entries]
+    def render(e):
+        sc = e["pct"] / 100 if e["up"] == "game" else SCALE[e["up"]][LEVELS.index(e["level"])]
+        return [round(size[0] * sc), round(size[1] * sc)]
+    data = [{"file": e["file"], "label": e["label"], "group": GROUP[e["up"]], "r": render(e)} for e in entries]
     page = PAGE.replace("__TITLE__", html.escape(a.title)).replace("__DATA__", json.dumps(data)) \
                .replace("__W__", str(size[0])).replace("__H__", str(size[1]))
     (a.out / "index.html").write_text(page, encoding="utf-8")
@@ -159,8 +164,8 @@ function preload(i) { i = (i + DATA.length) % DATA.length; if (!cache[i]) { cach
 function show(side, i) {
   i = (i + DATA.length) % DATA.length; idx[side] = i; sels[side].value = i;
   imgs[side].src = DATA[i].file;
-  const d = DATA[i], rw = Math.round(W * d.pct / 100), rh = Math.round(H * d.pct / 100);
-  tags[side].innerHTML = d.label + "<small>renders " + rw + " x " + rh + (d.pct < 100 ? " → " + W + " x " + H : "") + "</small>";
+  const d = DATA[i], [rw, rh] = d.r;
+  tags[side].innerHTML = d.label + "<small>renders " + rw + " x " + rh + (rw < W ? " → " + W + " x " + H : "") + "</small>";
   preload(i + 1); preload(i - 1);
   const q = new URLSearchParams({ l: idx[0], r: idx[1] }); history.replaceState(null, "", "#" + q);
 }
