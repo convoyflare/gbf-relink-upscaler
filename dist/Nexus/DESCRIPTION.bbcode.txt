@@ -58,11 +58,11 @@ Every gallery comparison is one image with a divider: drag it left and right. Im
 [*][b]DLSS vs Intel XeSS 2[/b], both rendering 2560 x 1440 (Intel calls this level Ultra Quality).
 [*][b]DLSS models: CNN vs Transformer[/b] (new in v20.4) at Ultra Performance, 720p to 4K.
 [*][b]DLSS models: Transformer vs Transformer 2[/b] (new in v20.4) at Ultra Performance, 720p to 4K (preset L, NVIDIA's default for Ultra Performance).
-[*][b]DLSS sharpening off vs 100 %[/b] (captured for v20.3; the same DLSS setting on both sides).
-[*][b]Texture mip bias off vs on[/b]: floor detail towards the horizon (captured for v20.3).
-[*][b]The game's texture filtering vs 16x anisotropic filtering[/b] (captured for v20.3).
+[*][b]DLSS sharpening off vs 100 %[/b] (captured for v20.3, DLSS preset M on both sides).
+[*][b]Texture mip bias off vs on[/b]: floor detail towards the horizon (captured for v20.3, DLSS preset M on both sides).
+[*][b]The game's texture filtering vs 16x anisotropic filtering[/b] (captured for v20.3, DLSS preset M on both sides).
 [/list]
-The FSR images use AMD's runtime on an NVIDIA card, which offers FSR 3.1.6. FSR 4 needs a supported Radeon card and is not shown. The earlier gallery images (up to v20.3) all used DLSS preset M because of the NVIDIA app override on my PC; they have been replaced.
+The FSR images use AMD's runtime on an NVIDIA card, which offers FSR 3.1.6. FSR 4 needs a supported Radeon card and is not shown. Images 7 to 9 were taken for v20.3, while the NVIDIA app override on my PC made DLSS use preset M; they compare only the named option, with the same DLSS setting on both sides. The older comparison images were replaced.
 
 [line]
 [size=4][b]Test status[/b][/size]
