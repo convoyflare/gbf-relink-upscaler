@@ -8,7 +8,7 @@ NVIDIA DLSS, AMD FSR and Intel XeSS upscaling for Granblue Fantasy: Relink, repl
 | **Mod version** | 20.4 |
 | **Status** | Released. Updates are not guaranteed |
 | **Author** | convoyflare |
-| **Download** | [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909) |
+| **Download** | [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909) or [GitHub Releases](https://github.com/convoyflare/gbf-relink-upscaler/releases/latest) |
 
 > **Unofficial fan project.** This repository contains no original game files or executables. You need your own legitimate copy of the game.
 
