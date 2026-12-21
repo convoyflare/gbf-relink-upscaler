@@ -18,7 +18,7 @@ Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards), [b]AMD FSR
 [line]
 [size=4][b]What it does[/b][/size]
 [list]
-[*][b]NVIDIA DLSS[/b]: DLAA (native), Quality, Balanced, Performance, Ultra Performance or a custom render scale. Model preset selectable (K, J, L, M, the older F and E, or the driver's choice).
+[*][b]NVIDIA DLSS[/b]: DLAA (native), Quality, Balanced, Performance, Ultra Performance or a custom render scale. Choice of DLSS model: CNN (older), Transformer (DLSS 4) or Transformer 2 (DLSS 4.5), each with its presets, or NVIDIA's own choice. The menu tells you when a DLSS override in the NVIDIA app replaces your choice.
 [*][b]AMD FSR[/b]: Native AA, Quality, Balanced, Performance, Ultra Performance or custom. Uses AMD's official runtime on Windows, which includes [b]FSR 4[/b] (4.1.2) and uses it automatically on the Radeon GPUs AMD supports it on (RX 9000 and RX 7000; RX 6000 per AMD's rollout). Other GPUs get FSR 3.1. Where AMD's runtime can't run (always under Proton / Steam Deck), a built-in DirectX 11 version of FSR 3.1.4 is used instead. FSR → Version in the menu lists what AMD offers for your GPU.
 [*][b]Intel XeSS[/b] (new): XeSS 2 (2.0.2) from Intel's official SDK, Native AA, Ultra Quality, Quality, Balanced, Ultra Performance or custom. Note that Intel names its levels differently: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality. Tested on NVIDIA only; on AMD and Intel GPUs it is [color=#ff9900]EXPERIMENTAL[/color]. Not available under Proton / Steam Deck.
 [*][b]Sharpening[/b]: for DLSS (new) and XeSS (new), AMD's RCAS filter, 0 to 100 %; FSR has its own, as before.
@@ -31,7 +31,7 @@ Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards), [b]AMD FSR
 [*][b]Automatic by default[/b]: DLSS on NVIDIA RTX cards, FSR on other GPUs. If neither can run, the game keeps its own anti-aliasing.
 [*][b]The game's own options stay available[/b]: its TAA at any render scale, or anti-aliasing off.
 [*][b]Texture detail kept at lower render scales[/b] (mip bias, on by default).
-[*][b]F8 comparison screenshots[/b]: saves the same view with each upscaler to [i]relink_shots[/i], so you can judge on your own screen. [b]Shift+F8[/b] (new) also saves sharpening 50 / 100 %, mip bias off and 16x filtering.
+[*][b]F8 comparison screenshots[/b]: saves the same view with each upscaler to [i]relink_shots[/i], so you can judge on your own screen. [b]Ctrl+F8[/b] (new) saves every upscaler, quality level and DLSS model preset in one go (45 images, about 3 minutes). [b]Shift+F8[/b] also saves sharpening 50 / 100 %, mip bias off and 16x filtering.
 [/list]
 At Performance, the game renders 1920 x 1080 for a 4K screen: a quarter of the pixels. How many frames per second that gains depends on your GPU and scene; no numbers are claimed here.
 
@@ -63,7 +63,7 @@ All testing was done by me on [b]one PC[/b]: Windows 11, NVIDIA GeForce RTX 5070
 
 [color=#6fcf73][b]Tested in the game[/b][/color] (on that PC)
 [list]
-[*][b]DLSS:[/b] DLAA, Quality, Balanced, Performance and Ultra Performance; presets K, L and M; DLSS sharpening 0, 50 and 100 %.
+[*][b]DLSS:[/b] DLAA, Quality, Balanced, Performance and Ultra Performance; all three models and all six presets (CNN E and F, Transformer K and J, Transformer 2 M and L) at Quality and Ultra Performance; DLSS sharpening 0, 50 and 100 %.
 [*][b]FSR:[/b] the built-in FSR 3.1.4 at every quality level, and AMD's runtime (FSR 3.1.6); the game's own TAA and upscaling.
 [*][b]Intel XeSS[/b] (on the NVIDIA card): Ultra Quality, 1440p to 4K, over 6,000 frames with no failures.
 [*][b]16x anisotropic filtering[/b] and the texture mip bias.

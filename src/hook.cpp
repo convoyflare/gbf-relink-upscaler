@@ -1470,12 +1470,12 @@ static void ImgPath(wchar_t* p, size_t cap, const char* what)
     swprintf_s(p, cap, L"%s\\%S.dds", dir, g_imgTag);
 }
 // Camera of each audit capture (view cb of the captured frame): the A/B images only compare if the view held still.
-static Jit g_abCam[4]; static int g_nAbCam = 0;
+static const int kAbCamMax = 64; static Jit g_abCam[kAbCamMax]; static int g_nAbCam = 0;
 static bool SafeRead(void* dst, const void* src, size_t n);
 static void ImgOnCapture(ID3D11DeviceContext* imm, ID3D11Resource* color)
 {
     if (g_imgState.load(std::memory_order_relaxed) != 1) return;
-    if (g_nAbCam < 4) g_abCam[g_nAbCam++] = g_execJit;
+    if (g_nAbCam < kAbCamMax) g_abCam[g_nAbCam++] = g_execJit;
     if (g_imgShots) { g_imgState = 2; return; } // screenshots: only the finished image
     if (g_execJit.cam) Log("audit image '%s': camera at (%.2f, %.2f, %.2f) looking (%.3f, %.3f, %.3f)", g_imgTag,
                            g_execJit.pos[0], g_execJit.pos[1], g_execJit.pos[2], g_execJit.fwd[0], g_execJit.fwd[1], g_execJit.fwd[2]);
@@ -1495,7 +1495,7 @@ static void ImgOnRun(ID3D11DeviceContext* imm, ID3D11Resource* out)
 static void ImgOnSnap(ID3D11DeviceContext* imm, ID3D11Resource* out)
 {
     if (g_imgState.load(std::memory_order_relaxed) != 1) return;
-    if (g_nAbCam < 4) g_abCam[g_nAbCam++] = g_execJit;
+    if (g_nAbCam < kAbCamMax) g_abCam[g_nAbCam++] = g_execJit;
     wchar_t p[MAX_PATH]; ImgPath(p, MAX_PATH, "output");
     UINT w = 0, h = 0; bool ok = DumpRes(imm, out, p, &w, &h);
     Log("screenshot '%s': game TAA image %ux%u -> %s", g_imgTag, w, h, ok ? "written" : "FAILED");
@@ -2674,14 +2674,17 @@ static bool ViewsMatch(int n, float* dmax, float* amax)
 static void ShotsTick()
 {
     // sharp / mip / af: temporary DLSS sharpening %, mip bias on/off, 16x filtering on/off (-1 = the menu setting)
-    struct Step { int up; int level; int taaPct; char tag[48]; int sharp = -1, mip = -1, af = -1; };
-    static Step steps[9]; static int nSteps = 0, step = -1, done = 0; static ULONGLONG t = 0; static bool prev = false;
+    // preset: temporary DLSS preset (ini index 0..6, -1 = the menu setting)
+    struct Step { int up; int level; int taaPct; char tag[64]; int sharp = -1, mip = -1, af = -1, preset = -1; };
+    static Step steps[64]; static int nSteps = 0, step = -1, done = 0; static ULONGLONG t = 0; static bool prev = false;
+    auto apply = [](const Step& n) { Overlay_ForceExtras(n.sharp, n.mip, n.af); Overlay_ForceDlssPreset(n.preset); Overlay_ForceUpscaler(n.up, n.level, n.taaPct); };
     static const char* const kLvl[] = { "native", "quality", "balanced", "performance", "ultra_performance" };
     const ULONGLONG now = GetTickCount64();
     bool k = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
-    { // test program: RELINK_HOOK_AUTOSHOTS=1 starts the sequence once, after 40 TAA draws
+    static bool autoEvery = false;
+    { // test program: RELINK_HOOK_AUTOSHOTS=1 starts the F8 sequence once, after 40 TAA draws; =2 the Ctrl+F8 one
         static bool autoDone = false; wchar_t ev[8];
-        if (!autoDone && g_nTaa.load() >= 40) { autoDone = true; if (DevEnv(L"RELINK_HOOK_AUTOSHOTS", ev, 8) && ev[0] == L'1') k = true, prev = false; }
+        if (!autoDone && g_nTaa.load() >= 40) { autoDone = true; if (DevEnv(L"RELINK_HOOK_AUTOSHOTS", ev, 8) && (ev[0] == L'1' || ev[0] == L'2')) k = true, prev = false, autoEvery = ev[0] == L'2'; }
     }
     if (k && !prev && step < 0) {
         if (g_seqBusy.exchange(true)) Log("F8: another capture sequence is running");
@@ -2689,9 +2692,30 @@ static void ShotsTick()
             // Shift+F8: the full set, every image with the same fixed extras (sharpening off, mip bias on, the game's
             // filtering) plus one image per extra, so each pair differs in one thing only
             const bool full = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+            // Ctrl+F8: everything, for the comparison viewer: every level of the game's own upscaling, DLSS with each
+            // model preset, FSR and XeSS; extras fixed as in Shift+F8. Tags: all__<upscaler>__<level>__<render %>__<variant>
+            const bool every = autoEvery || (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0; autoEvery = false;
             const int L = Overlay_MenuQualityLevel();
             const int pct = (int)(Overlay_LevelScale(kUpDLSS, L) * 100.0 + 0.5);
             nSteps = 0;
+            if (every) {
+                static const char* const kLv[] = { "native", "quality", "balanced", "performance", "ultra_performance" };
+                static const int kPre[6] = { 6, 5, 1, 2, 4, 3 };   // CNN E, F, Transformer K, J, Transformer 2 M, L
+                static const char* const kPreName[6] = { "cnn_e", "cnn_f", "transformer_k", "transformer_j", "transformer2_m", "transformer2_l" };
+                auto add = [&](int up, int lvl, int taa, int preset, const char* upName, int pct, const char* var) {
+                    Step& n = steps[nSteps++]; n = { up, lvl, taa, "" }; n.sharp = 0; n.mip = 1; n.af = 0; n.preset = preset;
+                    sprintf_s(n.tag, "all__%s__%s__%d__%s", upName, kLv[lvl], pct, var); };
+                for (int l = 0; l < 5; ++l) {
+                    const int lp = (int)(Overlay_LevelScale(kUpDLSS, l) * 100.0 + 0.5);
+                    add(kUpGameTAA, l, lp, -1, "game", lp, "-"); // level only names the file: the game's TAA uses lp
+                }
+                for (int l = 0; l < 5; ++l) {
+                    const int lp = (int)(Overlay_LevelScale(kUpDLSS, l) * 100.0 + 0.5);
+                    for (int p = 0; p < 6; ++p) add(kUpDLSS, l, 100, kPre[p], "dlss", lp, kPreName[p]);
+                }
+                for (int l = 0; l < 5; ++l) add(kUpFSR, l, 100, -1, "fsr", (int)(Overlay_LevelScale(kUpFSR, l) * 100.0 + 0.5), "-");
+                for (int l = 0; l < 5; ++l) add(kUpXeSS, l, 100, -1, "xess", (int)(Overlay_LevelScale(kUpXeSS, l) * 100.0 + 0.5), "-");
+            } else {
             steps[nSteps] = { kUpGameTAA, 0, 100, "" }; strcpy_s(steps[nSteps++].tag, "1_game_taa_native");
             if (pct < 100) { steps[nSteps] = { kUpGameTAA, 0, pct, "" }; sprintf_s(steps[nSteps++].tag, "2_game_upscaling_%d_percent", pct); }
             steps[nSteps] = { kUpDLSS, L, 100, "" }; sprintf_s(steps[nSteps++].tag, "3_dlss_%s", L == kDlssDLAA ? "dlaa" : kLvl[L]);
@@ -2707,10 +2731,12 @@ static void ShotsTick()
                 steps[nSteps] = { kUpDLSS, L, 100, "" }; steps[nSteps].sharp = 0; steps[nSteps].mip = 0; steps[nSteps].af = 0; sprintf_s(steps[nSteps++].tag, "8_dlss_%s_mip_bias_off", lv);
                 steps[nSteps] = { kUpDLSS, L, 100, "" }; steps[nSteps].sharp = 0; steps[nSteps].mip = 1; steps[nSteps].af = 1; sprintf_s(steps[nSteps++].tag, "9_dlss_%s_anisotropic_16x", lv);
             }
+            }
             g_imgShots = true; g_nAbCam = 0; done = 0; step = 0; t = now;
-            Overlay_ForceExtras(steps[0].sharp, steps[0].mip, steps[0].af);
-            Overlay_ForceUpscaler(steps[0].up, steps[0].level, steps[0].taaPct);
-            Log(full ? "Shift+F8 -> full comparison set (%d images, %s level, ~%d s): keep the camera still" : "F8 -> comparison screenshots (%d images, %s level, ~%d s): keep the camera still", nSteps, kLvl[L], nSteps * 4 + 2);
+            apply(steps[0]);
+            if (every) Log("Ctrl+F8 -> every upscaler, level and DLSS preset (%d images, ~%d min): keep the camera still; "
+                           "pausing the game (Esc) keeps characters still too", nSteps, (nSteps * 4 + 59) / 60);
+            else Log(full ? "Shift+F8 -> full comparison set (%d images, %s level, ~%d s): keep the camera still" : "F8 -> comparison screenshots (%d images, %s level, ~%d s): keep the camera still", nSteps, kLvl[L], nSteps * 4 + 2);
         }
     }
     prev = k;
@@ -2725,7 +2751,7 @@ static void ShotsTick()
                 if (s.up == kUpGameTAA) g_snapWant = true;
                 ++step; t = now;
             }
-            if (step / 2 < nSteps && step % 2 == 0) { const Step& n2 = steps[step / 2]; Overlay_ForceExtras(n2.sharp, n2.mip, n2.af); Overlay_ForceUpscaler(n2.up, n2.level, n2.taaPct); }
+            if (step / 2 < nSteps && step % 2 == 0) apply(steps[step / 2]);
         }
     } else if (g_imgState.load() == 0 || now - t > 4000) {
         g_snapWant = false;
@@ -2737,10 +2763,10 @@ static void ShotsTick()
             else { ++done; Log("screenshot '%s': kept as DDS (PNG conversion not available for this format)", s.tag); }
         }
         ++step; t = now;
-        if (step / 2 < nSteps) { const Step& n2 = steps[step / 2]; Overlay_ForceExtras(n2.sharp, n2.mip, n2.af); Overlay_ForceUpscaler(n2.up, n2.level, n2.taaPct); }
+        if (step / 2 < nSteps) apply(steps[step / 2]);
     }
     if (step / 2 >= nSteps) {
-        Overlay_ForceUpscaler(-1, 0, 100); Overlay_ForceExtras(-1, -1, -1); g_imgShots = false; step = -1;
+        Overlay_ForceUpscaler(-1, 0, 100); Overlay_ForceExtras(-1, -1, -1); Overlay_ForceDlssPreset(-1); g_imgShots = false; step = -1;
         float dm, am; const bool same = ViewsMatch(g_nAbCam, &dm, &am);
         bool known = g_nAbCam >= 2;
         for (int c = 0; c < g_nAbCam; ++c) known &= g_abCam[c].cam;

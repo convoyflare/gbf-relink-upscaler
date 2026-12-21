@@ -58,6 +58,7 @@ All in the menu, all new options off by default, saved to `relink_hook.ini`. Opt
 - **Help popups:** every option has a **(?)**; hover it for a plain-language explanation.
 - **Menu appearance:** text size 75 to 200%, and Dark, Light, Classic or High contrast colours (`[menu] text_size`, `theme`). The menu always stays inside the screen, whatever its size or the screen resolution.
 - **Shift+F8:** like F8, plus DLSS sharpening 50% and 100%, mip bias off, and 16x anisotropic filtering, for comparing those too.
+- **Ctrl+F8:** everything: the game's own TAA and upscaling, every DLSS quality level with each of the six model presets, and every FSR and XeSS level. 45 images, about 3 minutes; keep the camera still (pausing the game with Esc also stops the characters moving). The files are named `all__<upscaler>__<level>__<render %>__<preset>.png`; `tools/compare_viewer.py` turns them into a comparison web page and `tools/compare_anim.py` into an animated image.
 
 ## Frame generation
 
@@ -162,11 +163,17 @@ This is an unofficial mod, not made or endorsed by Cygames, NVIDIA or AMD. It us
 
 ## Reporting a problem
 
+**The easy way:** in the game, open the menu, scroll to **Status** and press **Save a problem report**. The mod writes `relink_hook_report.txt` into the game folder: the log of this session and of the previous one, your mod settings and your graphics card. Your Windows user name, user folder and computer name are removed from it. Attach that one file to your report. If the game crashed, start it again and save the report then: it includes the session that crashed.
+
+**If the game doesn't start far enough to open the menu**, attach the log files yourself:
+
 1. Quit the game normally (if it crashed, just start reading here).
 2. In the game folder (Steam → right-click the game → Manage → Browse local files) you will find:
    - `relink_hook.log`: the last session;
    - `relink_hook.prev.log`: the session before it. **If the game crashed and you started it again, attach this one too**, since the new session replaced `relink_hook.log`.
-3. Attach the log file(s) to your report on the mod page. **Reports without a log can't be looked into.** Also say:
+3. Attach the log file(s) to your report on the mod page. **Reports without a log can't be looked into.**
+
+In both cases, also say:
    - what you saw (crash, black screen, blurry image, menu doesn't open...) and when;
    - which other mods and tools you use (ReShade, ASI loader, Reloaded-II, skins...), and whether the problem still happens without them;
    - if you use ReShade, attach `ReShade.log` from the game folder too.

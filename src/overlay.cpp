@@ -27,6 +27,8 @@
 #include "latency.h"
 #include <atomic>
 #include <intrin.h>
+#include <string>
+#include <share.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -217,7 +219,7 @@ static void SaveSettings()
         "dlss_quality=%s\n"
         "; render scale in percent for dlss_quality=custom (33..100)\n"
         "dlss_custom_percent=%d\n"
-        "; dlss_preset: default | K | J | L | M (transformer) | F | E (legacy CNN, deprecated)\n"
+        "; dlss_preset: default (NVIDIA's choice) | K | J (Transformer) | M | L (Transformer 2) | E | F (CNN, older)\n"
         "dlss_preset=%s\n"
         "; dlss_sharpening: 0 (off) .. 100   (AMD's RCAS sharpening applied after DLSS)\n"
         "dlss_sharpening=%d\n"
@@ -398,7 +400,9 @@ static void ResolveAuto(Settings& s)
 static Settings Effective();
 int Overlay_Upscaler() { return Effective().upscaler; }
 bool Overlay_MenuOpen() { return g_menuOpen; }
-int Overlay_DlssPresetValue() { return kPresetValues[Clamp(g_applied.preset, 0, 6)]; }
+static volatile int g_forcePreset = -1;             // Ctrl+F8: temporary preset (kPresetKeys index, -1 = the menu setting)
+void Overlay_ForceDlssPreset(int idx) { g_forcePreset = idx; }
+int Overlay_DlssPresetValue() { const int f = g_forcePreset; return kPresetValues[Clamp(f >= 0 ? f : g_applied.preset, 0, 6)]; }
 // Resolution audit (F9): a temporary DLSS mode on top of the menu settings, never written to the ini.
 static volatile int g_forceMode = -1;
 void Overlay_ForceDlssMode(int mode) { g_forceMode = mode; }
@@ -941,6 +945,77 @@ static void Snapshot()
 }
 
 // "(?)" after the previous item: hovering it (or the item itself) shows a short plain-language explanation.
+// ================================================================ problem report
+// relink_hook_report.txt in the game folder: a short header (version, GPU, current upscaler status), relink_hook.ini,
+// this session's relink_hook.log and the previous session's relink_hook.prev.log. The Windows user folder, user name
+// and computer name are replaced (case-insensitive) so the file can be attached to a public comment.
+static wchar_t g_reportPath[MAX_PATH];
+
+static void ReplaceAllNoCase(std::string& s, const std::string& what, const char* with)
+{
+    if (what.size() < 3) return; // a one- or two-letter name would hit ordinary words
+    std::string lo = s; for (char& c : lo) c = (char)tolower((unsigned char)c);
+    std::string w = what; for (char& c : w) c = (char)tolower((unsigned char)c);
+    std::string out; out.reserve(s.size()); size_t i = 0;
+    for (size_t at; (at = lo.find(w, i)) != std::string::npos; i = at + w.size()) out.append(s, i, at - i).append(with);
+    out.append(s, i, std::string::npos); s.swap(out);
+}
+
+static bool AppendFile(std::string& out, const wchar_t* name, const char* title)
+{
+    wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\%s", g_dir, name);
+    char head[160]; snprintf(head, sizeof(head), "\n==================== %s ====================\n", title); out += head;
+    FILE* f = _wfsopen(p, L"rb", _SH_DENYNO); // the log is open for writing by this process
+    if (!f) { out += "(not found)\n"; return false; }
+    char buf[65536]; size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+    fclose(f); return true;
+}
+
+static bool SaveReport(char* shown, size_t shownSize)
+{
+    std::string r = "relink_hook problem report\n";
+    char line[600]; SYSTEMTIME t; GetLocalTime(&t);
+    snprintf(line, sizeof(line), "relink_hook %s, saved %04d-%02d-%02d %02d:%02d\n", RELINK_VERSION, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute); r += line;
+    if (const char* wine = Hook_WineVersion()) { snprintf(line, sizeof(line), "Wine / Proton %s\n", wine); r += line; }
+    HookStatus hs{}; Hook_GetStatus(&hs);
+    snprintf(line, sizeof(line), "GPU: %ls\nengine: render %d x %d, output %d x %d%s%s\n", hs.adapter[0] ? hs.adapter : L"(not known yet)",
+             hs.renderW, hs.renderH, hs.outputW, hs.outputH, hs.buildRejected ? ", game build NOT recognised" : "",
+             hs.wrapped ? ", another tool wraps DirectX 11" : ""); r += line;
+    snprintf(line, sizeof(line), "frame rate: %.0f FPS, upscaler GPU time %.2f ms\n", ImGui::GetIO().Framerate, Hook_UpscalerGpuMs()); r += line;
+    char st[240];
+    Dlss_GetStatus(st, sizeof(st)); r += "DLSS: "; r += st; r += "\n";
+    Fsr_GetStatus(st, sizeof(st));  r += "FSR: ";  r += st; r += "\n";
+    Xess_GetStatus(st, sizeof(st)); r += "XeSS: "; r += st; r += "\n";
+    AppendFile(r, L"relink_hook.ini", "relink_hook.ini");
+    AppendFile(r, L"relink_hook.log", "relink_hook.log (this session)");
+    AppendFile(r, L"relink_hook.prev.log", "relink_hook.prev.log (previous session)");
+
+    char v[MAX_PATH];
+    if (GetEnvironmentVariableA("USERPROFILE", v, sizeof(v))) { ReplaceAllNoCase(r, v, "<user folder>");
+        std::string fwd = v; for (char& c : fwd) if (c == '\\') c = '/'; ReplaceAllNoCase(r, fwd, "<user folder>"); }
+    if (GetEnvironmentVariableA("USERNAME", v, sizeof(v))) ReplaceAllNoCase(r, v, "<user>");
+    if (GetEnvironmentVariableA("COMPUTERNAME", v, sizeof(v))) ReplaceAllNoCase(r, v, "<computer>");
+
+    swprintf_s(g_reportPath, L"%s\\relink_hook_report.txt", g_dir);
+    FILE* f = _wfsopen(g_reportPath, L"wb", _SH_DENYWR);
+    const bool ok = f && fwrite(r.data(), 1, r.size(), f) == r.size();
+    if (f) fclose(f);
+    if (!ok) { Log("report: could not write %ls", g_reportPath); return false; }
+    Log("report: saved %ls (%zu bytes)", g_reportPath, r.size());
+    snprintf(shown, shownSize, "%ls", g_reportPath);
+    if (GetEnvironmentVariableA("USERPROFILE", v, sizeof(v))) { std::string s = shown; ReplaceAllNoCase(s, v, "<user folder>"); snprintf(shown, shownSize, "%s", s.c_str()); }
+    return true;
+}
+
+static void ShowInExplorer()
+{
+    wchar_t cmd[MAX_PATH + 40]; swprintf_s(cmd, L"explorer.exe /select,\"%s\"", g_reportPath);
+    STARTUPINFOW si{ sizeof(si) }; PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    else Log("report: could not start Explorer (error %lu)", GetLastError());
+}
+
 static void Help(const char* text)
 {
     const bool itemHover = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
@@ -1052,15 +1127,40 @@ static void DrawMenu(const HookStatus& hs)
         changed |= ImGui::Combo("Mode", &g_set.dlssMode, modes, kDlssModeCount);
         Help(kModeHelp);
         if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.customPct, 33, 100, "%d%%"); Help(kScaleHelp); }
-        static const char* const presets[] = {
-            "Default (driver picks per mode)", "K - transformer, best quality", "J - transformer, less ghosting, more shimmer",
-            "L - transformer (Ultra Performance default)", "M - transformer (Performance default)",
-            "F - legacy CNN (deprecated)", "E - legacy CNN (deprecated)" };
+        // DLSS model families (DLSS SDK 310.9.16, nvsdk_ngx_defs.h): CNN = presets E/F, Transformer = K/J,
+        // Transformer 2 = M/L. g_set.preset indexes kPresetKeys { default, K, J, L, M, F, E } (ini unchanged).
+        static const int kModelOf[7] = { 0, 2, 2, 3, 3, 1, 1 };
+        static const int kVariant[4][2] = { { 0, 0 }, { 6, 5 }, { 1, 2 }, { 4, 3 } }; // [model][0] = recommended preset
+        static const char* const models[] = { "Automatic (NVIDIA's choice)", "CNN (older)", "Transformer (DLSS 4)", "Transformer 2 (DLSS 4.5)" };
+        static const char* const variants[4][2] = { { "", "" }, { "E (recommended)", "F" },
+            { "K (recommended)", "J (fewer trails, more shimmer)" }, { "M (recommended)", "L (made for Ultra Performance)" } };
+        int model = kModelOf[Clamp(g_set.preset, 0, 6)];
         ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::Combo("Preset", &g_set.preset, presets, 7);
-        Help("Which DLSS AI model is used. K is the best all-rounder. J leaves fewer trails behind moving things but can shimmer more. "
-             "L and M are tuned for Ultra Performance and Performance. F and E are older models. "
-             "Default lets the NVIDIA driver choose.");
+        if (ImGui::Combo("Model", &model, models, 4)) { g_set.preset = kVariant[model][0]; changed = true; }
+        Help("Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
+             "Automatic: NVIDIA's own choice. Transformer for DLAA, Quality and Balanced, Transformer 2 for Performance "
+             "and Ultra Performance.\n"
+             "CNN: the older model. The lightest on the graphics card, but softer and with more shimmer.\n"
+             "Transformer: sharper and steadier than CNN, costs more graphics card time.\n"
+             "Transformer 2: NVIDIA's newest model, made for Performance and Ultra Performance. "
+             "Costs the most graphics card time.\n\n"
+             "Measured on an RTX 5070 Ti, Quality 1440p -> 4K: CNN 0.8 ms per frame, Transformer 1.5 ms, "
+             "Transformer 2 3.0 ms (preset M) to 4.0 ms (preset L). Slower cards need longer.\n\n"
+             "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice.");
+        if (model) {
+            int v = g_set.preset == kVariant[model][1] ? 1 : 0;
+            ImGui::SetNextItemWidth(320 * s);
+            if (ImGui::Combo("Preset", &v, variants[model], 2)) { g_set.preset = kVariant[model][v]; changed = true; }
+            Help("A variant of the model above. Keep the recommended one unless you want to compare.");
+        }
+        if (const int drv = Dlss_DriverOverridePreset()) {
+            const char* fam = drv == 5 || drv == 6 ? "CNN" : drv == 10 || drv == 11 ? "Transformer" : drv == 12 || drv == 13 ? "Transformer 2" : "unknown model";
+            ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1), "The NVIDIA app overrides this: it forces %s, preset %c.", fam, drv >= 1 && drv <= 26 ? 'A' + drv - 1 : '?');
+            Help("A DLSS override is set in the NVIDIA app (\"DLSS Override - Model presets\"), so the driver uses its own "
+                 "model instead of the one chosen here.\n\n"
+                 "To choose the model here, open the NVIDIA app, go to Graphics, and set that override back to its default, "
+                 "in the global settings or for this game. Then restart the game.");
+        }
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::SliderInt("Sharpening##dlss", &g_set.dlssSharpPct, 0, 100, g_set.dlssSharpPct ? "%d%%" : "off");
         Help(kSharpHelp);
@@ -1211,7 +1311,19 @@ static void DrawMenu(const HookStatus& hs)
     { const float up = Hook_UpscalerGpuMs();
       if (up > 0 && (Overlay_Upscaler() == kUpDLSS || Overlay_Upscaler() == kUpFSR || Overlay_Upscaler() == kUpXeSS)) { ImGui::SameLine(); ImGui::TextDisabled("  upscaler: %.2f ms GPU", up); } }
     ImGui::TextDisabled("%s / Esc: close.  Settings are saved to relink_hook.ini (menu key: [menu] menu_key).", g_menuKeyLabel);
-    ImGui::TextDisabled("Problem? Quit the game, then attach relink_hook.log from the game folder to your report.");
+    {   static char saved[MAX_PATH * 2] = ""; static bool failed = false;
+        if (ImGui::Button("Save a problem report")) { failed = !SaveReport(saved, sizeof(saved)); }
+        Help("Writes relink_hook_report.txt into the game folder: the mod's log of this and the previous session, "
+             "your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
+             "Your Windows user name and computer name are removed from it.\n\n"
+             "If the game crashed, start it again and save the report then: it includes the session that crashed.");
+        if (failed) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Could not write the report (see relink_hook.log).");
+        else if (saved[0]) {
+            ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "Saved: %s", saved);
+            if (!Hook_WineVersion()) { ImGui::SameLine(); if (ImGui::SmallButton("Show in folder")) ShowInExplorer(); }
+        }
+    }
+    ImGui::TextDisabled("Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report.");
     if (ImGui::CollapsingHeader("About")) {
         ImGui::TextDisabled("relink_hook " RELINK_VERSION ": unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel.");
         ImGui::TextDisabled("Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices)");

@@ -71,6 +71,7 @@ void   Overlay_ForceDlssMode(int mode);         // resolution audit: temporary D
 // used for FSR) and the game-TAA render scale in percent; not saved
 void   Overlay_ForceUpscaler(int upscaler, int level, int taaPct);
 void   Overlay_ForceExtras(int dlssSharpPct, int mipBias, int af16); // Shift+F8: temporary sharpening / mip bias / 16x filtering (-1 = menu)
+void   Overlay_ForceDlssPreset(int idx);       // Ctrl+F8: temporary DLSS preset, ini index 0..6 (default,K,J,L,M,F,E); -1 = menu
 int    Overlay_MenuQualityLevel();              // DlssMode of the menu's DLSS / FSR quality (Quality if neither is selected)
 double Overlay_LevelScale(int upscaler, int level); // render scale of a quality level for DLSS / FSR / XeSS
 struct DlssCalib {                              // menu "DLSS calibration" switches

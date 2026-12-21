@@ -20,6 +20,8 @@
 #include <d3dcompiler.h>
 #include <cstdio>
 #include <cmath>
+#include <cstdlib>
+#include <atomic>
 #include "nvsdk_ngx.h"
 #include "nvsdk_ngx_helpers.h"
 #include "nvsdk_ngx_helpers_d3d.h"
@@ -31,6 +33,21 @@ static ID3D11Device* g_dev = nullptr;
 static NVSDK_NGX_Parameter* g_params = nullptr;
 static NVSDK_NGX_Handle* g_feature = nullptr;
 struct FeatKey { UINT rw, rh, ow, oh; int quality, preset, flags; };
+
+// NVSDK_NGX_DLSS_Hint_Render_Preset_* value -> model and preset, as the menu names them (SDK 310.9.16).
+static const char* PresetName(int p)
+{
+    switch (p) {
+    case 0:  return "automatic model";
+    case 5:  return "CNN, preset E";
+    case 6:  return "CNN, preset F";
+    case 10: return "Transformer, preset J";
+    case 11: return "Transformer, preset K";
+    case 12: return "Transformer 2, preset L";
+    case 13: return "Transformer 2, preset M";
+    }
+    return "unknown preset";
+}
 static FeatKey g_key{};
 static ID3D11Texture2D* g_out = nullptr;      // DLSS output (UAV), output size
 static ID3D11Texture2D* g_color = nullptr;    // typed copy of the colour input
@@ -52,11 +69,24 @@ static unsigned long long g_nEval = 0;
 
 template <class T> static void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
+// Driver-side DLSS override (NVIDIA app: "DLSS Override - Model presets"). NGX reports it only through its log, at
+// verbose level, when a feature is created, e.g. "Override Reported: ModelPreset, Value: 13, Requested: Yes,
+// Applied: Yes". 0 = no override seen; otherwise the NVSDK_NGX_DLSS_Hint_Render_Preset_* value the driver uses.
+static std::atomic<int> g_drvPreset{ 0 };
+int Dlss_DriverOverridePreset() { return g_drvPreset.load(std::memory_order_relaxed); }
+
 static void NVSDK_CONV NgxLog(const char* msg, NVSDK_NGX_Logging_Level, NVSDK_NGX_Feature)
 {
     char line[400]; strncpy_s(line, msg, _TRUNCATE);
     for (char* c = line; *c; ++c) if (*c == '\n' || *c == '\r') *c = ' ';
     static int n = 0;
+    if (const char* o = strstr(line, "Override Reported: ModelPreset, Value: ")) {
+        const int v = atoi(o + 39);
+        const bool applied = strstr(o, "Applied: Yes") != nullptr;
+        g_drvPreset.store(applied ? v : 0, std::memory_order_relaxed);
+        Log("DLSS: the NVIDIA driver %s its own model preset %d (NVIDIA app DLSS override)", applied ? "uses" : "was asked for", v);
+        return;
+    }
 #ifndef RELINK_DEV
     // release: NGX errors only (a DLSS init failure is logged by the mod itself as well). "failed to load NGXCore"
     // is NGX probing the game folder before it finds the driver's copy, and "Feature <x> failed to load from cache"
@@ -64,7 +94,11 @@ static void NVSDK_CONV NgxLog(const char* msg, NVSDK_NGX_Logging_Level, NVSDK_NG
     if (!strstr(line, "error")) return;
     if (strstr(line, "failed to load NGXCore")) return;
 #endif
+#ifdef RELINK_DEV
+    if (n++ < 3000) Log("NGX: %s", line);
+#else
     if (n++ < 200) Log("NGX: %s", line);
+#endif
 }
 
 static const char* kShaders = R"(
@@ -104,7 +138,9 @@ bool Dlss_EnsureInit(ID3D11Device* dev)
     NVSDK_NGX_FeatureCommonInfo fi{};
     fi.PathListInfo.Path = paths; fi.PathListInfo.Length = 1;
     fi.LoggingInfo.LoggingCallback = &NgxLog;
-    fi.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_ON;
+    // Verbose in every build: the driver's DLSS override is reported only at this level (~850 lines while a feature
+    // is created, none per frame; measured with driver 621.1). The release build writes only errors and the override.
+    fi.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_VERBOSE;
     fi.LoggingInfo.DisableOtherLoggingSinks = true;
     NVSDK_NGX_Result r = NVSDK_NGX_D3D11_Init_with_ProjectID("6d1b5c7e-1f0a-4c55-9a3e-2b7f4e8d9c01", NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0",
                                                             g_dir, dev, &fi);
@@ -363,7 +399,7 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
             NVSDK_NGX_Result r = NGX_D3D11_CREATE_DLSS_EXT(imm, &g_feature, g_params, &cp);
             if (NVSDK_NGX_FAILED(r) || !g_feature) return Fail("DLSS: CreateFeature %ux%u -> %ux%u quality %d failed (0x%08X)", rw, rh, ow, oh, quality, (unsigned)r);
             g_key = key;
-            Log("DLSS: feature created %ux%u -> %ux%u, quality %d, preset %d, flags 0x%X", rw, rh, ow, oh, quality, preset, flags);
+            Log("DLSS: feature created %ux%u -> %ux%u, quality %d, preset %d (%s), flags 0x%X", rw, rh, ow, oh, quality, preset, PresetName(preset), flags);
         }
         LARGE_INTEGER now; QueryPerformanceCounter(&now);
         float dt = g_lastEval.QuadPart ? (float)((now.QuadPart - g_lastEval.QuadPart) * 1000.0 / g_qpf.QuadPart) : 16.7f;
@@ -392,8 +428,9 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         if (g_nEval++ < 3 || g_cap.reset)
             Log("DLSS: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d dt %.1f ms", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)g_cap.reset, dt);
         static const char* const modeNames[] = { "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance", "Custom" };
-        snprintf(g_status, sizeof(g_status), "DLSS active: %u x %u -> %u x %u (%s, preset %d%s%s)", g_cap.renderW, g_cap.renderH, ow, oh,
-                 modeNames[mode < 0 || mode > 5 ? 5 : mode], preset, reversed ? ", reversed depth" : "", sharpened ? ", sharpened" : "");
+        const int drv = Dlss_DriverOverridePreset();
+        snprintf(g_status, sizeof(g_status), "DLSS active: %u x %u -> %u x %u (%s, %s%s%s)", g_cap.renderW, g_cap.renderH, ow, oh,
+                 modeNames[mode < 0 || mode > 5 ? 5 : mode], PresetName(drv ? drv : preset), reversed ? ", reversed depth" : "", sharpened ? ", sharpened" : "");
         return true;
     });
 }

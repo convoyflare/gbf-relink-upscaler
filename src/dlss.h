@@ -26,3 +26,4 @@ bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& c, bool preserveS
 bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveState); // false: no capture or failure
 void Dlss_ReleaseFeature();                                // free the feature (DLSS not selected any more)
 void Dlss_GetStatus(char* buf, size_t n);                  // one-line status for the menu
+int  Dlss_DriverOverridePreset();                         // preset forced by the NVIDIA app's DLSS override (0 = none)
