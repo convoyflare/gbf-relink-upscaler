@@ -18,6 +18,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).parent))
+import compare_viewer  # noqa: E402
 from compare_viewer import PAT, PRESETS, describe  # noqa: E402
 
 FONT = Path(r"C:\Windows\Fonts\seguisb.ttf")
@@ -62,6 +63,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("shots", type=Path)
     ap.add_argument("out", type=Path)
+    ap.add_argument("--fsr", default="FSR", help='name for the FSR images, e.g. "FSR 3.1.4 (built-in)"')
     ap.add_argument("--set", choices=["presets", "upscalers", "levels"], default="presets")
     ap.add_argument("--level", default="quality")
     ap.add_argument("--preset", default="transformer_k")
@@ -69,6 +71,7 @@ def main():
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--seconds", type=float, default=1.5)
     a = ap.parse_args()
+    compare_viewer.FSR_LABEL = compare_viewer.fsr_label(compare_viewer.read_index(a.shots)) or a.fsr
 
     frames = []
     for path, text, _ in pick(load(a.shots), a):

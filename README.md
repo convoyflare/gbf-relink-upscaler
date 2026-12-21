@@ -5,7 +5,7 @@ NVIDIA DLSS, AMD FSR and Intel XeSS upscaling for Granblue Fantasy: Relink, repl
 | | |
 |---|---|
 | **Game** | Granblue Fantasy: Relink (Steam, build 26700131) |
-| **Mod version** | 20.3 |
+| **Mod version** | 20.4 |
 | **Status** | Released. Updates are not guaranteed |
 | **Author** | convoyflare |
 | **Download** | [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909) |
@@ -18,18 +18,21 @@ The mod hooks the game's DirectX 11 renderer, finds its TAA (temporal anti-alias
 
 It ships as a single `dinput8.dll` next to the game, plus NVIDIA's, AMD's and Intel's unmodified, signed runtime DLLs. It doesn't change any game files.
 
+**See the difference:** the [comparison page](https://convoyflare.github.io/gbf-relink-upscaler-compare/) shows one moment of the game with every upscaler, quality level and DLSS preset. Pick any two and drag the divider.
+
 ## Versions and features
 
-- **DLSS** on NVIDIA RTX GPUs (default on those cards).
+- **DLSS** on NVIDIA RTX GPUs (default on those cards), with a choice of model: Automatic (NVIDIA's default), CNN, Transformer or Transformer 2, two presets each. The menu says when a DLSS override in the NVIDIA app replaces that choice.
 - **FSR** (AMD's FSR runtime) on other GPUs (default there).
 - **Built-in FSR** (FSR 3.1.4 running directly in DirectX 11, experimental), used under Proton / Steam Deck, or when AMD's runtime can't run.
 - **Intel XeSS** (XeSS 2, Intel's D3D12 runtime from the XeSS SDK 3.0.2, run through a D3D12 bridge). Tested on NVIDIA; experimental on AMD and Intel GPUs. Not available under Proton.
 - **Sharpening** for DLSS, FSR and XeSS (AMD's RCAS filter), 0 to 100%.
 - **16x anisotropic filtering** and a texture mip bias for lower render resolutions.
 - **Frame rate limit** and lower input latency: **NVIDIA Reflex** (low-latency mode, with Boost and latency markers) on NVIDIA GPUs and **AMD Anti-Lag 2** on supported Radeon GPUs. With either one on, the frame limit is done by the driver.
-- **In-game menu** (Insert key) to choose the upscaler, its quality level and other options, with the upscaler's GPU time per frame, a help popup for every option, text size 75 to 200% and four colour themes (including high contrast). The menu always stays inside the screen. Untested features are marked EXPERIMENTAL. Settings are saved to `relink_hook.ini`.
+- **In-game menu** (Insert key) to choose the upscaler, its quality level and other options, with the upscaler's GPU time per frame, a "Save a problem report" button, a help popup for every option, text size 75 to 200% and four colour themes (including high contrast). The menu always stays inside the screen. Untested features are marked EXPERIMENTAL. Settings are saved to `relink_hook.ini`.
 - **Frame generation:** none of its own (NVIDIA's and AMD's only exist for DirectX 12 / Vulkan). Lossless Scaling (LSFG) and NVIDIA Smooth Motion were tested working alongside the mod; AMD Fluid Motion Frames was not tested.
 - **Works under ReShade:** DLSS / FSR run underneath ReShade, so ReShade's effects apply on top of the upscaled image.
+- **Comparison screenshots:** F8 saves the same view with each upscaler, Ctrl+F8 every upscaler, level and DLSS preset, each with a list of what really ran for every image. The [comparison page](https://convoyflare.github.io/gbf-relink-upscaler-compare/) shows a full Ctrl+F8 set side by side.
 - **Game-update safety:** the mod checks the game's code at every start and switches itself off on an unknown build instead of misbehaving.
 
 ## Requirements

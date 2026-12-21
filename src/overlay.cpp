@@ -1132,26 +1132,32 @@ static void DrawMenu(const HookStatus& hs)
         static const int kModelOf[7] = { 0, 2, 2, 3, 3, 1, 1 };
         static const int kVariant[4][2] = { { 0, 0 }, { 6, 5 }, { 1, 2 }, { 4, 3 } }; // [model][0] = recommended preset
         static const char* const models[] = { "Automatic (NVIDIA's choice)", "CNN (older)", "Transformer (DLSS 4)", "Transformer 2 (DLSS 4.5)" };
-        static const char* const variants[4][2] = { { "", "" }, { "E (recommended)", "F" },
-            { "K (recommended)", "J (fewer trails, more shimmer)" }, { "M (recommended)", "L (made for Ultra Performance)" } };
+        static const char* const variants[4][2] = { { "", "" }, { "E", "F (NVIDIA plans to remove it)" },
+            { "K (NVIDIA recommends it)", "J" }, { "M", "L" } };
         int model = kModelOf[Clamp(g_set.preset, 0, 6)];
         ImGui::SetNextItemWidth(320 * s);
         if (ImGui::Combo("Model", &model, models, 4)) { g_set.preset = kVariant[model][0]; changed = true; }
+        // Model facts from NVIDIA's DLSS Programming Guide (SDK, revision 310.6.0, section on presets); costs measured
+        // on the test PC (docs/DEVELOPMENT.md). Image quality between the models was not judged: no claims about it here.
         Help("Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
-             "Automatic: NVIDIA's own choice. Transformer for DLAA, Quality and Balanced, Transformer 2 for Performance "
-             "and Ultra Performance.\n"
-             "CNN: the older model. The lightest on the graphics card, but softer and with more shimmer.\n"
-             "Transformer: sharper and steadier than CNN, costs more graphics card time.\n"
-             "Transformer 2: NVIDIA's newest model, made for Performance and Ultra Performance. "
-             "Costs the most graphics card time.\n\n"
-             "Measured on an RTX 5070 Ti, Quality 1440p -> 4K: CNN 0.8 ms per frame, Transformer 1.5 ms, "
-             "Transformer 2 3.0 ms (preset M) to 4.0 ms (preset L). Slower cards need longer.\n\n"
+             "Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for "
+             "DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). "
+             "NVIDIA can change its defaults in later updates.\n"
+             "CNN: NVIDIA's older model. The lightest on the graphics card.\n"
+             "Transformer: NVIDIA's DLSS 4 model.\n"
+             "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
+             "Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, "
+             "Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
+             "To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
              "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice.");
         if (model) {
             int v = g_set.preset == kVariant[model][1] ? 1 : 0;
             ImGui::SetNextItemWidth(320 * s);
             if (ImGui::Combo("Preset", &v, variants[model], 2)) { g_set.preset = kVariant[model][v]; changed = true; }
-            Help("A variant of the model above. Keep the recommended one unless you want to compare.");
+            Help("A variant of the model above. Keep the first one unless you want to compare.\n\n"
+                 "NVIDIA's DLSS guide: J is similar to K, with slightly less ghosting but more flicker; NVIDIA recommends K. "
+                 "M and L are NVIDIA's defaults for Performance and Ultra Performance; L costs more. "
+                 "NVIDIA plans to remove preset F.");
         }
         if (const int drv = Dlss_DriverOverridePreset()) {
             const char* fam = drv == 5 || drv == 6 ? "CNN" : drv == 10 || drv == 11 ? "Transformer" : drv == 12 || drv == 13 ? "Transformer 2" : "unknown model";

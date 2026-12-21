@@ -24,9 +24,9 @@ XESS_NAME = {"native": "Native AA", "quality": "Ultra Quality", "balanced": "Qua
 PRESETS = ["transformer_k", "transformer_j", "transformer2_m", "transformer2_l", "cnn_e", "cnn_f"]
 PRESET_NAME = {"cnn_e": "CNN E", "cnn_f": "CNN F", "transformer_k": "Transformer K", "transformer_j": "Transformer J",
                "transformer2_m": "Transformer 2 M", "transformer2_l": "Transformer 2 L"}
-GROUP = {"game": "Game's own TAA", "dlss": "NVIDIA DLSS", "fsr": "AMD FSR", "xess": "Intel XeSS"}
-# exact render scale per level (src/overlay.cpp kModeScale / kFsrScale); the game's own TAA uses the whole percent
-SCALE = {"dlss": [1.0, 2 / 3, 0.58, 0.5, 1 / 3], "fsr": [1.0, 1 / 1.5, 1 / 1.7, 0.5, 1 / 3], "xess": [1.0, 1 / 1.5, 1 / 1.7, 0.5, 1 / 3]}
+GROUP = {"game": "Game's own TAA", "dlss": "NVIDIA DLSS", "fsr": "FSR", "xess": "Intel XeSS"}
+# name used for the FSR images: the log of the capture says which FSR ran ("FSR: backend built-in" or the AMD runtime)
+FSR_LABEL = "FSR"
 PAT = re.compile(r"^all__(game|dlss|fsr|xess)__([a-z_]+)__(\d+)__([a-z0-9_\-]+)$")
 
 
@@ -36,7 +36,7 @@ def describe(up, level, pct, var):
     if up == "dlss":
         return f"DLSS {LEVEL_NAME[level]} · {PRESET_NAME.get(var, var)}"
     if up == "fsr":
-        return f"FSR {FSR_NAME[level]}"
+        return f"{FSR_LABEL} {FSR_NAME[level]}"
     return f"XeSS {XESS_NAME[level]}"
 
 
@@ -47,13 +47,58 @@ def sort_key(e):
     return (up_order, lvl, pre)
 
 
+def read_index(shots):
+    """all__index.txt, written by the mod's Ctrl+F8 since v20.4: per image the engine's render size and the upscaler's
+    own status (DLSS model / preset, FSR version, XeSS setting). Returns {stem: (render [w, h], status)}."""
+    p = shots / "all__index.txt"
+    out = {}
+    if not p.exists():
+        return out
+    for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = [x.strip() for x in ln.split(" | ")]
+        m = re.match(r"engine renders (\d+) x (\d+) ->", parts[1]) if len(parts) == 3 else None
+        if m and parts[0].startswith("all__"):
+            out[parts[0].rsplit(".", 1)[0]] = ([int(m.group(1)), int(m.group(2))], parts[2])
+    return out
+
+
+def check_index(entries, index):
+    """Stop if an image's file name says another DLSS preset than the one the mod reported as running."""
+    bad = []
+    for e in entries:
+        st = index.get(e["stem"], (None, ""))[1]
+        if e["up"] == "dlss":
+            want = "preset " + e["var"][-1].upper()
+            if want not in st:
+                bad.append(f'{e["stem"]}: the mod reported "{st}"')
+    if bad:
+        sys.exit("DLSS preset does not match the file name:\n  " + "\n  ".join(bad))
+
+
+def fsr_label(index):
+    """'AMD FSR 3.1.6' (AMD's runtime) or 'FSR 3.1.4 (built-in)', from the mod's own status lines."""
+    for stem, (_, st) in index.items():
+        if "__fsr__" in stem:
+            m = re.search(r"FSR active: .*\((\d+\.\d+\.\d+)", st)
+            if m:
+                return "AMD FSR " + m.group(1)
+            if "built-in" in st:
+                return "FSR 3.1.4 (built-in)"
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("shots", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--quality", type=int, default=90, help="WebP quality (default 90)")
     ap.add_argument("--title", default="Relink Upscaler: comparison")
+    ap.add_argument("--sizes", type=Path, help="text file: <image name> <WxH> per line, the render size read from the capture's relink_hook.log; without it no render size is shown")
+    ap.add_argument("--fsr", default="FSR", help='name for the FSR images, e.g. "FSR 3.1.4 (built-in)"')
     a = ap.parse_args()
+    index = read_index(a.shots)
+    global FSR_LABEL
+    FSR_LABEL = fsr_label(index) or a.fsr
 
     entries = []
     for p in sorted(a.shots.glob("all__*.png")):
@@ -65,7 +110,7 @@ def main():
         if level not in LEVELS:
             print("skipped (level not recognised):", p.name)
             continue
-        entries.append({"src": p, "up": up, "level": level, "pct": pct, "var": var, "label": describe(up, level, pct, var)})
+        entries.append({"src": p, "stem": p.stem, "up": up, "level": level, "pct": pct, "var": var, "label": describe(up, level, pct, var)})
     if not entries:
         sys.exit("no all__*.png images found: capture them in the game with Ctrl+F8")
     entries.sort(key=sort_key)
@@ -84,9 +129,20 @@ def main():
         e["file"] = "img/" + dst.name
         print(f"{e['label']:40s} -> {dst.name} ({dst.stat().st_size // 1024} KB)")
 
-    def render(e):
-        sc = e["pct"] / 100 if e["up"] == "game" else SCALE[e["up"]][LEVELS.index(e["level"])]
-        return [round(size[0] * sc), round(size[1] * sc)]
+    sizes = {}
+    if a.sizes:
+        for ln in a.sizes.read_text(encoding="utf-8").splitlines():
+            if ln.strip() and not ln.startswith("#"):
+                n, wh = ln.split()
+                sizes[n] = [int(v) for v in wh.split("x")]
+
+    if index:
+        check_index(entries, index)
+        print(f"all__index.txt: {len(index)} images, DLSS presets match the file names, FSR = {FSR_LABEL}")
+        sizes.update({k: v[0] for k, v in index.items()})
+
+    def render(e):  # measured only: never computed from the percentage (the engine rounds its own way)
+        return sizes.get(e["stem"], None)
     data = [{"file": e["file"], "label": e["label"], "group": GROUP[e["up"]], "r": render(e)} for e in entries]
     page = PAGE.replace("__TITLE__", html.escape(a.title)).replace("__DATA__", json.dumps(data)) \
                .replace("__W__", str(size[0])).replace("__H__", str(size[1]))
@@ -164,8 +220,8 @@ function preload(i) { i = (i + DATA.length) % DATA.length; if (!cache[i]) { cach
 function show(side, i) {
   i = (i + DATA.length) % DATA.length; idx[side] = i; sels[side].value = i;
   imgs[side].src = DATA[i].file;
-  const d = DATA[i], [rw, rh] = d.r;
-  tags[side].innerHTML = d.label + "<small>renders " + rw + " x " + rh + (rw < W ? " → " + W + " x " + H : "") + "</small>";
+  const d = DATA[i];
+  tags[side].innerHTML = d.label + (d.r ? "<small>renders " + d.r[0] + " x " + d.r[1] + (d.r[0] < W ? " → " + W + " x " + H : "") + "</small>" : "");
   preload(i + 1); preload(i - 1);
   const q = new URLSearchParams({ l: idx[0], r: idx[1] }); history.replaceState(null, "", "#" + q);
 }

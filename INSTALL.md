@@ -44,6 +44,17 @@ The menu opens and closes with **Insert**. **Esc** also closes it. To use anothe
 
 No mod manager is needed. The game's own files are not changed.
 
+## New in v20.4
+
+Updating from v20.3: only `dinput8.dll` has changed. Copying all 5 files again does no harm.
+
+- **DLSS model choice:** the DLSS section of the menu has a **Model** box (Automatic, CNN, Transformer, Transformer 2) and a **Preset** box with that model's two presets (CNN: E, F; Transformer: K, J; Transformer 2: M, L). **Automatic** leaves the choice to NVIDIA: NVIDIA's DLSS guide names preset K for DLAA, Quality and Balanced, M for Performance and L for Ultra Performance, and NVIDIA can change these defaults in later updates. GPU time per frame measured on one RTX 5070 Ti at Quality (1440p to 4K): CNN about 0.8 ms, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Your old `dlss_preset` setting keeps working.
+- **NVIDIA app override warning:** a DLSS override in the NVIDIA app ("DLSS Override - Model presets") makes the driver ignore the model chosen in a game. The menu now says when that happens and which preset the driver uses instead. To choose the model in the mod, set that override back to its default in the NVIDIA app (Graphics, globally or for this game) and restart the game.
+- **Save a problem report:** a button in the menu's Status section writes `relink_hook_report.txt` with everything a report needs (see "Reporting a problem").
+- **Ctrl+F8:** everything: the game's own TAA and upscaling, every DLSS quality level with each of the six model presets, and every FSR and XeSS level. 45 images, about 3 minutes; keep the camera still. Best: open the game's Photo Mode first (Esc, then Tab), which freezes characters and effects; the mod's images don't include the Photo Mode menu. The files are named `all__<upscaler>__<level>__<render %>__<preset>.png`.
+- **Image list:** F8, Shift+F8 and Ctrl+F8 now also write `relink_shots\index.txt` (Ctrl+F8: `all__index.txt`): for each image the size the game rendered and what the upscaler reported while it was taken (DLSS model and preset, FSR version, XeSS setting), then the camera check and whether the NVIDIA app overrode the DLSS preset.
+- **Comparison page:** `tools/compare_viewer.py` turns a Ctrl+F8 set into a web page with a draggable divider, and `tools/compare_anim.py` into an animated image. A finished set is online: [every mode compared](https://convoyflare.github.io/gbf-relink-upscaler-compare/).
+
 ## New in v20.3
 
 All in the menu, all new options off by default, saved to `relink_hook.ini`. Options that could not be tested are marked **EXPERIMENTAL - not tested** in the menu.
@@ -58,7 +69,6 @@ All in the menu, all new options off by default, saved to `relink_hook.ini`. Opt
 - **Help popups:** every option has a **(?)**; hover it for a plain-language explanation.
 - **Menu appearance:** text size 75 to 200%, and Dark, Light, Classic or High contrast colours (`[menu] text_size`, `theme`). The menu always stays inside the screen, whatever its size or the screen resolution.
 - **Shift+F8:** like F8, plus DLSS sharpening 50% and 100%, mip bias off, and 16x anisotropic filtering, for comparing those too.
-- **Ctrl+F8:** everything: the game's own TAA and upscaling, every DLSS quality level with each of the six model presets, and every FSR and XeSS level. 45 images, about 3 minutes; keep the camera still. Best: open the game's Photo Mode first (Esc, then Tab), which freezes characters and effects; the mod's images don't include the Photo Mode menu. The files are named `all__<upscaler>__<level>__<render %>__<preset>.png`; `tools/compare_viewer.py` turns them into a comparison web page and `tools/compare_anim.py` into an animated image.
 
 ## Frame generation
 
@@ -111,9 +121,11 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 - DLSS and FSR (AMD's runtime), the menu, settings saving, comparison screenshots (F8).
 - **ReShade 6.7.3** installed as `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects: no upscaling failures, depth effects follow the camera, and ReShade's Home key opens only ReShade's overlay.
 - **NVIDIA Smooth Motion** on and off (with the Steam overlay on), with DLSS and the menu. Versions before v20.2 crashed a few seconds after launch with Smooth Motion on.
-- **v20.3 features** (in a town, with DLSS Performance 1080p -> 4K): DLSS sharpening 0% and 100%, the frame rate limit (60 fps), NVIDIA Reflex On and On + Boost (the driver reported low latency on), switching Reflex off again with the limit kept, DLSS Quality and preset K, built-in FSR and AMD's FSR runtime, the game's TAA, and the upscaler GPU time in the menu. No upscaling failures.
+- **v20.3 features** (in a town, with DLSS Performance 1080p -> 4K): DLSS sharpening 0% and 100%, the frame rate limit (60 fps), NVIDIA Reflex On and On + Boost (the driver reported low latency on), switching Reflex off again with the limit kept, DLSS Quality, built-in FSR and AMD's FSR runtime, the game's TAA, and the upscaler GPU time in the menu. No upscaling failures.
+- **Correction:** the NVIDIA app's DLSS override was set on the test PC during all tests before v20.4, so every DLSS test up to v20.3 ran Transformer 2, preset M, whatever the mod asked for. The v20.3 notes said "preset K": that was wrong. Preset K and the other presets were tested with v20.4 (next line).
+- **v20.4 features** (override off): all six DLSS presets at Quality (1440p -> 4K), and CNN E, Transformer K and Transformer 2 M and L at Ultra Performance (720p -> 4K), each confirmed by the log and timed in the menu; the NVIDIA app override warning, with the override on (the driver's forced preset M was reported); the problem report (the Windows user name, user folder and computer name were replaced); Ctrl+F8 in Photo Mode: 45 of 45 images, the camera check passed, and the image list confirmed the requested DLSS preset for all 30 DLSS images, AMD's FSR 3.1.6 and XeSS at all five levels. "Show in folder" in the problem report was not tested.
 - **MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5** (RTSS at its default settings, hooked into the game) for about 40 minutes in a town: no crash; the menu, switching upscalers, the F8 comparison screenshots, the frame rate limit and Reflex worked. RTSS's own frame rate limiter was not tested together with the mod's limit.
-- **Intel XeSS** on the NVIDIA card: Ultra Quality (1440p -> 4K), over 6,000 frames with no failures, about 1.7 ms of GPU time.
+- **Intel XeSS** on the NVIDIA card: Ultra Quality (1440p -> 4K), over 6,000 frames with no failures, about 1.7 ms of GPU time; all five levels in the v20.4 Ctrl+F8 capture.
 - **16x anisotropic filtering**, NVIDIA Reflex latency markers (the driver returned its latency report), the help popups, menu text size 150% and 200%, the High contrast colours, the menu staying inside the screen when dragged to its corners, and Shift+F8.
 - **Lossless Scaling 3.3** (LSFG 4.0, 2x): see "Frame generation" above.
 - **AMD Anti-Lag 2:** only on an AMD integrated GPU (Ryzen 7000, 2 compute units) whose driver does not offer it. The mod reported it as not available and used its own limiter. Anti-Lag 2 actually running has **not** been tested (no Radeon graphics card here).

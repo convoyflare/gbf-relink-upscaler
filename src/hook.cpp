@@ -2671,11 +2671,24 @@ static bool ViewsMatch(int n, float* dmax, float* amax)
     return cams && *dmax < 0.05f && *amax < 0.5f;
 }
 
+// relink_shots\index.txt (F8, Shift+F8) or all__index.txt (Ctrl+F8): one line per image with what was really
+// running when it was taken (engine sizes, the upscaler's own status line: model / preset, FSR version...), so
+// captions and comparison pages can be written from facts instead of from the file names
+static wchar_t g_shotIdx[MAX_PATH];
+static void ShotIndex(const char* fmt, ...)
+{
+    if (!g_shotIdx[0]) return;
+    FILE* f = _wfsopen(g_shotIdx, L"a", _SH_DENYNO);
+    if (!f) return;
+    va_list a; va_start(a, fmt); vfprintf(f, fmt, a); va_end(a);
+    fputc('\n', f); fclose(f);
+}
+
 static void ShotsTick()
 {
     // sharp / mip / af: temporary DLSS sharpening %, mip bias on/off, 16x filtering on/off (-1 = the menu setting)
     // preset: temporary DLSS preset (ini index 0..6, -1 = the menu setting)
-    struct Step { int up; int level; int taaPct; char tag[64]; int sharp = -1, mip = -1, af = -1, preset = -1; };
+    struct Step { int up; int level; int taaPct; char tag[64]; int sharp = -1, mip = -1, af = -1, preset = -1; char info[320] = ""; };
     static Step steps[64]; static int nSteps = 0, step = -1, done = 0; static ULONGLONG t = 0; static bool prev = false;
     auto apply = [](const Step& n) { Overlay_ForceExtras(n.sharp, n.mip, n.af); Overlay_ForceDlssPreset(n.preset); Overlay_ForceUpscaler(n.up, n.level, n.taaPct); };
     static const char* const kLvl[] = { "native", "quality", "balanced", "performance", "ultra_performance" };
@@ -2733,6 +2746,14 @@ static void ShotsTick()
             }
             }
             g_imgShots = true; g_nAbCam = 0; done = 0; step = 0; t = now;
+            { wchar_t dir[MAX_PATH]; swprintf_s(dir, L"%s\\relink_shots", g_dir); CreateDirectoryW(dir, nullptr);
+              swprintf_s(g_shotIdx, L"%s\\%s", dir, every ? L"all__index.txt" : L"index.txt");
+              if (FILE* f = _wfsopen(g_shotIdx, L"w", _SH_DENYNO)) fclose(f); // a new list for each run
+              SYSTEMTIME st; GetLocalTime(&st); HookStatus hs{}; Hook_GetStatus(&hs);
+              ShotIndex("relink_hook %s, %s, %04d-%02d-%02d %02d:%02d:%02d\nGPU: %ls\n"
+                        "One line per image: file | what the game engine rendered | the upscaler's own status when the image was taken.\n",
+                        RELINK_VERSION, every ? "Ctrl+F8 (every upscaler, level and DLSS preset)" : full ? "Shift+F8" : "F8",
+                        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, hs.adapter[0] ? hs.adapter : L"(not known yet)"); }
             apply(steps[0]);
             if (every) Log("Ctrl+F8 -> every upscaler, level and DLSS preset (%d images, ~%d min): keep the camera still; "
                            "the game's Photo Mode (Esc, then Tab) also freezes characters and effects", nSteps, (nSteps * 4 + 59) / 60);
@@ -2745,22 +2766,27 @@ static void ShotsTick()
     const Step& s = steps[i];
     if (step % 2 == 0) {
         if (now - t > 3500) { // settled: history accumulated, targets reallocated
-            if (s.up != kUpGameTAA && !DlssActive()) { Log("screenshot '%s': %s is not running on this system - skipped", s.tag, s.up == kUpDLSS ? "DLSS" : s.up == kUpFSR ? "FSR" : "XeSS"); step += 2; t = now; }
+            if (s.up != kUpGameTAA && !DlssActive()) { Log("screenshot '%s': %s is not running on this system - skipped", s.tag, s.up == kUpDLSS ? "DLSS" : s.up == kUpFSR ? "FSR" : "XeSS");
+                                                       ShotIndex("%s | skipped: %s is not running on this system", s.tag, s.up == kUpDLSS ? "DLSS" : s.up == kUpFSR ? "FSR" : "XeSS"); step += 2; t = now; }
             else {
                 ImgRequest(s.tag);
                 if (s.up == kUpGameTAA) g_snapWant = true;
+                { HookStatus hs{}; Hook_GetStatus(&hs); char st[240] = "the game's own TAA";
+                  if (s.up == kUpDLSS) Dlss_GetStatus(st, sizeof(st)); else if (s.up == kUpFSR) Fsr_GetStatus(st, sizeof(st));
+                  else if (s.up == kUpXeSS) Xess_GetStatus(st, sizeof(st));
+                  snprintf(steps[i].info, sizeof(steps[i].info), "engine renders %d x %d -> %d x %d | %s", hs.renderW, hs.renderH, hs.outputW, hs.outputH, st); }
                 ++step; t = now;
             }
             if (step / 2 < nSteps && step % 2 == 0) apply(steps[step / 2]);
         }
     } else if (g_imgState.load() == 0 || now - t > 4000) {
         g_snapWant = false;
-        if (g_imgState.load() != 0) { Log("screenshot '%s': no image within 4 s (state %d) - skipped", s.tag, g_imgState.load()); g_imgState = 0; }
+        if (g_imgState.load() != 0) { Log("screenshot '%s': no image within 4 s (state %d) - skipped", s.tag, g_imgState.load()); ShotIndex("%s | skipped: no image within 4 s", s.tag); g_imgState = 0; }
         else {
             wchar_t dds[MAX_PATH], png[MAX_PATH];
             swprintf_s(dds, L"%s\\relink_shots\\%S.dds", g_dir, s.tag); swprintf_s(png, L"%s\\relink_shots\\%S.png", g_dir, s.tag);
-            if (DdsToPng(dds, png)) { DeleteFileW(dds); ++done; Log("screenshot '%s': saved as PNG", s.tag); }
-            else { ++done; Log("screenshot '%s': kept as DDS (PNG conversion not available for this format)", s.tag); }
+            if (DdsToPng(dds, png)) { DeleteFileW(dds); ++done; Log("screenshot '%s': saved as PNG", s.tag); ShotIndex("%s.png | %s", s.tag, s.info); }
+            else { ++done; Log("screenshot '%s': kept as DDS (PNG conversion not available for this format)", s.tag); ShotIndex("%s.dds | %s", s.tag, s.info); }
         }
         ++step; t = now;
         if (step / 2 < nSteps) apply(steps[step / 2]);
@@ -2772,6 +2798,12 @@ static void ShotsTick()
         for (int c = 0; c < g_nAbCam; ++c) known &= g_abCam[c].cam;
         Log("comparison screenshots done: %d images in relink_shots\\ (upscaler back to the menu setting); %s (moved %.3f, turned %.2f deg)", done,
             !known ? "camera position not known - not checked" : same ? "the views match - images comparable" : "CAMERA MOVED between images - press F8 again with the camera still", dm, am);
+        ShotIndex("\n%d images. Camera: %s (moved %.3f, turned %.2f deg).", done,
+                  !known ? "position not known, not checked" : same ? "the views match" : "MOVED between images", dm, am);
+        if (const int drv = Dlss_DriverOverridePreset())
+            ShotIndex("NVIDIA app DLSS override: the driver forced preset %c, so every DLSS image shows that preset, whatever its file name says.", drv >= 1 && drv <= 26 ? 'A' + drv - 1 : '?');
+        else ShotIndex("NVIDIA app DLSS override: none reported by the driver.");
+        g_shotIdx[0] = 0;
         g_seqBusy = false;
     }
 }
