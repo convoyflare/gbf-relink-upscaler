@@ -86,6 +86,14 @@ def check_index(entries, index):
         sys.exit("DLSS preset does not match the file name:\n  " + "\n  ".join(bad))
 
 
+def xess_note(e, index):
+    """Intel's own setting, as the mod reported it: before v20.5 the menu's XeSS Quality could run Intel's Balanced."""
+    if e["up"] != "xess":
+        return ""
+    m = re.search(r"XeSS [\d.]+, ([A-Za-z ]+)\)", index.get(e["stem"], (None, ""))[1])
+    return f"Intel's setting: {m.group(1)}" if m else ""
+
+
 def fsr_label(index):
     """'AMD FSR 3.1.6' (AMD's runtime) or 'FSR 3.1.4 (built-in)', from the mod's own status lines."""
     for stem, (_, st) in index.items():
@@ -155,7 +163,7 @@ def main():
     def render(e):  # measured only: never computed from the percentage (the engine rounds its own way)
         return sizes.get(e["stem"], None)
     data = [{"file": e["file"], "label": e["label"], "group": GROUP[e["up"]], "r": render(e),
-             "note": MODEL_NOTE.get(e["var"].rsplit("_", 1)[0], "") if e["up"] == "dlss" else ""} for e in entries]
+             "note": MODEL_NOTE.get(e["var"].rsplit("_", 1)[0], "") if e["up"] == "dlss" else xess_note(e, index)} for e in entries]
     pos = {e["stem"]: k for k, e in enumerate(entries)}
     quick = [{"name": n, "l": pos[l], "r": pos[r]} for n, l, r in QUICK if l in pos and r in pos]
     page = PAGE.replace("__TITLE__", html.escape(a.title)).replace("__DATA__", json.dumps(data)) \
@@ -251,7 +259,7 @@ PAGE = r"""<!DOCTYPE html>
   <h2>How to use</h2>
   <ul>
     <li>The <b style="color:var(--L)">blue (left)</b> and <b style="color:var(--R)">orange (right)</b> sides are two different settings, captured at exactly the same moment in the game. Pick each one in the boxes at the top, or click a <b>quick comparison</b>.</li>
-    <li>Drag the round handle to slide the divider. Scroll to zoom (up to the single pixel), drag the picture to move it, double-click or <kbd>0</kbd> to see it whole, <kbd>1</kbd> for pixel for pixel.</li>
+    <li>Drag the round handle to slide the divider. Scroll (or pinch with two fingers) to zoom, up to the single pixel; drag the picture to move it; double-click or double-tap, or <kbd>0</kbd>, to see it whole; <kbd>1</kbd> for pixel for pixel.</li>
     <li><kbd>←</kbd> <kbd>→</kbd> step the right side, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> the left side, <kbd>Space</kbd> plays the right side through every image.</li>
   </ul>
   <h3>What the names mean</h3>
@@ -317,26 +325,49 @@ function one() { const r = stage.getBoundingClientRect(); zoomAt(1 / view.s, r.w
 function hot(side) {  // highlight the side under the pointer: its label, its box at the top
   [0, 1].forEach(k => { tags[k].classList.toggle("hot", k === side); tags[k].classList.toggle("dim", side !== null && k !== side); sides[k].classList.toggle("hot", k === side); });
 }
+const touch = matchMedia("(pointer: coarse)").matches;
+if (touch) $("hint").innerHTML = 'The <b style="color:var(--L)">blue</b> side and the <b style="color:var(--R)">orange</b> side show two settings from the same moment. Drag the handle to slide between them · pinch to zoom · drag to move · double-tap to see it whole';
 let hintTimer = setTimeout(() => $("hint").classList.add("gone"), 9000);
 function hideHint() { clearTimeout(hintTimer); $("hint").classList.add("gone"); }
 
 stage.addEventListener("wheel", e => { e.preventDefault(); hideHint(); const r = stage.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
-let drag = null;
+let drag = null, pinch = null;
+const pts = new Map();  // active pointers (fingers): two fingers zoom and move the picture
+function pinchState() {
+  const [a, b] = [...pts.values()], r = stage.getBoundingClientRect();
+  return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
+}
 stage.addEventListener("pointerdown", e => {
   hideHint();
-  const r = stage.getBoundingClientRect(), onDiv = Math.abs(e.clientX - r.left - split * r.width) < 26;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  if (pts.size === 2) { drag = null; pinch = { ...pinchState(), v: { ...view } }; return; }
+  if (pts.size > 2) return;
+  const r = stage.getBoundingClientRect(), grab = e.pointerType === "touch" ? 36 : 26;
+  const onDiv = Math.abs(e.clientX - r.left - split * r.width) < grab;
   drag = { div: onDiv, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
-  stage.setPointerCapture(e.pointerId); if (!onDiv) stage.classList.add("drag");
+  if (!onDiv) stage.classList.add("drag");
 });
 stage.addEventListener("pointermove", e => {
   const r = stage.getBoundingClientRect();
-  if (!drag) { hot(e.clientX - r.left < split * r.width ? 0 : 1); return; }
+  if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pts.size === 2) {
+    const now = pinchState(), v = pinch.v, s = Math.min(16, Math.max(0.05, v.s * now.d / pinch.d)), f = s / v.s;
+    view = { s, x: now.mx - (pinch.mx - v.x) * f, y: now.my - (pinch.my - v.y) * f }; apply(); return;
+  }
+  if (!drag) { if (e.pointerType === "mouse") hot(e.clientX - r.left < split * r.width ? 0 : 1); return; }
   if (drag.div) split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
   else { view.x = drag.vx + e.clientX - drag.x; view.y = drag.vy + e.clientY - drag.y; }
   apply();
 });
-stage.addEventListener("pointerup", () => { drag = null; stage.classList.remove("drag"); });
-stage.addEventListener("pointerleave", () => { if (!drag) hot(null); });
+function lift(e) {
+  pts.delete(e.pointerId);
+  if (pts.size < 2) pinch = null;
+  if (pts.size === 0) { drag = null; stage.classList.remove("drag"); }
+  else drag = null;  // a finger still down after a pinch: wait for a fresh touch, so the picture does not jump
+}
+stage.addEventListener("pointerup", lift); stage.addEventListener("pointercancel", lift);
+stage.addEventListener("pointerleave", e => { if (!drag && e.pointerType === "mouse") hot(null); });
 stage.addEventListener("dblclick", fit);
 
 sels.forEach((s, k) => s.addEventListener("change", () => show(k, +s.value)));

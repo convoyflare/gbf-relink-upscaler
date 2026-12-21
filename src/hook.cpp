@@ -2510,7 +2510,12 @@ static void RenderScaleTick()
     volatile int32_t* e = GameI32(kRvaDispTable + idx * 0x4c);
     int outW = e[0x2c / 4], outH = e[0x30 / 4];
     if (outW <= 0 || outH <= 0) return;
-    int w = native ? outW : (int)(outW * scale + 0.5) & ~1, h = native ? outH : (int)(outH * scale + 0.5) & ~1;
+    // Even sizes. XeSS rounds up: Intel's minimum input for each XeSS setting equals its optimal size (2259 x 1271 for
+    // Quality at 4K, 1707 x 960 for Ultra Quality at 1440p), so rounding down left the size 1 pixel short and XeSS fell
+    // back to a lower setting. DLSS, FSR and the game's TAA keep their sizes (round to nearest, then down to even).
+    const bool up = Overlay_Upscaler() == kUpXeSS;
+    auto even = [&](int full) { const double v = full * scale; return up ? ((int)ceil(v - 1e-6) + 1) & ~1 : (int)(v + 0.5) & ~1; };
+    int w = native ? outW : (std::min)(even(outW), outW), h = native ? outH : (std::min)(even(outH), outH);
     if (!native) touched = true;
     else if (e[0x24 / 4] == w && e[0x28 / 4] == h && *GameI32(kRvaInternalW) == w && *GameI32(kRvaInternalH) == h) { touched = false; return; }
     if (e[0x24 / 4] != w || e[0x28 / 4] != h) {
