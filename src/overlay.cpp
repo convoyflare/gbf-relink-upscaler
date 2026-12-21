@@ -25,6 +25,7 @@
 #include "fsr.h"
 #include "xess.h"
 #include "latency.h"
+#include "autores.h"
 #include <atomic>
 #include <intrin.h>
 #include <string>
@@ -54,6 +55,9 @@ struct Settings {
     int xessCustomPct = 67;
     int xessSharpPct = 0;               // the mod's RCAS sharpening after XeSS
     int af16 = 0;                       // [upscaler] anisotropic_16x
+    int autoRes = 0;                    // [upscaler] auto_resolution: 1 = render scale picked to hold a frame rate (DLSS, FSR)
+    int autoTarget = 0;                 // [upscaler] auto_target_fps: 0 = the frame rate limit if set, else the display's refresh rate
+    int autoMinPct = 50, autoMaxPct = 100; // [upscaler] auto_min_percent / auto_max_percent (33..100)
     float camNear = 0.1f, camFar = 3000.0f, fovDeg = 55.0f;
     int mipBias = 1;                // sharper texture mips when rendering below output resolution
     float mipBiasOffset = 0.0f;     // added to log2(render scale)
@@ -230,9 +234,16 @@ static void SaveSettings()
         "; added to that bias: negative = sharper textures (more shimmer), positive = softer\n"
         "mip_bias_offset=%.2f\n"
         "; anisotropic_16x: 1 = 16x anisotropic filtering on the game's textures (the game uses 2x..8x), 0 = the game's own\n"
-        "anisotropic_16x=%d\n",
+        "anisotropic_16x=%d\n"
+        "; auto_resolution: 1 = DLSS / FSR render scale changes by itself to hold a frame rate (experimental), 0 = off\n"
+        "auto_resolution=%d\n"
+        "; auto_target_fps: 0 = the frame rate limit if one is set, otherwise the display's refresh rate; else 20..500\n"
+        "auto_target_fps=%d\n"
+        "; lowest and highest render scale automatic resolution may use, in percent (33..100)\n"
+        "auto_min_percent=%d\n"
+        "auto_max_percent=%d\n",
         g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct,
-        g_set.mipBias, g_set.mipBiasOffset, g_set.af16);
+        g_set.mipBias, g_set.mipBiasOffset, g_set.af16, g_set.autoRes, g_set.autoTarget, g_set.autoMinPct, g_set.autoMaxPct);
     fprintf(f,
         "[fsr]\n"
         "; quality: native_aa | quality | balanced | performance | ultra_performance | custom\n"
@@ -332,6 +343,10 @@ void Overlay_Init()
         g_set.taaPct = Clamp((int)GetPrivateProfileIntA("upscaler", "taa_scale_percent", 100, path), 33, 100);
         g_set.mipBias = GetPrivateProfileIntA("upscaler", "mip_bias", 1, path) != 0;
         g_set.af16 = GetPrivateProfileIntA("upscaler", "anisotropic_16x", 0, path) != 0;
+        g_set.autoRes = GetPrivateProfileIntA("upscaler", "auto_resolution", 0, path) != 0;
+        { const int t = (int)GetPrivateProfileIntA("upscaler", "auto_target_fps", 0, path); g_set.autoTarget = t <= 0 ? 0 : Clamp(t, 20, 500); }
+        g_set.autoMinPct = Clamp((int)GetPrivateProfileIntA("upscaler", "auto_min_percent", 50, path), 33, 100);
+        g_set.autoMaxPct = Clamp((int)GetPrivateProfileIntA("upscaler", "auto_max_percent", 100, path), g_set.autoMinPct, 100);
         GetPrivateProfileStringA("xess", "quality", "ultra_quality", v, sizeof(v), path);
         g_set.xessMode = KeyIndex(v, kXessModeKeys, kDlssModeCount, kDlssQuality);
         g_set.xessCustomPct = Clamp((int)GetPrivateProfileIntA("xess", "custom_percent", 67, path), 33, 100);
@@ -470,17 +485,31 @@ void Overlay_GetXessSettings(XessSettings* o)
 bool Overlay_Anisotropic16() { return Effective().af16 != 0; }
 
 static double RenderScaleOf(const Settings& s);
+static bool AutoResOn(const Settings& s);
 float Overlay_MipBias()
 {
     const Settings s = Effective();
     if (!s.mipBias || s.upscaler == kUpOff) return 0.0f;
-    const double sc = RenderScaleOf(s);
+    const double sc = AutoResOn(s) ? AutoRes_Scale() : RenderScaleOf(s);
     if (sc >= 0.999) return 0.0f; // native resolution (DLAA / Native AA / TAA 100%): nothing to compensate
     float b = (float)(log2(sc) + s.mipBiasOffset);
     return b < -3.0f ? -3.0f : b > 0.0f ? 0.0f : b;
 }
 
-double Overlay_RenderScale() { return RenderScaleOf(Effective()); }
+// Automatic resolution applies to DLSS and FSR, never while F8 / Ctrl+F8 / F9 force a setting, never when another
+// tool wraps D3D11 (no upscaler then).
+static bool AutoResOn(const Settings& s)
+{
+    return s.autoRes && (s.upscaler == kUpDLSS || s.upscaler == kUpFSR) && g_forceUp < 0 && g_forceMode < 0 && !Hook_D3DWrapped();
+}
+bool Overlay_AutoRes() { return AutoResOn(Effective()); }
+bool Overlay_AutoResConfig(int* targetFps, int* minPct, int* maxPct, double* startScale)
+{
+    const Settings s = Effective();
+    *targetFps = s.autoTarget; *minPct = s.autoMinPct; *maxPct = s.autoMaxPct; *startScale = RenderScaleOf(s);
+    return AutoResOn(s);
+}
+double Overlay_RenderScale() { const Settings s = Effective(); return AutoResOn(s) ? AutoRes_Scale() : RenderScaleOf(s); }
 static double RenderScaleOf(const Settings& s)
 {
     switch (s.upscaler) {
@@ -1016,6 +1045,40 @@ static void ShowInExplorer()
     else Log("report: could not start Explorer (error %lu)", GetLastError());
 }
 
+static void Help(const char* text);
+// Automatic resolution controls, shown under DLSS and FSR. Returns true when a setting changed.
+static bool DrawAutoRes(float s)
+{
+    bool changed = false, on = g_set.autoRes != 0;
+    if (ImGui::Checkbox("Automatic resolution", &on)) { g_set.autoRes = on ? 1 : 0; changed = true; }
+    Help("Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when "
+         "your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. "
+         "The Mode above is not used while this is on.\n\n"
+         "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few "
+         "steps and at most every few seconds.\n\n"
+         "Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS.");
+    if (!on) return changed;
+    ImGui::Indent();
+    ImGui::SetNextItemWidth(320 * s);
+    changed |= ImGui::SliderInt("Target frame rate", &g_set.autoTarget, 0, 240, g_set.autoTarget ? "%d fps" : "automatic");
+    Help("The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+         "If the game's own frame rate setting is lower than this, set this to the same value.");
+    ImGui::SetNextItemWidth(320 * s);
+    changed |= ImGui::SliderInt("Lowest render scale", &g_set.autoMinPct, 33, 100, "%d%%");
+    Help("It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+         "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted.");
+    ImGui::SetNextItemWidth(320 * s);
+    changed |= ImGui::SliderInt("Highest render scale", &g_set.autoMaxPct, 33, 100, "%d%%");
+    Help("It never goes above this. 100% = DLAA / Native AA, 67% = Quality.");
+    if (g_set.autoMaxPct < g_set.autoMinPct) g_set.autoMaxPct = g_set.autoMinPct;
+    char st[200]; AutoRes_Status(st, sizeof(st));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 520 * s);
+    ImGui::TextDisabled("%s", st);
+    ImGui::PopTextWrapPos();
+    ImGui::Unindent();
+    return changed;
+}
+
 static void Help(const char* text)
 {
     const bool itemHover = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
@@ -1123,10 +1186,13 @@ static void DrawMenu(const HookStatus& hs)
     if (shown == kUpDLSS) {
         ImGui::SeparatorText("DLSS");
         static const char* const modes[] = { "DLAA (100%)", "Quality (66.7%)", "Balanced (58%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
+        ImGui::BeginDisabled(g_set.autoRes != 0);
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::Combo("Mode", &g_set.dlssMode, modes, kDlssModeCount);
         Help(kModeHelp);
         if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.customPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        ImGui::EndDisabled();
+        changed |= DrawAutoRes(s);
         // DLSS model families (DLSS SDK 310.9.16, nvsdk_ngx_defs.h): CNN = presets E/F, Transformer = K/J,
         // Transformer 2 = M/L. g_set.preset indexes kPresetKeys { default, K, J, L, M, F, E } (ini unchanged).
         static const int kModelOf[7] = { 0, 2, 2, 3, 3, 1, 1 };
@@ -1179,10 +1245,13 @@ static void DrawMenu(const HookStatus& hs)
     } else if (shown == kUpFSR) {
         ImGui::SeparatorText("FSR");
         static const char* const modes[] = { "Native AA (100%)", "Quality (66.7%)", "Balanced (58.8%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
+        ImGui::BeginDisabled(g_set.autoRes != 0);
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::Combo("Mode", &g_set.fsrMode, modes, kDlssModeCount);
         Help(kModeHelp);
         if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.fsrCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        ImGui::EndDisabled();
+        changed |= DrawAutoRes(s);
         static const char* const backends[] = { "Automatic", "AMD runtime (DirectX 12)", "Built-in (DirectX 11, experimental)" };
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::Combo("Backend", &g_set.fsrBackend, backends, 3);
@@ -1346,6 +1415,8 @@ static void DrawMenu(const HookStatus& hs)
         g_set.xessCustomPct = Clamp(g_set.xessCustomPct, 33, 100); g_set.xessSharpPct = Clamp(g_set.xessSharpPct, 0, 100);
         g_set.fpsLimit = g_set.fpsLimit <= 0 ? 0 : Clamp(g_set.fpsLimit, 20, 500); g_set.reflex = Clamp(g_set.reflex, 0, 2);
         g_set.fsrBackend = Clamp(g_set.fsrBackend, 0, 2);
+        g_set.autoTarget = g_set.autoTarget <= 0 ? 0 : Clamp(g_set.autoTarget, 20, 500);
+        g_set.autoMinPct = Clamp(g_set.autoMinPct, 33, 100); g_set.autoMaxPct = Clamp(g_set.autoMaxPct, g_set.autoMinPct, 100);
         g_dirty = true; g_dirtyTick = GetTickCount64();
     }
     if (!open || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) SetMenuOpen(false);
@@ -1464,24 +1535,35 @@ static HRESULT CycleStop(const char* what)
     return S_OK;
 }
 
+// Automatic resolution's frame timing, on the game's immediate context (end: before Present, start: after it).
+static void AutoResFrame(bool end)
+{
+    ID3D11Device* d = Hook_RealDevice();
+    if (!d || Hook_D3DWrapped()) return;
+    ID3D11DeviceContext* c = nullptr; d->GetImmediateContext(&c);
+    if (!c) return;
+    if (end) AutoRes_OnFrameEnd(c); else AutoRes_OnFrameStart(c);
+    c->Release();
+}
+
 static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT flags)
 {
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))ScOrig(sc, 8);
     if (!orig || t_present >= kMaxNest) return CycleStop("Present");
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); } // nested: pass through only
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { if (!g_sc || sc == g_sc) AutoResFrame(true); Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); } // nested: pass through only
     ++t_present; HRESULT r = orig(sc, sync, flags); --t_present;
     // start of the game's next frame: only for the swapchain the menu draws on (another layer's own swapchain, or an
     // old one still presenting, must not be paced too) and only when the Present went through (a retried one is not a new frame)
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) Latency_OnPresentDone();
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) { Latency_OnPresentDone(); AutoResFrame(false); }
     return r;
 }
 static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* pp)
 {
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*))ScOrig(sc, 22);
     if (!orig || t_present >= kMaxNest) return CycleStop("Present1");
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { if (!g_sc || sc == g_sc) AutoResFrame(true); Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); }
     ++t_present; HRESULT r = orig(sc, sync, flags, pp); --t_present;
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) Latency_OnPresentDone();
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) { Latency_OnPresentDone(); AutoResFrame(false); }
     return r;
 }
 

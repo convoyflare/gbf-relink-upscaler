@@ -23,7 +23,7 @@ if not exist "%FFX%\upscalers\include\ffx_upscale.h" (echo FidelityFX SDK not fo
 set XESS=..\sdk\XeSS
 if not exist "%XESS%\inc\xess\xess_d3d12.h" (echo Intel XeSS SDK not found in %XESS% & exit /b 1)
 set INC=/I"%IMGUI%" /I"%IMGUI%\backends" /I"%NGX%\include" /I"%FFX%\api\include" /I"%FFX%\upscalers\include" /I"%AL2%" /I"%XESS%\inc"
-set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp
+set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp src\autores.cpp
 set CFLAGS=/nologo /std:c++17 /O2 /MT /W4 /EHsc /GS /sdl /guard:cf /DUNICODE /D_UNICODE /Zi
 rem The .pdb files (bin\dinput8.pdb, bin\dev\dinput8.pdb) stay local: they turn "dinput8.dll+0x..." in a user's log
 rem into a source line. Do not ship them.

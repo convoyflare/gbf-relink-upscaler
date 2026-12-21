@@ -208,7 +208,9 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     };
     int frames = jit ? 200 : 150;
     { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); } // longer runs (F8 sequence test)
+    const char* dynEnv = getenv("FAKE_DYN"); const bool dyn = dynEnv && *dynEnv == '1'; // render size changes every 120 frames
     for (int fr = 0; fr < frames; ++fr) {
+        if (dyn) { static const float sz[3][2] = { { 960, 540 }, { 768, 432 }, { 640, 360 } }; const int k = (fr / 120) % 3; vpR.Width = sz[k][0]; vpR.Height = sz[k][1]; }
         if (jit) {
             const UINT first = writeRing(fr), num = 48;
             rec->ClearState();

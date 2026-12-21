@@ -349,24 +349,29 @@ static bool Amd_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool pr
         if (logs++ < 10) Log("FSR: unexpected colour input %ux%u fmt %d (render %ux%u) - frame left to the game's TAA", cd.Width, cd.Height, (int)cd.Format, in.renderW, in.renderH);
         return false;
     }
-    const UINT rw = cd.Width, rh = cd.Height;
-    if (g_texRW != rw || g_texRH != rh || !g_mv.t11 || g_mvW != md.Width || g_mvH != md.Height) {
+    // with automatic resolution the shared inputs (and FSR's max render size) are the largest render size, so a
+    // render-size change re-creates nothing: FSR takes the current size per dispatch (renderSize)
+    const UINT sw = cd.Width, sh = cd.Height;
+    const bool fixedMax = Overlay_AutoRes() && in.maxW >= sw && in.maxH >= sh;
+    const UINT rw = fixedMax ? in.maxW : sw, rh = fixedMax ? in.maxH : sh;
+    const UINT mw = fixedMax && in.maxW > md.Width ? in.maxW : md.Width, mh = fixedMax && in.maxH > md.Height ? in.maxH : md.Height;
+    if (g_texRW != rw || g_texRH != rh || !g_mv.t11 || g_mvW != mw || g_mvH != mh) {
         DestroyContext(); // max render size changes with the inputs
         WaitIdle();
         SafeRelease(g_depthRtv); ReleaseShared(g_color); ReleaseShared(g_depth); ReleaseShared(g_mv);
         bool ok = MakeShared(g_color, rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, 0)
                && MakeShared(g_depth, rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET)
-               && MakeShared(g_mv, md.Width, md.Height, DXGI_FORMAT_R16G16_FLOAT, 0);
+               && MakeShared(g_mv, mw, mh, DXGI_FORMAT_R16G16_FLOAT, 0);
         if (ok) ok = SUCCEEDED(g_dev->CreateRenderTargetView(g_depth.t11, nullptr, &g_depthRtv));
         if (!ok) return Fail("FSR: shared input textures could not be created%s", Hook_WineVersion()
                                  ? " (Proton: D3D11/D3D12 resource sharing between DXVK and vkd3d-proton is not available on this setup)" : "");
-        g_texRW = rw; g_texRH = rh; g_mvW = md.Width; g_mvH = md.Height;
-        Log("FSR: shared input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)", rw, rh, md.Width, md.Height, (int)md.Format, (int)cd.Format);
+        g_texRW = rw; g_texRH = rh; g_mvW = mw; g_mvH = mh;
+        Log("FSR: shared input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)%s", rw, rh, mw, mh, (int)md.Format, (int)cd.Format, fixedMax ? ", largest size for automatic resolution" : "");
     }
     return InPrivateState(imm, preserveState, [&]() -> bool {
         imm->CopySubresourceRegion(g_color.t11, 0, 0, 0, 0, in.color, 0, nullptr);
         imm->CopySubresourceRegion(g_mv.t11, 0, 0, 0, 0, in.motion, 0, nullptr);
-        D3D11_VIEWPORT vp{ 0, 0, (float)rw, (float)rh, 0, 1 };
+        D3D11_VIEWPORT vp{ 0, 0, (float)sw, (float)sh, 0, 1 };
         imm->OMSetRenderTargets(1, &g_depthRtv, nullptr);
         imm->RSSetViewports(1, &vp);
         imm->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -377,7 +382,7 @@ static bool Amd_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool pr
         imm->Draw(3, 0);
         ID3D11ShaderResourceView* nullSrv = nullptr; imm->PSSetShaderResources(0, 1, &nullSrv);
         imm->OMSetRenderTargets(0, nullptr, nullptr);
-        if (g_depthReversed < 0) DetectDepthDirection(imm, rw, rh);
+        if (g_depthReversed < 0) DetectDepthDirection(imm, sw, sh);
         g_cap.rw = rw; g_cap.rh = rh; g_cap.renderW = in.renderW; g_cap.renderH = in.renderH;
         g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset = in.reset;
         g_cap.valid = true;

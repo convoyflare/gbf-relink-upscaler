@@ -26,6 +26,7 @@
 #include "fsr.h"
 #include "xess.h"
 #include "latency.h"
+#include "autores.h"
 #include "fsr11.h"
 #include <d3d11_4.h>
 
@@ -842,6 +843,11 @@ static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11Shade
     D3D11_VIEWPORT vp[1] = {}; UINT nvp = 1; ctx->RSGetViewports(&nvp, vp);
     m.cap.renderW = nvp && vp[0].Width > 0 ? (UINT)vp[0].Width : cw;
     m.cap.renderH = nvp && vp[0].Height > 0 ? (UINT)vp[0].Height : ch;
+    {   // largest render size = the engine's output size (automatic resolution sizes the upscaler inputs to it)
+        UINT ow = 0, oh = 0;
+        if (EngineOutputSize(&ow, &oh)) { m.cap.maxW = ow; m.cap.maxH = oh; }
+        else { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_MAXIN", ev, 4) && ev[0] == L'1') { m.cap.maxW = cw * 2; m.cap.maxH = ch * 2; } } // test program: output = 2 x input
+    }
     DlssCalib cal{}; Overlay_GetDlssCalib(&cal);
     int idx = g_jitIdx.load();
     if (idx >= 0) { idx = (idx + cal.jitterFrameOffset) & 63; m.cap.jitterX = Halton(idx, 2) - 0.5f; m.cap.jitterY = Halton(idx, 3) - 0.5f; }
@@ -2813,6 +2819,82 @@ static void ShotsTick()
     }
 }
 
+// ---------------------------------------------------------------- frame-time benchmark (Shift+F9, developer build)
+// Cycles the game's TAA at native, DLSS Quality, DLSS Performance, FSR Quality, XeSS Quality and the menu's own
+// setting (e.g. automatic resolution), 10 s each, three rounds, so a fight that changes over time is spread evenly
+// over the modes. The first 2 s of each stretch (the switch itself; a third of it when shorter) are not counted. Frame times are present to
+// present; GPU frame time is the whole-frame timer in autores.cpp. Log lines "benchmark:", summary in relink_bench.txt.
+// Test switch: RELINK_TEST_BENCH=<seconds per stretch> starts it at the 30th TAA draw (fake game). A file relink_bench.go
+// in the game folder starts it too (optional content: seconds per stretch), for automated runs that can't send Shift+F9.
+static void BenchTick()
+{
+    struct Seg { const char* name; int up, level; };
+    static const Seg segs[] = { { "game TAA 100%", kUpGameTAA, 0 }, { "DLSS Quality", kUpDLSS, kDlssQuality }, { "DLSS Performance", kUpDLSS, kDlssPerformance },
+                                { "FSR Quality", kUpFSR, kDlssQuality }, { "XeSS Quality", kUpXeSS, kDlssQuality }, { "menu setting", -1, 0 } };
+    constexpr int kSegs = sizeof(segs) / sizeof(segs[0]), kRounds = 3;
+    struct Acc { double ms = 0, p99 = 0, maxMs = 0, gpu = 0, up = 0; int frames = 0, n = 0, rw = 0, rh = 0; };
+    static Acc acc[kSegs];
+    static int step = -1; static ULONGLONG t = 0, segMs = 10000; static bool prev = false, counting = false;
+    const ULONGLONG now = GetTickCount64();
+    const bool k = DevKey(VK_F9) && DevKey(VK_SHIFT);
+    bool start = k && !prev;
+    prev = k;
+    {   static bool autoDone = false; wchar_t ev[8];
+        if (!autoDone && g_nTaa.load() >= 30) { autoDone = true; if (DevEnv(L"RELINK_TEST_BENCH", ev, 8) && _wtoi(ev) > 0) { segMs = (ULONGLONG)_wtoi(ev) * 1000; start = true; } } }
+    {   // or a file relink_bench.go in the game folder (deleted when seen): for automated runs where Shift+F9 can't be sent
+        static ULONGLONG lastPoll = 0;
+        if (step < 0 && now - lastPoll >= 500) {
+            lastPoll = now; wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\relink_bench.go", g_dir);
+            if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+                FILE* f = nullptr; int sec = 0; // optional content: seconds per stretch
+                if (_wfopen_s(&f, p, L"rb") == 0 && f) { if (fscanf_s(f, "%d", &sec) != 1) sec = 0; fclose(f); }
+                if (sec >= 3 && sec <= 60) segMs = (ULONGLONG)sec * 1000;
+                DeleteFileW(p); start = true; Log("benchmark: started by relink_bench.go");
+            }
+        } }
+    if (start && step < 0) {
+        if (g_seqBusy.exchange(true)) { Log("benchmark: another capture sequence is running"); return; }
+        for (auto& a : acc) a = Acc{};
+        step = 0; t = now; counting = false;
+        Overlay_ForceUpscaler(segs[0].up, segs[0].level, 100);
+        Log("benchmark: start, %d modes x %d rounds, %llu s each (%llu s in all)", kSegs, kRounds, segMs / 1000, kSegs * kRounds * segMs / 1000);
+        return;
+    }
+    if (step < 0) return;
+    const int seg = step % kSegs, round = step / kSegs;
+    if (!counting && now - t >= (segMs / 3 < 2000 ? segMs / 3 : 2000)) { AutoRes_StatsBegin(); counting = true; }
+    if (now - t < segMs) return;
+    AutoResStats st{}; AutoRes_StatsEnd(&st); counting = false;
+    // game TAA runs no upscaler: its reading would be the previous mode's, left over
+    const float upMs = Overlay_Upscaler() == kUpGameTAA ? 0.0f : Hook_UpscalerGpuMs();
+    const int rw = g_buildState > 0 ? *GameI32(kRvaRenderW) : 0, rh = g_buildState > 0 ? *GameI32(kRvaRenderH) : 0;
+    Log("benchmark: round %d, %s: %d frames, %.2f ms (%.1f fps), 1%% low %.1f fps (%.2f ms), longest %.1f ms, GPU frame %.2f ms (%d frames), upscaler %.2f ms, render %dx%d",
+        round + 1, segs[seg].name, st.frames, st.avgMs, st.avgMs > 0 ? 1000.0 / st.avgMs : 0.0, st.p99Ms > 0 ? 1000.0 / st.p99Ms : 0.0, st.p99Ms, st.maxMs, st.avgGpuMs, st.gpuFrames, upMs, rw, rh);
+    if (st.frames > 0) {
+        Acc& a = acc[seg];
+        a.ms += st.avgMs * st.frames; a.frames += st.frames; a.p99 += st.p99Ms; a.maxMs = st.maxMs > a.maxMs ? st.maxMs : a.maxMs;
+        a.gpu += st.avgGpuMs; a.up += upMs; ++a.n; a.rw = rw; a.rh = rh;
+    }
+    ++step; t = now;
+    if (step < kSegs * kRounds) { const Seg& n = segs[step % kSegs]; Overlay_ForceUpscaler(n.up, n.level, 100); return; }
+    Overlay_ForceUpscaler(-1, 0, 100); step = -1; g_seqBusy = false;
+    char out[4096]; int len = snprintf(out, sizeof(out), "relink_hook %s frame-time benchmark, %d rounds of %llu s per mode (first 2 s of each not counted)\n"
+                                                         "mode | frames | average ms (fps) | 1%% low fps | longest ms | GPU frame ms | upscaler ms | last render size\n",
+                                       RELINK_VERSION, kRounds, segMs / 1000);
+    for (int i = 0; i < kSegs; ++i) {
+        const Acc& a = acc[i];
+        const double avg = a.frames ? a.ms / a.frames : 0, p99 = a.n ? a.p99 / a.n : 0;
+        const int w = snprintf(out + len, sizeof(out) - len, "%s | %d | %.2f (%.1f) | %.1f | %.1f | %.2f | %.2f | %dx%d\n", segs[i].name, a.frames, avg, avg > 0 ? 1000 / avg : 0.0,
+                               p99 > 0 ? 1000 / p99 : 0.0, a.maxMs, a.n ? a.gpu / a.n : 0.0, a.n ? a.up / a.n : 0.0, a.rw, a.rh);
+        if (w > 0 && len + w < (int)sizeof(out)) len += w;
+        Log("benchmark summary: %s: %.2f ms (%.1f fps), 1%% low %.1f fps, GPU frame %.2f ms", segs[i].name, avg, avg > 0 ? 1000 / avg : 0.0, p99 > 0 ? 1000 / p99 : 0.0, a.n ? a.gpu / a.n : 0.0);
+    }
+    wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\relink_bench.txt", g_dir);
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, p, L"wb") == 0 && f) { fwrite(out, 1, len, f); fclose(f); Log("benchmark: done, written to relink_bench.txt (back to the menu setting)"); }
+    else Log("benchmark: done (relink_bench.txt could not be written)");
+}
+
 // ---------------------------------------------------------------- resolution audit sequence (F9)
 static void AuditTick()
 {
@@ -2820,7 +2902,7 @@ static void AuditTick()
     static const char* names[3] = { "dlaa", "performance", "ultraperf" };
     static int step = -1; static ULONGLONG t = 0; static bool prev = false;
     const ULONGLONG now = GetTickCount64();
-    const bool k = DevKey(VK_F9);
+    const bool k = DevKey(VK_F9) && !DevKey(VK_SHIFT); // Shift+F9: the benchmark
     if (k && !prev && step < 0) {
         if (Overlay_Upscaler() != kUpDLSS || !DlssActive()) Log("F9: the resolution audit needs DLSS selected and running");
         else if (g_seqBusy.exchange(true)) Log("F9: another capture sequence is running");
@@ -2878,6 +2960,7 @@ static DWORD WINAPI MonitorThread(LPVOID)
         }
         prev = key;
         AuditTick();
+        BenchTick();
         ShotsTick();
         static bool prev11 = false;
         bool k11 = DevKey(VK_F11);

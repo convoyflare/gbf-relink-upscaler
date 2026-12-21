@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <atomic>
+#include <algorithm>
 #include "nvsdk_ngx.h"
 #include "nvsdk_ngx_helpers.h"
 #include "nvsdk_ngx_helpers_d3d.h"
@@ -182,6 +183,18 @@ bool Dlss_EnsureInit(ID3D11Device* dev)
     g_state = kReady;
     snprintf(g_status, sizeof(g_status), "DLSS: ready (waiting for the first frame)");
     Log("DLSS: NGX initialised, DLSS available (driver ok)");
+    {   // test switch: NGX's accepted render-size range per quality value for common and unusual screens (ultrawide, above 4K)
+        wchar_t ev[4];
+        if (DevEnv(L"RELINK_TEST_DLSSRANGES", ev, 4) && ev[0] == L'1') {
+            static const UINT outs[][2] = { { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 }, { 2560, 1080 }, { 3440, 1440 }, { 5120, 1440 }, { 5120, 2160 }, { 5120, 2880 }, { 7680, 4320 } };
+            static const int qs[] = { NVSDK_NGX_PerfQuality_Value_DLAA, NVSDK_NGX_PerfQuality_Value_MaxQuality, NVSDK_NGX_PerfQuality_Value_Balanced, NVSDK_NGX_PerfQuality_Value_MaxPerf, NVSDK_NGX_PerfQuality_Value_UltraPerformance };
+            for (auto& o : outs) for (int q : qs) {
+                unsigned oW = 0, oH = 0, xW = 0, xH = 0, nW = 0, nH = 0; float sh = 0;
+                const NVSDK_NGX_Result rr = NGX_DLSS_GET_OPTIMAL_SETTINGS(g_params, o[0], o[1], (NVSDK_NGX_PerfQuality_Value)q, &oW, &oH, &xW, &xH, &nW, &nH, &sh);
+                Log("DLSS range test: %ux%u quality %d -> optimal %ux%u, accepted %ux%u .. %ux%u (0x%08X)", o[0], o[1], q, oW, oH, nW, nH, xW, xH, (unsigned)rr);
+            }
+        }
+    }
     return true;
 }
 
@@ -323,23 +336,27 @@ bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
         if (logs++ < 10) Log("DLSS: unexpected colour input %ux%u fmt %d (render %ux%u) - frame left to the game's TAA", cd.Width, cd.Height, (int)cd.Format, in.renderW, in.renderH);
         return false;
     }
-    // render size can change every frame (mode switch, engine reset): the inputs are kept at the texture size
-    const UINT rw = cd.Width, rh = cd.Height;
+    // render size can change every frame (mode switch, engine reset): the inputs are kept at the texture size, or with
+    // automatic resolution at the largest render size, so the feature is created once (only the subrect changes)
+    const UINT sw = cd.Width, sh = cd.Height;
+    const bool fixedMax = Overlay_AutoRes() && in.maxW >= sw && in.maxH >= sh;
+    const UINT rw = fixedMax ? in.maxW : sw, rh = fixedMax ? in.maxH : sh;
+    const UINT mw = fixedMax && in.maxW > md.Width ? in.maxW : md.Width, mh = fixedMax && in.maxH > md.Height ? in.maxH : md.Height;
     return InPrivateState(imm, preserve, [&]() -> bool {
-        if (g_texRW != rw || g_texRH != rh || !g_mv || g_mvW != md.Width || g_mvH != md.Height) {
+        if (g_texRW != rw || g_texRH != rh || !g_mv || g_mvW != mw || g_mvH != mh) {
             SafeRelease(g_color); SafeRelease(g_depthRtv); SafeRelease(g_depth); SafeRelease(g_mv);
             g_color = MakeTex(rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE);
             g_depth = MakeTex(rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
             if (g_depth) g_dev->CreateRenderTargetView(g_depth, nullptr, &g_depthRtv);
-            g_mv = MakeTex(md.Width, md.Height, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_SHADER_RESOURCE);
-            g_texRW = rw; g_texRH = rh; g_mvW = md.Width; g_mvH = md.Height;
-            Log("DLSS: input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)", rw, rh, md.Width, md.Height, (int)md.Format, (int)cd.Format);
+            g_mv = MakeTex(mw, mh, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_SHADER_RESOURCE);
+            g_texRW = rw; g_texRH = rh; g_mvW = mw; g_mvH = mh;
+            Log("DLSS: input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)%s", rw, rh, mw, mh, (int)md.Format, (int)cd.Format, fixedMax ? ", largest size for automatic resolution" : "");
         }
         if (!g_color || !g_depthRtv || !g_mv) return Fail("DLSS: texture allocation failed");
         imm->CopySubresourceRegion(g_color, 0, 0, 0, 0, in.color, 0, nullptr);
         imm->CopySubresourceRegion(g_mv, 0, 0, 0, 0, in.motion, 0, nullptr);
         // depth R32G8X24 -> R32_FLOAT
-        D3D11_VIEWPORT vp{ 0, 0, (float)rw, (float)rh, 0, 1 };
+        D3D11_VIEWPORT vp{ 0, 0, (float)sw, (float)sh, 0, 1 };
         imm->OMSetRenderTargets(1, &g_depthRtv, nullptr);
         imm->RSSetViewports(1, &vp);
         imm->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -350,12 +367,66 @@ bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
         imm->Draw(3, 0);
         ID3D11ShaderResourceView* nullSrv = nullptr; imm->PSSetShaderResources(0, 1, &nullSrv);
         imm->OMSetRenderTargets(0, nullptr, nullptr);
-        if (g_depthReversed < 0) DetectDepthDirection(imm, rw, rh);
+        if (g_depthReversed < 0) DetectDepthDirection(imm, sw, sh);
         g_cap.rw = rw; g_cap.rh = rh; g_cap.renderW = in.renderW; g_cap.renderH = in.renderH;
         g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset = in.reset;
         g_cap.valid = true;
         return true;
     });
+}
+
+// Automatic resolution: DLSS accepts a render size (subrect) only within the min..max range of the quality value the
+// feature was created with; outside it the evaluate fails with 0xBAD00005 (seen in the fake game: 768x432 in a Quality
+// feature for 1920x1080 output). This asks NGX for each quality value's range (logged once per output size) and picks
+// the highest-quality value whose range covers automatic resolution's lowest and highest render size; failing that,
+// among the values that reach the highest size, the one that goes lowest. Measured (fake game, 1920x1080 output,
+// driver 621.01): Quality, Balanced and Performance accept 960x540 .. 1920x1080, Ultra Performance only 640x360,
+// DLAA 1901x1069 .. 1920x1080 - so one feature covers 50 .. 100 %. The chosen range is reported to autores.cpp
+// (Dlss_AutoRange), which stays inside it; a size outside it is not evaluated (that frame keeps the game's TAA).
+static std::atomic<float> g_autoMinS{ 0.0f }, g_autoMaxS{ 0.0f };
+static std::atomic<unsigned> g_autoMinW{ 0 }, g_autoMaxW{ 0 }, g_autoMinH{ 0 }, g_autoMaxH{ 0 };
+bool Dlss_AutoRange(double* minScale, double* maxScale)
+{
+    const float a = g_autoMinS.load(), b = g_autoMaxS.load();
+    if (a <= 0 || b <= 0) return false;
+    *minScale = a; *maxScale = b;
+    return true;
+}
+static int AutoQuality(UINT ow, UINT oh)
+{
+    int tgt = 0, minPct = 50, maxPct = 100; double start = 1;
+    Overlay_AutoResConfig(&tgt, &minPct, &maxPct, &start);
+    static UINT cW = 0, cH = 0; static int cMin = -1, cMax = -1, cBest = NVSDK_NGX_PerfQuality_Value_MaxQuality;
+    if (cW == ow && cH == oh && cMin == minPct && cMax == maxPct) return cBest; // asked again only when something changed
+    cW = ow; cH = oh; cMin = minPct; cMax = maxPct;
+    auto px = [](UINT full, int pct) { return (UINT)(int)(full * pct / 100.0 + 0.5) & ~1u; };
+    const UINT needMinW = px(ow, minPct), needMaxW = px(ow, maxPct), needMinH = px(oh, minPct), needMaxH = px(oh, maxPct);
+    static const int order[] = { NVSDK_NGX_PerfQuality_Value_MaxQuality, NVSDK_NGX_PerfQuality_Value_Balanced, NVSDK_NGX_PerfQuality_Value_MaxPerf,
+                                 NVSDK_NGX_PerfQuality_Value_UltraPerformance, NVSDK_NGX_PerfQuality_Value_DLAA };
+    static UINT loggedW = 0, loggedH = 0;
+    const bool log = loggedW != ow || loggedH != oh;
+    loggedW = ow; loggedH = oh;
+    int best = -1, lowest = -1; UINT bestMin = 0, bestMax = 0, bestMinH = 0, bestMaxH = 0, lowMin = ~0u, lowMax = 0, lowMinH = 0, lowMaxH = 0, widest = 0;
+    for (int q : order) {
+        unsigned optW = 0, optH = 0, maxW = 0, maxH = 0, minW = 0, minH = 0; float sh = 0;
+        const NVSDK_NGX_Result r = NGX_DLSS_GET_OPTIMAL_SETTINGS(g_params, ow, oh, (NVSDK_NGX_PerfQuality_Value)q, &optW, &optH, &maxW, &maxH, &minW, &minH, &sh);
+        if (NVSDK_NGX_FAILED(r) || !minW || !maxW) { if (log) Log("DLSS: size range for quality %d at %ux%u not available (0x%08X)", q, ow, oh, (unsigned)r); continue; }
+        if (log) Log("DLSS: quality %d at %ux%u: optimal %ux%u, accepted %ux%u .. %ux%u", q, ow, oh, optW, optH, minW, minH, maxW, maxH);
+        // both sides: on ultrawide screens width and height ranges need not scale the same way
+        if (best < 0 && minW <= needMinW && maxW >= needMaxW && minH <= needMinH && maxH >= needMaxH) { best = q; bestMin = minW; bestMax = maxW; bestMinH = minH; bestMaxH = maxH; }
+        // fallback: reach the highest size (or as high as any value reaches), then go as low as possible
+        if (maxW > widest || (maxW == widest && minW < lowMin)) { lowest = q; lowMin = minW; lowMax = maxW; lowMinH = minH; lowMaxH = maxH; widest = maxW; }
+    }
+    if (best < 0 && lowest >= 0) { best = lowest; bestMin = lowMin; bestMax = lowMax; bestMinH = lowMinH; bestMaxH = lowMaxH; }
+    if (best < 0) { g_autoMinS = 0; g_autoMaxS = 0; g_autoMinW = 0; g_autoMaxW = 0; return cBest = NVSDK_NGX_PerfQuality_Value_MaxQuality; }
+    g_autoMinW = bestMin; g_autoMaxW = bestMax;
+    {   // the tighter of the two sides, a little inside for the engine's rounding
+        const float lo = (std::max)((float)bestMin / ow, (float)bestMinH / oh), hi = (std::min)((float)bestMax / ow, (float)bestMaxH / oh);
+        g_autoMinS = lo + 0.002f; g_autoMaxS = hi - 0.002f;
+    }
+    g_autoMinH = bestMinH; g_autoMaxH = bestMaxH;
+    if (log) Log("DLSS: automatic resolution uses quality %d (accepts %u..%u px wide; wanted %u..%u)", best, bestMin, bestMax, needMinW, needMaxW);
+    return cBest = best;
 }
 
 bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
@@ -371,8 +442,12 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
     const UINT ow = od.Width, oh = od.Height, rw = g_cap.rw, rh = g_cap.rh;
     DlssCalib cal{}; Overlay_GetDlssCalib(&cal);
     const int mode = Overlay_DlssMode();
-    const int quality = QualityFor(mode, (double)g_cap.renderW / ow);
-    const int preset = Overlay_DlssPresetValue();
+    // automatic resolution: one quality value for every size, so a size change does not re-create the feature
+    const bool autoRes = Overlay_AutoRes();
+    const int quality = autoRes ? AutoQuality(ow, oh) : QualityFor(mode, (double)g_cap.renderW / ow);
+    // NVIDIA's own choice depends on the quality value, which automatic resolution picks for its size range: keep the
+    // model NVIDIA's guide names for Quality (Transformer, preset K) instead, as the menu's default would give
+    const int preset = autoRes && Overlay_DlssPresetValue() == 0 ? 11 : Overlay_DlssPresetValue();
     const int sharpPct = Overlay_DlssSharpenPct();
     return InPrivateState(imm, preserve, [&]() -> bool {
         if (g_texOW != ow || g_texOH != oh || !g_out) {
@@ -408,6 +483,11 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         if (cal.flipJitX) jx = -jx;
         if (cal.flipJitY) jy = -jy;
         if (cal.noJitter) jx = jy = 0;
+        if (autoRes && g_autoMinW && (g_cap.renderW < g_autoMinW || g_cap.renderW > g_autoMaxW || g_cap.renderH < g_autoMinH || g_cap.renderH > g_autoMaxH)) {
+            static int logs = 0; // the engine reached a size this feature does not accept: no evaluate (it would fail)
+            if (logs++ < 10) Log("DLSS: render size %ux%u outside the automatic-resolution range %u..%u px wide - frame left to the game's TAA", g_cap.renderW, g_cap.renderH, g_autoMinW.load(), g_autoMaxW.load());
+            return false;
+        }
         NVSDK_NGX_D3D11_DLSS_Eval_Params ep{};
         ep.Feature.pInColor = g_color; ep.Feature.pInOutput = g_out;
         ep.pInDepth = g_depth; ep.pInMotionVectors = g_mv;
@@ -430,7 +510,7 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         static const char* const modeNames[] = { "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance", "Custom" };
         const int drv = Dlss_DriverOverridePreset();
         snprintf(g_status, sizeof(g_status), "DLSS active: %u x %u -> %u x %u (%s, %s%s%s)", g_cap.renderW, g_cap.renderH, ow, oh,
-                 modeNames[mode < 0 || mode > 5 ? 5 : mode], PresetName(drv ? drv : preset), reversed ? ", reversed depth" : "", sharpened ? ", sharpened" : "");
+                 autoRes ? "Automatic resolution" : modeNames[mode < 0 || mode > 5 ? 5 : mode], PresetName(drv ? drv : preset), reversed ? ", reversed depth" : "", sharpened ? ", sharpened" : "");
         return true;
     });
 }
