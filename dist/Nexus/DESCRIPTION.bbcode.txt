@@ -5,12 +5,19 @@ Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards), [b]AMD FSR
 [b]Author:[/b] convoyflare  |  [b]Source code:[/b] [url=https://github.com/convoyflare/gbf-relink-upscaler]github.com/convoyflare/gbf-relink-upscaler[/url]
 [b]See every mode side by side:[/b] [url=https://convoyflare.github.io/gbf-relink-upscaler-compare/]comparison page[/url] (every upscaler, quality level and DLSS preset from the same moment; drag the divider, zoom in to the pixel)
 
+[size=4][b]Will it work on my PC?[/b][/size]
+Copy 5 files, start the game, done: the mod picks the right upscaler for your graphics card by itself. If it cannot run on your PC, the game keeps its own picture and the mod's menu tells you why. To go back, delete the files.
+[color=#6fcf73][b]TESTED[/b][/color] = I used it in the real game on my PC (RTX 5070 Ti, 4K). [color=#ff9900][b]EXPERIMENTAL[/b][/color] = you can use it, but I don't have the hardware to test it, or it is new and has had little testing.
+[list]
+[*][b]NVIDIA RTX (20 series or newer):[/b] you get DLSS. [color=#6fcf73][b]TESTED[/b][/color] on an RTX 5070 Ti; other RTX cards not tested.
+[*][b]NVIDIA GTX:[/b] you get FSR 3.1. [color=#ff9900][b]EXPERIMENTAL[/b][/color], I don't have this card.
+[*][b]AMD Radeon:[/b] you get FSR 4 on the cards AMD supports it on, otherwise FSR 3.1. [color=#ff9900][b]EXPERIMENTAL[/b][/color], I don't have this card.
+[*][b]Intel Arc:[/b] you get FSR 3.1, and you can choose XeSS. [color=#ff9900][b]EXPERIMENTAL[/b][/color], I don't have this card.
+[*][b]Steam Deck / Linux:[/b] you get a built-in FSR 3.1 (DLSS on NVIDIA RTX cards needs one more launch option, see Installation). [color=#ff9900][b]EXPERIMENTAL[/b][/color], never tried there.
+[/list]
+The full list of features is under "Test status" below.
+
 [b]New in v22.0:[/b] a menu with tabs, nine more menu languages (machine translated), automatic resolution ([color=#ff9900]EXPERIMENTAL[/color]), optional frame generation ([color=#ff9900]EXPERIMENTAL[/color], separate download), preset K as the Automatic DLSS model on RTX 20 / 30 cards, a separate sharpening strength for moving parts, FSR "Reduce ghosting" and a frame-time graph. Fixed: at some screen resolutions an XeSS level ran one of Intel's lower settings. Updating from v20.3 or v20.4: only [i]dinput8.dll[/i] has changed.
-[b]New in v20.4:[/b] choice of DLSS model (CNN, Transformer, Transformer 2), a warning when the NVIDIA app overrides it, a "Save a problem report" button, Ctrl+F8 screenshots of every mode, and the comparison page above.
-[b]Correction:[/b] my DLSS tests and screenshots up to v20.3 all ran DLSS preset M, because a DLSS override was set in the NVIDIA app on my PC. The v20.3 description said preset K was tested: that was wrong. Every preset has now been tested with the override off.
-[b]v20.3:[/b] Intel XeSS, DLSS sharpening, 16x anisotropic filtering, a frame rate limit, NVIDIA Reflex and AMD Anti-Lag 2 for lower input latency, the upscaler's GPU time in the menu, a help popup for every option, and a bigger text size and high-contrast colours for the menu. All new options are off by default. Features that couldn't be tested are marked [color=#ff9900]EXPERIMENTAL[/color] in the menu.
-[b]v20.2:[/b] fixed the game crashing a few seconds after launch with NVIDIA Smooth Motion turned on.
-[b]v20.1:[/b] DLSS / FSR now work together with ReShade (nothing to set up, see "ReShade" below), and the menu key can be changed (see "Change the menu key").
 
 [quote][b]Before you report a problem:[/b]
 [list]
@@ -39,8 +46,8 @@ Replaces the game's own upscaler with [b]NVIDIA DLSS[/b] (RTX cards), [b]AMD FSR
 [*][b]Automatic by default[/b]: DLSS on NVIDIA RTX cards, FSR on other GPUs. If neither can run, the game keeps its own anti-aliasing.
 [*][b]The game's own options stay available[/b]: its TAA at any render scale, or anti-aliasing off.
 [*][b]Texture detail kept at lower render scales[/b] (mip bias, on by default).
-[*][b]F8 comparison screenshots[/b]: saves the same view with each upscaler to [i]relink_shots[/i], so you can judge on your own screen. [b]Ctrl+F8[/b] (new) saves every upscaler, quality level and DLSS model preset in one go (45 images, about 3 minutes; open the game's Photo Mode first, Esc then Tab, to freeze the scene). [b]Shift+F8[/b] also saves sharpening 50 / 100 %, mip bias off and 16x filtering. Each run also writes a list of what really ran for every image (new).
-[*][b]Save a problem report[/b] (new): one button in the menu writes a single file with everything a report needs.
+[*][b]F8 comparison screenshots[/b]: saves the same view with each upscaler to [i]relink_shots[/i], so you can judge on your own screen. [b]Ctrl+F8[/b] saves every upscaler, quality level and DLSS model preset in one go (45 images, about 3 minutes; open the game's Photo Mode first, Esc then Tab, to freeze the scene). [b]Shift+F8[/b] also saves sharpening 50 / 100 %, mip bias off and 16x filtering. Each run also writes a list of what really ran for every image.
+[*][b]Save a problem report[/b]: one button in the menu writes a single file with everything a report needs.
 [/list]
 At Performance, the game renders 1920 x 1080 for a 4K screen: a quarter of the pixels. How many frames per second that gains depends on your GPU and scene; no numbers are claimed here.
 
@@ -57,7 +64,7 @@ At Performance, the game renders 1920 x 1080 for a 4K screen: a quarter of the p
 [b]Other tools:[/b] NVIDIA DLSS Frame Generation and AMD FSR Frame Generation only exist for DirectX 12 and Vulkan games, and this game uses DirectX 11. Tools that add frames from outside the game do work together with the mod. Use only one kind of frame generation at a time:
 [list]
 [*][b]Lossless Scaling[/b] (a paid app on Steam): [color=#6fcf73]tested[/color] with LSFG 4.0 at 2x. With the game capped at 60 fps by the mod, Lossless Scaling put out 120 frames per second, measured; DLSS kept working and the mod's menu still worked through it. Set Lossless Scaling's own scaling to Off and let this mod do the upscaling.
-[*][b]NVIDIA Smooth Motion[/b] (NVIDIA app / driver setting, on the RTX cards NVIDIA offers it on): [color=#6fcf73]tested[/color] (with v20.2).
+[*][b]NVIDIA Smooth Motion[/b] (NVIDIA app / driver setting, on the RTX cards NVIDIA offers it on): [color=#6fcf73]tested[/color].
 [*][b]AMD Fluid Motion Frames (AFMF)[/b] (Radeon driver setting): [color=#ff9900]not tested[/color].
 [/list]
 
@@ -80,52 +87,45 @@ The FSR images use AMD's runtime on an NVIDIA card, which offers FSR 3.1.6. FSR 
 
 [line]
 [size=4][b]Test status[/b][/size]
-All testing was done by me on [b]one PC[/b]: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160 at 120 Hz, current Steam build of the game. Features I couldn't test are marked [color=#ff9900]EXPERIMENTAL[/color] in the menu. [b]Anything not listed under "Tested in the game" has not been tested, and there is no guarantee it works.[/b]
+Everything was tested by me on [b]one PC[/b]: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, current Steam build of the game. [b]Anything not listed as tested has not been tested, and there is no guarantee it works.[/b] Some tests were done with earlier versions of the mod and not repeated with v22.0.
 
-[color=#6fcf73][b]Tested in the game[/b][/color] (on that PC)
+[color=#6fcf73][b]TESTED[/b][/color] in the real game
 [list]
-[*][b]DLSS:[/b] DLAA, Quality, Balanced, Performance and Ultra Performance; DLSS sharpening 0, 50 and 100 %. [b]Models, with the NVIDIA app override off:[/b] all six presets (CNN E and F, Transformer K and J, Transformer 2 M and L) at every quality level in the Ctrl+F8 screenshots, each confirmed by the mod's image list; GPU time measured for all six at Quality and for E, K, M and L at Ultra Performance.
-[*][b]NVIDIA app override warning[/b], with the override on: the menu named the preset the driver forced (M).
-[*][b]FSR:[/b] the built-in FSR 3.1.4 at every quality level, and AMD's runtime (FSR 3.1.6); the game's own TAA and upscaling.
-[*][b]Intel XeSS[/b] (on the NVIDIA card): Ultra Quality, 1440p to 4K, over 6,000 frames with no failures; all five levels in the Ctrl+F8 screenshots.
-[*][b]16x anisotropic filtering[/b] and the texture mip bias.
-[*][b]Frame rate limit:[/b] 60 fps held at 16.67 ms per frame.
-[*][b]NVIDIA Reflex:[/b] On and On + Boost, confirmed by the driver, including the latency markers (the driver returned its latency report); turning it off hands the limit back to the mod.
-[*][b]Menu:[/b] the help popups, text size 150 % and 200 %, the High contrast colours, and the menu staying inside the screen when dragged to the corners.
-[*][b]F8, Shift+F8 and Ctrl+F8 comparison screenshots, upscaler GPU time, the problem report[/b] (your Windows user name and folder were removed from it).
-[*][b]ReShade 6.7.3[/b] as [i]dxgi.dll[/i], with DLSS Performance and MXAO + Vibrance + LumaSharpen.
-[*][b]NVIDIA Smooth Motion[/b] on and off (Steam overlay on), with v20.2.
-[*][b]Lossless Scaling 3.3[/b], frame generation LSFG 4.0 at 2x: 60 fps from the game became 120 fps out of Lossless Scaling (measured), with DLSS running and the menu usable.
-[*][b]Frame generation[/b] ([color=#ff9900]EXPERIMENTAL[/color]): at 4K with DLSS Performance, about 11 minutes with the title screen, a town and a boss fight, the Steam overlay, Alt+Tab, full screen, and a window at 2560x1440: 59 frames per second drawn, 118 shown, no fault in the log.
-[*][b]MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5[/b] (RTSS at its default settings): no crash; the menu, upscalers, F8 screenshots, frame rate limit and Reflex worked.
-[*][b]Ultimate ASI Loader 10.1.2[/b], both ways: this mod as [i]relink_upscaler.asi[/i], and this mod as [i]dinput8.dll[/i] next to the loader installed as [i]winmm.dll[/i].
-[*][b]Game update safety switch[/b], with a simulated game update (see "Game updates").
+[*][b]DLSS:[/b] every quality level and all six model presets, with the NVIDIA app override off; sharpening; the warning when the NVIDIA app overrides the model.
+[*][b]FSR 3.1[/b] on the NVIDIA card: AMD's runtime (FSR 3.1.6) and the built-in FSR 3.1.4.
+[*][b]Intel XeSS[/b] on the NVIDIA card: all levels.
+[*][b]Sharpening while moving[/b] with DLSS, the built-in FSR and XeSS.
+[*][b]16x anisotropic filtering[/b] (sharper floors and walls) and the texture mip bias.
+[*][b]Frame rate limit[/b], and [b]NVIDIA Reflex[/b] (switched on and confirmed by the driver; the input delay itself was not measured).
+[*][b]The menu:[/b] tabs, help popups, text size, colours, frame-time graph, F8 / Shift+F8 / Ctrl+F8 screenshots, the problem report. English, German, French, Japanese, Korean and Simplified Chinese were seen in the game, the other languages only in a test program.
+[*][b]Together with:[/b] ReShade 6.7.3, NVIDIA Smooth Motion, Lossless Scaling 3.3 (LSFG 4.0 at 2x), MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5 (default settings), the Steam overlay, Ultimate ASI Loader 10.1.2.
 [/list]
 
-[color=#ff9900][b]Tested only in a test program, not in the game[/b][/color]
+[color=#ff9900][b]EXPERIMENTAL[/b][/color] because I don't have the hardware
 [list]
-[*][b]FSR 3.1 and Intel XeSS on an AMD Radeon GPU[/b] (the integrated graphics of a Ryzen 7 7800X3D).
-[*][b]AMD Anti-Lag 2:[/b] only on that integrated GPU, whose driver doesn't offer it. The mod correctly reports it as unavailable and uses its own frame rate limit instead. [b]Anti-Lag 2 has never been seen running.[/b]
-[*][b]Input delay with frame generation[/b]: about 10 ms more than plain 59 fps, on the RTX 5070 Ti.
-[*][b]The built-in FSR under DXVK[/b] (the Vulkan layer Proton uses), on Windows.
-[/list]
-
-[color=#ff9900][b]Not tested[/b][/color]
-[list]
-[*][b]FSR 4[/b] (needs a supported Radeon card).
-[*][b]Intel XeSS in the game on AMD or Intel graphics cards.[/b]
-[*][b]Frame generation[/b] on AMD and Intel cards and on other NVIDIA cards, with HDR or ReShade, and in long sessions.
+[*][b]FSR 4[/b] (needs a Radeon card AMD supports it on): never seen running.
+[*][b]AMD Anti-Lag 2[/b] (needs a Radeon RX 5000 or newer): never seen running.
+[*][b]Everything on AMD and Intel graphics cards.[/b] FSR 3.1 and XeSS ran on the integrated AMD graphics of my processor, but only in a test program, not in the game.
+[*][b]NVIDIA cards other than the RTX 5070 Ti[/b], including the lighter DLSS model that RTX 20 / 30 cards get.
+[*][b]Steam Deck and Linux (Proton).[/b] The built-in FSR ran on Windows under DXVK, the graphics layer Proton uses, in a test program only.
+[*][b]Ultrawide screens and screens above 4K:[/b] never tried in the game.
 [*][b]AMD Fluid Motion Frames (AFMF).[/b]
-[*][b]AMD Anti-Lag 2 running[/b] (needs a Radeon RX 5000 or newer card).
-[*][b]Any AMD or Intel graphics card in the game[/b], and any NVIDIA card other than the RTX 5070 Ti.
-[*][b]Linux, Steam Deck and Proton.[/b]
-[*][b]Screen resolutions other than 3840 x 2160[/b] for the v20.3 and v20.4 features.
-[*][b]The problem report's "Show in folder" button.[/b]
-[*][b]Image quality differences between the DLSS models[/b]: not judged by me. See the comparison page and judge for yourself.
-[*][b]RivaTuner's own frame rate limiter[/b] used together with this mod's limit, and RTSS's "Use Microsoft Detours API hooking" option.
-[*][b]Other ReShade versions and setups[/b], and any other mod or tool not listed above.
-[*][b]A real game update[/b] (none has been released since the mod came out).
-[*][b]Input latency in the game[/b]: there is no equipment here to measure it, so no latency figures are claimed for Reflex or Anti-Lag 2.
+[/list]
+
+[color=#ff9900][b]EXPERIMENTAL[/b][/color] because it is new
+[list]
+[*][b]Frame generation:[/b] about 11 minutes in the game (title screen, a town, a boss fight, Steam overlay, Alt+Tab, full screen, a window at 2560x1440): 59 frames per second drawn, 118 shown, no fault in the log. Not tested: HDR, ReShade, long sessions. The extra input delay (about 10 ms compared with plain 59 fps) was measured in a test program.
+[*][b]Automatic resolution:[/b] tried with DLSS in a town and one fight, and briefly with FSR.
+[*][b]FSR "Reduce ghosting":[/b] I could see no clear difference in the game.
+[/list]
+
+[b]Also not tested:[/b]
+[list]
+[*]A real game update (none has been released since the mod came out). The safety switch was tested with a simulated one.
+[*]RivaTuner's own frame rate limiter together with this mod's limit, and RTSS's "Use Microsoft Detours API hooking" option.
+[*]Other ReShade versions and setups, and any other mod or tool not listed above.
+[*]The problem report's "Show in folder" button.
+[*]Which DLSS model looks best: not judged by me. See the comparison page and judge for yourself.
 [/list]
 
 [b]Known limits:[/b]
@@ -211,6 +211,13 @@ Provided as is. Updates for future game patches are not guaranteed.
 [b]Easiest way to report a problem:[/b] in the game, open the menu, go to the [b]Help[/b] tab and press [b]Save a problem report[/b]. Attach the file it writes ([i]relink_hook_report.txt[/i] in the game folder). It contains the logs, your mod settings and your graphics card; your Windows user name, user folder and computer name are removed from it.
 [b]Logs and reporting problems:[/b] the mod always writes [i]relink_hook.log[/i] in the game folder. It is capped (about 30 KB for a normal session; the two log files together never exceed 1 MB), and each launch replaces it; the session before is kept as [i]relink_hook.prev.log[/i].
 To report a problem, attach [i]relink_hook.log[/i] (and [i]relink_hook.prev.log[/i] if the game crashed and you restarted it). Say what you saw and when, list the other mods and tools you use (and whether the problem still happens without them), and with ReShade also attach [i]ReShade.log[/i]. The log contains your GPU, driver and Windows/Proton version, the names of other DLL/ASI files in the game folder, and the game folder path, which may include your user name.
+
+[size=4][b]Older versions[/b][/size]
+[b]New in v20.4:[/b] choice of DLSS model (CNN, Transformer, Transformer 2), a warning when the NVIDIA app overrides it, a "Save a problem report" button, Ctrl+F8 screenshots of every mode, and the comparison page above.
+[b]Correction:[/b] my DLSS tests and screenshots up to v20.3 all ran DLSS preset M, because a DLSS override was set in the NVIDIA app on my PC. The v20.3 description said preset K was tested: that was wrong. Every preset has now been tested with the override off.
+[b]v20.3:[/b] Intel XeSS, DLSS sharpening, 16x anisotropic filtering, a frame rate limit, NVIDIA Reflex and AMD Anti-Lag 2 for lower input latency, the upscaler's GPU time in the menu, a help popup for every option, and a bigger text size and high-contrast colours for the menu. All new options are off by default. Features that couldn't be tested are marked [color=#ff9900]EXPERIMENTAL[/color] in the menu.
+[b]v20.2:[/b] fixed the game crashing a few seconds after launch with NVIDIA Smooth Motion turned on.
+[b]v20.1:[/b] DLSS / FSR now work together with ReShade (nothing to set up, see "ReShade" below), and the menu key can be changed (see "Change the menu key").
 
 [size=4][b]How this was made[/b][/size]
 [b][color=#ff9900]AI-assisted.[/color][/b] The mod was written with an AI coding assistant (Claude, by Anthropic), directed and play-tested by convoyflare. It has been tested [b]only[/b] on one Windows 11 PC with an NVIDIA RTX 5070 Ti. It may work on other PCs, AMD and Intel GPUs, Linux and Steam Deck, but none of those are tested or guaranteed, and they will not be tested.

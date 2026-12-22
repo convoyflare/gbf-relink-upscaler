@@ -22,6 +22,62 @@ The main download is the mod's own `dinput8.dll` plus NVIDIA's, AMD's and Intel'
 
 ## Versions and features
 
+### Will it work on my PC?
+
+Copy the files, start the game, done: the mod picks the right upscaler for your graphics card by itself. All testing was done on one PC (Windows 11, NVIDIA RTX 5070 Ti, 4K screen), so "not tested" means exactly that: it may well work, but nobody has checked it here.
+
+| Your graphics card | What you get | Tested? |
+|---|---|---|
+| **NVIDIA RTX** (20 series or newer) | DLSS. FSR and XeSS can be chosen too | ✅ **Tested** on an RTX 5070 Ti. Other RTX cards: not tested |
+| **NVIDIA GTX** | FSR 3.1. XeSS can be chosen if the card supports it | 🧪 **Experimental:** I don't have this card |
+| **AMD Radeon** | FSR: FSR 4 on the cards AMD supports it on, otherwise FSR 3.1. XeSS can be chosen if the card supports it | 🧪 **Experimental:** I don't have this card |
+| **Intel Arc** | FSR 3.1. XeSS can be chosen too | 🧪 **Experimental:** I don't have this card |
+| **Steam Deck / Linux** | A built-in FSR 3.1. DLSS on NVIDIA RTX cards needs one more launch option (see Installation) | 🧪 **Experimental:** never tried on a Steam Deck or Linux |
+
+If the upscaler cannot run on your PC, the game keeps its own picture and the mod's menu tells you why. To go back, delete the mod's files.
+
+### What is tested, and what is experimental?
+
+- ✅ **Tested:** used in the real game on my PC (RTX 5070 Ti, 4K).
+- 🧪 **Experimental:** you can use it, but either I don't have the hardware for it, or it is new and has had little testing.
+
+Some tests were done with earlier versions of the mod and not repeated with v22.0.
+
+| Feature | In plain words | Status |
+|---|---|---|
+| **DLSS** | NVIDIA's upscaler: more frames per second at a similar picture | ✅ Tested: every quality level and all six model presets |
+| **DLSS model chosen for RTX 20 / 30** | Uses the lighter model on older RTX cards | 🧪 Experimental: I don't have these cards |
+| **FSR 3.1** | AMD's upscaler, for any modern card | ✅ Tested on the NVIDIA card. 🧪 Experimental on AMD and Intel cards |
+| **FSR 4** | AMD's newest upscaler, for newer Radeon cards | 🧪 Experimental: never seen running, needs a Radeon card AMD supports it on |
+| **XeSS** | Intel's upscaler, works on most cards of the last few years | ✅ Tested on the NVIDIA card. 🧪 Experimental on AMD and Intel cards |
+| **Automatic resolution** | Lowers the resolution by itself when the game gets slow | 🧪 Experimental: tried in the game with DLSS (town and one fight) and briefly with FSR |
+| **Frame generation** (optional download) | Adds a picture between every two the game draws. Looks smoother, controls do not get faster | 🧪 Experimental: played for about 11 minutes on the RTX 5070 Ti. Other cards, HDR, ReShade and long sessions: not tested |
+| **Sharpening** | Makes the picture crisper | ✅ Tested with DLSS. The separate strength for moving parts ran with DLSS, the built-in FSR and XeSS |
+| **FSR "Reduce ghosting"** | Meant to reduce trails behind moving things | 🧪 Experimental: no clear difference seen in the game |
+| **16x texture filtering** | Sharper floors and walls | ✅ Tested |
+| **Frame rate limit** | Keeps the frame rate at a number you choose | ✅ Tested |
+| **NVIDIA Reflex** | Less delay between pressing a button and seeing it | ✅ Tested: switched on and confirmed by the driver. The delay itself was not measured |
+| **AMD Anti-Lag 2** | The same for newer Radeon cards | 🧪 Experimental: never seen running, needs a Radeon RX 5000 or newer |
+| **Menu, frame-time graph, F8 screenshots, problem report** | Press Insert in the game | ✅ Tested |
+| **Menu languages** | The ten languages the game has | Machine translated, not checked by native speakers |
+| **4K screen** | 3840 x 2160 | ✅ Tested |
+| **Other screens** | 1440p, ultrawide, larger than 4K | 🧪 Experimental: only frame generation was tried in a 2560 x 1440 window. Ultrawide and larger than 4K: never tried in the game |
+
+| Used together with | Status |
+|---|---|
+| **ReShade** 6.7.3 | ✅ Tested |
+| **NVIDIA Smooth Motion** | ✅ Tested |
+| **Lossless Scaling** 3.3 (LSFG 4.0 at 2x) | ✅ Tested |
+| **MSI Afterburner** 4.6.6 with **RivaTuner** 7.3.5 | ✅ Tested at RivaTuner's default settings |
+| **Steam overlay** | ✅ Tested |
+| **Ultimate ASI Loader** 10.1.2 | ✅ Tested |
+| **AMD Fluid Motion Frames** | 🧪 Not tested: needs a Radeon card |
+| Any other mod or tool | Not tested |
+
+[INSTALL.md](INSTALL.md) lists what exactly was checked, under "Tested and known to work".
+
+### Features in detail
+
 > **New in v22.0:** a menu with tabs, nine more menu languages, automatic resolution, optional frame generation, preset K as the Automatic DLSS model on RTX 20 / 30 cards, a separate sharpening strength for moving parts, FSR "Reduce ghosting", a frame-time graph, and frame counting for Smooth Motion. XeSS levels now run the Intel setting they are named after.
 
 - **DLSS** on NVIDIA RTX GPUs (default on those cards), with a choice of model: Automatic (NVIDIA's default; preset K on RTX 20 / 30 cards and with automatic resolution), CNN, Transformer or Transformer 2, two presets each. The menu says when a DLSS override in the NVIDIA app replaces that choice.
@@ -71,7 +127,7 @@ Delete the 5 files above (and `libxess_fg.dll` and `libxell.dll` if you added th
 
 ## Compatibility and known limitations
 
-- **Tested on:** one PC with Windows 11 and an NVIDIA GeForce RTX 5070 Ti, with ReShade 6.7.3, Ultimate ASI Loader 10.1.2, NVIDIA Smooth Motion, Lossless Scaling 3.3 (LSFG 4.0 at 2x) and MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5 (default settings). NVIDIA Reflex and XeSS were tested on that card. Frame generation was tested on it at 4K for about 11 minutes in the game (59 frames per second drawn, 118 shown). AMD Anti-Lag 2 was only tested on an AMD integrated GPU whose driver does not offer it, so it has not been seen running. Anything not listed is untested, including other GPUs, XeSS and frame generation on AMD or Intel GPUs, frame generation with HDR, ReShade, the Steam overlay or in long sessions, FSR 4, AMD Fluid Motion Frames, and Linux / Steam Deck.
+- **Tested on:** one PC with Windows 11 and an NVIDIA GeForce RTX 5070 Ti, at 4K. See [What is tested, and what is experimental?](#what-is-tested-and-what-is-experimental) above. Anything not listed there is untested.
 - **Conflicts with:** other upscaler or anti-aliasing mods (DLSS/FSR/XeSS swappers, TAA replacements).
 - **Game updates:** after an update that changes the game's executable, DLSS / FSR switch themselves off until the mod is updated. The game keeps working with its own anti-aliasing.
 - **Online play:** the mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. While the game runs, it redirects some of the game's graphics calls and changes some of its settings in memory (for example the render resolution). It works in online co-op. Cygames hasn't published a policy on mods for this game, so use it online at your own risk.

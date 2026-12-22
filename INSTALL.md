@@ -158,6 +158,8 @@ The mod always writes `relink_hook.log` in the game folder, so a log exists when
 
 ## Tested and known to work
 
+A short overview is in the README and on the mod page. This is the detailed list.
+
 Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam build of the game. On that PC, in the game:
 
 - DLSS and FSR (AMD's runtime), the menu, settings saving, comparison screenshots (F8).
@@ -171,6 +173,8 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 - **16x anisotropic filtering**, NVIDIA Reflex latency markers (the driver returned its latency report), the help popups, menu text size 150% and 200%, the High contrast colours, the menu staying inside the screen when dragged to its corners, and Shift+F8.
 - **Lossless Scaling 3.3** (LSFG 4.0, 2x): see "Other frame generation tools" above.
 - **Frame generation** (experimental): at 4K with DLSS Performance, about 11 minutes with the title screen, a town and a boss fight, the Steam overlay, Alt+Tab, full screen, and a window at 2560x1440: 59 frames per second drawn, 118 shown, no fault in the log. Input delay was measured only in a test program, not in the game. Not tested: AMD and Intel cards, other NVIDIA cards, HDR, ReShade, long sessions.
+- **Automatic resolution** (experimental): with DLSS in a town and one fight, and briefly with the built-in FSR and AMD's FSR runtime. **Sharpening while moving:** ran without errors with DLSS, the built-in FSR and XeSS; not tried in the game with AMD's FSR runtime. **FSR "Reduce ghosting":** no clear difference seen in the game.
+- **Menu with tabs, frame-time graph, languages:** used in the game. English, German, French, Japanese, Korean and Simplified Chinese were seen there; Spanish, Italian, Portuguese (Brazil) and Traditional Chinese only in a test program.
 - **AMD Anti-Lag 2:** only on an AMD integrated GPU (Ryzen 7000, 2 compute units) whose driver does not offer it. The mod reported it as not available and used its own limiter. Anti-Lag 2 actually running has **not** been tested (no Radeon graphics card here).
 - **Ultimate ASI Loader 10.1.2**, both ways: the loader as `dinput8.dll` with this mod as `relink_upscaler.asi`, and the loader as `winmm.dll` with this mod as `dinput8.dll`.
 
