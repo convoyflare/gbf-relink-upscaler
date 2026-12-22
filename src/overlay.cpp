@@ -48,6 +48,7 @@ struct Settings {
     int fsrMode = kDlssQuality;
     int fsrCustomPct = 67;
     int fsrSharpPct = 0;
+    int fsrGhost = 0;                     // Reduce ghosting: 0 off .. 3 high (FSR shading-change scale 1, 2, 4, 8)
     char fsrVersion[48] = "auto";
     int fsrSrgb = 1;
     int fsrBackend = 0;                 // kFsrBackend*
@@ -257,11 +258,13 @@ static void SaveSettings()
         "backend=%s\n"
         "; sharpening 0 (off) .. 100\n"
         "sharpening=%d\n"
+        "; reduce ghosting 0 (off, AMD's default) .. 3 (high): FSR 3.1 shading-change scale 1, 2, 4, 8\n"
+        "reduce_ghosting=%d\n"
         "; 1: the colour input is gamma-encoded (default), 0: linear\n"
         "srgb_input=%d\n"
         "; camera guesses used by FSR's disocclusion checks (the engine's values are not read yet)\n"
         "camera_near=%.3f\ncamera_far=%.1f\ncamera_fov_deg=%.1f\n",
-        kFsrModeKeys[g_set.fsrMode], g_set.fsrCustomPct, g_set.fsrVersion, kFsrBackendKeys[g_set.fsrBackend], g_set.fsrSharpPct, g_set.fsrSrgb,
+        kFsrModeKeys[g_set.fsrMode], g_set.fsrCustomPct, g_set.fsrVersion, kFsrBackendKeys[g_set.fsrBackend], g_set.fsrSharpPct, g_set.fsrGhost, g_set.fsrSrgb,
         g_set.camNear, g_set.camFar, g_set.fovDeg);
     fprintf(f,
         "[xess]\n"
@@ -366,6 +369,7 @@ void Overlay_Init()
         g_set.fsrCustomPct = Clamp((int)GetPrivateProfileIntA("fsr", "custom_percent", 67, path), 33, 100);
         GetPrivateProfileStringA("fsr", "version", "auto", g_set.fsrVersion, sizeof(g_set.fsrVersion), path);
         g_set.fsrSharpPct = Clamp((int)GetPrivateProfileIntA("fsr", "sharpening", 0, path), 0, 100);
+        g_set.fsrGhost = Clamp((int)GetPrivateProfileIntA("fsr", "reduce_ghosting", 0, path), 0, 3);
         g_set.fsrSrgb = GetPrivateProfileIntA("fsr", "srgb_input", 1, path) != 0;
         GetPrivateProfileStringA("fsr", "backend", "auto", v, sizeof(v), path);
         g_set.fsrBackend = KeyIndex(v, kFsrBackendKeys, 3, kFsrBackendAuto);
@@ -474,6 +478,8 @@ void Overlay_GetFsrSettings(FsrSettings* o)
     o->mode = s.fsrMode; o->sharpenPct = s.fsrSharpPct; o->srgb = s.fsrSrgb != 0;
     strncpy_s(o->version, s.fsrVersion, _TRUNCATE);
     o->backend = s.fsrBackend;
+    static const float kScs[4] = { 1.0f, 2.0f, 4.0f, 8.0f };
+    o->shadingChangeScale = kScs[Clamp(s.fsrGhost, 0, 3)];
     o->camNear = s.camNear; o->camFar = s.camFar; o->fovDeg = s.fovDeg;
 }
 
@@ -1272,6 +1278,18 @@ static void DrawMenu(const HookStatus& hs)
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::SliderInt("Sharpening", &g_set.fsrSharpPct, 0, 100, g_set.fsrSharpPct ? "%d%%" : "off");
         Help(kSharpHelp);
+        {   static const char* const ghost[] = { "Off (AMD's default)", "Low", "Medium", "High" };
+            ImGui::SetNextItemWidth(320 * s);
+            changed |= ImGui::Combo("Reduce ghosting", &g_set.fsrGhost, ghost, 4);
+            Help("Makes FSR 3.1 react more strongly where it sees colours change between frames, so it keeps less of "
+                 "older frames there (AMD's \"shading change scale\": Low 2x, Medium 4x, High 8x).\n\n"
+                 "Try it if you see trails behind moving things.\n\n"
+                 "Measured in a test scene, not in the game: High clearly shortened the trail behind a large bright "
+                 "block on a still background, helped less when the background moved too, and did not help behind a "
+                 "thin, slow, digit-sized shape (it left a little more trail). No extra shimmer was measured. "
+                 "In one fight no clear difference was visible. Damage numbers and name tags are drawn after upscaling, so "
+                 "this setting does not change them. Made for FSR 3.1; whether FSR 4 uses it is not tested.");
+        }
         bool srgb = g_set.fsrSrgb != 0;
         if (ImGui::Checkbox("Colour input is gamma-encoded (default on)", &srgb)) { g_set.fsrSrgb = srgb; changed = true; }
         Help("Technical setting: leave it on. Only turn it off if colours look wrong with FSR.");
@@ -1409,7 +1427,7 @@ static void DrawMenu(const HookStatus& hs)
 
     if (changed) {
         g_set.customPct = Clamp(g_set.customPct, 33, 100); g_set.taaPct = Clamp(g_set.taaPct, 33, 100);
-        g_set.fsrCustomPct = Clamp(g_set.fsrCustomPct, 33, 100); g_set.fsrSharpPct = Clamp(g_set.fsrSharpPct, 0, 100);
+        g_set.fsrCustomPct = Clamp(g_set.fsrCustomPct, 33, 100); g_set.fsrSharpPct = Clamp(g_set.fsrSharpPct, 0, 100); g_set.fsrGhost = Clamp(g_set.fsrGhost, 0, 3);
         g_set.dlssSharpPct = Clamp(g_set.dlssSharpPct, 0, 100);
         g_set.menuTextPct = Clamp(g_set.menuTextPct, 75, 200); g_set.menuTheme = Clamp(g_set.menuTheme, 0, 3);
         g_set.xessCustomPct = Clamp(g_set.xessCustomPct, 33, 100); g_set.xessSharpPct = Clamp(g_set.xessSharpPct, 0, 100);

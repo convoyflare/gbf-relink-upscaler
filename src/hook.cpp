@@ -2841,6 +2841,7 @@ static void BenchTick()
     prev = k;
     {   static bool autoDone = false; wchar_t ev[8];
         if (!autoDone && g_nTaa.load() >= 30) { autoDone = true; if (DevEnv(L"RELINK_TEST_BENCH", ev, 8) && _wtoi(ev) > 0) { segMs = (ULONGLONG)_wtoi(ev) * 1000; start = true; } } }
+#ifdef RELINK_DEV
     {   // or a file relink_bench.go in the game folder (deleted when seen): for automated runs where Shift+F9 can't be sent
         static ULONGLONG lastPoll = 0;
         if (step < 0 && now - lastPoll >= 500) {
@@ -2852,6 +2853,7 @@ static void BenchTick()
                 DeleteFileW(p); start = true; Log("benchmark: started by relink_bench.go");
             }
         } }
+#endif
     if (start && step < 0) {
         if (g_seqBusy.exchange(true)) { Log("benchmark: another capture sequence is running"); return; }
         for (auto& a : acc) a = Acc{};

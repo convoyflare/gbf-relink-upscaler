@@ -11,7 +11,7 @@ function Run-Case([string]$Name, [string]$Ini, [hashtable]$Env, [string[]]$Expec
     $log = Join-Path $Dir 'relink_hook.log'
     if (Test-Path $log) { Remove-Item $log }
     Remove-Item (Join-Path $Dir 'relink_bench.txt') -ErrorAction SilentlyContinue
-    foreach ($k in 'FAKE_DYN', 'RELINK_TEST_MAXIN', 'RELINK_TEST_BENCH', 'JIT_OUT') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+    foreach ($k in 'FAKE_DYN', 'RELINK_TEST_MAXIN', 'RELINK_TEST_BENCH', 'JIT_OUT', 'FAKE_GHOST', 'FAKE_GHOST_SHAPE', 'FAKE_PAN', 'FAKE_STRIP') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
     $env:FAKE_ADAPTER = $nv; $env:FAKE_PRESENT_SYNC = '0'; $env:RELINK_TEST_FRAMES = $Frames
     foreach ($k in $Env.Keys) { Set-Item "Env:$k" $Env[$k] }
     if ($Out) { New-Item -ItemType Directory -Force $Out | Out-Null; Get-ChildItem $Out -Filter *.raw | Remove-Item; $env:JIT_OUT = $Out }
@@ -59,6 +59,18 @@ foreach ($c in @(@('img_dlss_manual', $dl, @{}), @('img_dlss_auto', ($dl + $auto
                  @('img_fsr_auto', $fa, @{ RELINK_TEST_MAXIN = '1' }))) {
     $o = Join-Path $Dir $c[0]
     $null = Run-Case $c[0] $c[1] $c[2] @() $bad '400' $o
+    & python -I $py $o 25 any-shift
+    if ($LASTEXITCODE -ne 0) { $fail++ }
+}
+# 6b. FSR "Reduce ghosting" (shading-change scale): the value reaches both FSR paths (AMD runtime accepts it, the
+#     built-in port logs it) and the image still matches. No-regression checks only: the fake scene is static, so they
+#     do not show whether the setting reduces ghosting.
+foreach ($c in @(@('img_fsr_amd_ghost3', 'amd_runtime', @('FSR: reduce ghosting: shading-change scale 8 \(ok\)')),
+                 @('img_fsr_builtin_ghost0', 'builtin', @()),
+                 @('img_fsr_builtin_ghost3', 'builtin', @('FSR \(built-in\): reduce ghosting: shading-change scale 8')))) {
+    $g = if ($c[0] -match 'ghost3') { '3' } else { '0' }
+    $o = Join-Path $Dir $c[0]
+    $null = Run-Case $c[0] "[upscaler]`r`nmode=fsr`r`n[fsr]`r`nquality=performance`r`nbackend=$($c[1])`r`nreduce_ghosting=$g`r`n" @{} $c[2] $bad '400' $o
     & python -I $py $o 25 any-shift
     if ($LASTEXITCODE -ne 0) { $fail++ }
 }

@@ -77,9 +77,23 @@ cbuffer View : register(b0) { float4 vrow[48]; };
 float4 PSPattern(float4 p : SV_Position) : SV_Target {
     float2 J = vrow[32].xy * float2(960, 540) * 0.5;
     float2 q = p.xy + float2(J.x, -J.y);
+    // FAKE_GHOST: a white object (row 40: x, y, width, on; row 41: height, outline stroke or 0 = solid) that moves but
+    // writes no motion of its own (an object without motion vectors, e.g. particles; NOT the game's damage numbers, which
+    // F10 dumps showed are drawn after the upscaler)
+    if (vrow[40].w > 0) {
+        float2 o = q - vrow[40].xy, sz = float2(vrow[40].z, vrow[41].x);
+        if (all(o >= 0) && all(o < sz)) {
+            float st = vrow[41].y;
+            if (st <= 0 || any(o < st) || any(o >= sz - st)) return float4(1, 1, 1, 1);
+        }
+    }
+    // FAKE_PAN: the background scrolls right by row 41.z render pixels in total (motion texture carries it)
+    const float pan = vrow[41].z;
+    q.x -= pan;
     float rr = length(q - float2(480, 270));
-    bool ln = fmod(q.x + q.y, 23.0) < 2.0, ring = fmod(rr, 31.0) < 1.5;
-    float c = ln ? 230.0 / 255 : ring ? 180.0 / 255 : (40 + q.x * 60 / 960) / 255;
+    bool ln = fmod(q.x + q.y + 96600.0, 23.0) < 2.0, ring = fmod(rr, 31.0) < 1.5;
+    float gx = pan != 0 ? fmod(q.x + 96000.0, 960.0) : q.x;
+    float c = ln ? 230.0 / 255 : ring ? 180.0 / 255 : (40 + gx * 60 / 960) / 255;
     return float4(ln ? 60.0 / 255 : c, ring ? 1 : c, c, 1);
 }
 )";
@@ -164,6 +178,16 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     D3D11_BUFFER_DESC rbd{ 65536, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
     ID3D11Buffer* ring = nullptr; dev->CreateBuffer(&rbd, nullptr, &ring);
     const char* nojitEnv = getenv("FAKE_NOJIT"); const bool contentJit = !(nojitEnv && *nojitEnv == '1');
+    // FAKE_GHOST=<render px per frame>: a 48x48 white square moving right with no motion vectors (ghosting test)
+    const char* ghostEnv = getenv("FAKE_GHOST"); const float ghostSpeed = ghostEnv ? (float)atof(ghostEnv) : 0.0f;
+    // FAKE_GHOST_SHAPE=glyph: a 16x24 outline with 3 px strokes (like one digit) instead of the 48x48 solid square
+    const char* shapeEnv = getenv("FAKE_GHOST_SHAPE"); const bool ghostGlyph = shapeEnv && !strcmp(shapeEnv, "glyph");
+    // FAKE_PAN=<render px per frame>: the background scrolls right with matching motion vectors (UV, prev = cur - mv)
+    const char* panEnv = getenv("FAKE_PAN"); const float panSpeed = panEnv ? (float)atof(panEnv) : 0.0f;
+    // FAKE_STRIP=1: JIT_OUT saves a full-width strip (output rows 432..599) instead of the centre crop (ghosting test)
+    const char* stripEnv = getenv("FAKE_STRIP"); const bool stripOut = stripEnv && *stripEnv == '1';
+    int frames = jit ? 200 : 150;
+    { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); } // longer runs (F8 sequence test)
     auto writeRing = [&](int f) -> UINT {
         const UINT slot = f % 64;
         D3D11_MAPPED_SUBRESOURCE m;
@@ -181,6 +205,10 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         float cp[3], cf[3], pp[3], pf[3]; cam(f, cp, cf); cam(f - 1, pp, pf);
         v[50] = cf[0]; v[54] = cf[1]; v[58] = cf[2]; v[51] = cp[0]; v[55] = cp[1]; v[59] = cp[2];   // invView
         v[115] = f == 120 ? cp[0] : pp[0]; v[119] = pp[1]; v[123] = pp[2];                        // prevInvView
+        if (ghostSpeed > 0) { // rows 40/41: moving object; its left edge loops over 1000 render px and is at x 880 on the last frame
+            v[160] = 880.0f - fmodf(ghostSpeed * (float)(frames - 1 - f), 1000.0f); v[161] = 246;
+            v[162] = ghostGlyph ? 16.0f : 48.0f; v[163] = 1; v[164] = ghostGlyph ? 24.0f : 48.0f; v[165] = ghostGlyph ? 3.0f : 0.0f; }
+        v[166] = panSpeed * (float)f;
         ctx->Unmap(ring, 0);
         return slot * 64; // first constant (1024 bytes = 64 constants)
     };
@@ -206,8 +234,6 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         c->Unmap(viewCb, 0);
         c->VSSetConstantBuffers(0, 1, &viewCb);
     };
-    int frames = jit ? 200 : 150;
-    { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); } // longer runs (F8 sequence test)
     const char* dynEnv = getenv("FAKE_DYN"); const bool dyn = dynEnv && *dynEnv == '1'; // render size changes every 120 frames
     for (int fr = 0; fr < frames; ++fr) {
         if (dyn) { static const float sz[3][2] = { { 960, 540 }, { 768, 432 }, { 640, 360 } }; const int k = (fr / 120) % 3; vpR.Width = sz[k][0]; vpR.Height = sz[k][1]; }
@@ -217,7 +243,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             rec->VSSetConstantBuffers1(0, 1, &ring, &first, &num);
             rec->PSSetConstantBuffers1(0, 1, &ring, &first, &num);
             rec->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
-            const float z[4] = {}; rec->ClearRenderTargetView(rtvMot, z);
+            const float z[4] = { panSpeed / (float)RW, 0, 0, 0 }; rec->ClearRenderTargetView(rtvMot, z);
             rec->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             rec->VSSetShader(vs, nullptr, 0);
             rec->OMSetRenderTargets(1, &rtvJ, nullptr); rec->RSSetViewports(1, &vpR);
@@ -240,7 +266,8 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
                 if (SUCCEEDED(ctx->Map(stg, 0, D3D11_MAP_READ, 0, &m))) {
                     char path[MAX_PATH]; snprintf(path, sizeof(path), "%s\\jt_%03d.raw", outDir, fr);
                     FILE* fo = fopen(path, "wb");
-                    for (UINT y = (OH - 640) / 2; fo && y < (OH + 640) / 2; ++y) fwrite((UINT8*)m.pData + y * m.RowPitch + (OW - 640) / 2 * 4, 4, 640, fo);
+                    if (stripOut) for (UINT y = 432; fo && y < 600; ++y) fwrite((UINT8*)m.pData + y * m.RowPitch, 4, OW, fo);
+                    else for (UINT y = (OH - 640) / 2; fo && y < (OH + 640) / 2; ++y) fwrite((UINT8*)m.pData + y * m.RowPitch + (OW - 640) / 2 * 4, 4, 640, fo);
                     if (fo) fclose(fo);
                     ctx->Unmap(stg, 0);
                 }

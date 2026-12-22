@@ -513,7 +513,11 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
         else if (phases < (int)c.jitterPhaseCount) c.jitterPhaseCount -= 1.0f;
         c.deltaTime = dtMs / 1000.0f < 0 ? 0 : dtMs / 1000.0f > 1 ? 1 : dtMs / 1000.0f;
         c.frameIndex = reset ? 0.0f : c.frameIndex + 1.0f;
-        c.velocityFactor = 1.0f; c.reactivenessScale = 1.0f; c.shadingChangeScale = 1.0f;
+        c.velocityFactor = 1.0f; c.reactivenessScale = 1.0f; c.shadingChangeScale = fs.shadingChangeScale > 0 ? fs.shadingChangeScale : 1.0f;
+        {   static float logged = 1.0f; static int logs = 0; // "Reduce ghosting"
+            if (c.shadingChangeScale != logged && logs++ < 20) Log("FSR (built-in): reduce ghosting: shading-change scale %.0f", c.shadingChangeScale);
+            logged = c.shadingChangeScale;
+        }
         c.accumulationAddedPerFrame = 1.0f / 3.0f; c.minDisocclusionAccumulation = -1.0f / 3.0f;
         imm->UpdateSubresource(g_cb[0], 0, nullptr, &c, 0, 0);
 

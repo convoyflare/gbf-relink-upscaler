@@ -89,6 +89,7 @@ struct FsrSettings {
     bool srgb;                                  // colour input is perceptual (gamma) rather than linear
     float camNear, camFar, fovDeg;              // camera guesses (not recovered from the engine)
     int backend;                                // kFsrBackend*
+    float shadingChangeScale;                   // "Reduce ghosting": FSR 3.1 fShadingChangeScale (1 = AMD's default)
 };
 enum { kFsrBackendAuto, kFsrBackendAmd, kFsrBackendBuiltin };
 int    Overlay_FsrBackend();                    // the [fsr] backend setting alone (does not resolve the automatic upscaler)

@@ -13,6 +13,7 @@ function Run-Case([string]$Name, [string]$Ini, [string]$Adapter, [string[]]$Expe
     $log = Join-Path $Dir 'relink_hook.log'
     if (Test-Path $log) { Remove-Item $log }
     $env:FAKE_ADAPTER = $Adapter; $env:FAKE_PRESENT_SYNC = '0'; $env:RELINK_TEST_FRAMES = '400'
+    Remove-Item Env:FAKE_GHOST, Env:FAKE_GHOST_SHAPE, Env:FAKE_PAN, Env:FAKE_STRIP -ErrorAction SilentlyContinue # ghosting-test only
     if ($Frames) { New-Item -ItemType Directory -Force $Frames | Out-Null; Get-ChildItem $Frames -Filter *.raw | Remove-Item; $env:JIT_OUT = $Frames } else { Remove-Item Env:JIT_OUT -ErrorAction SilentlyContinue }
     $p = Start-Process -FilePath (Join-Path $Dir 'fake_game.exe') -ArgumentList 'jit' -WorkingDirectory $Dir -NoNewWindow -PassThru `
          -RedirectStandardOutput (Join-Path $Dir "out_$Name.txt")

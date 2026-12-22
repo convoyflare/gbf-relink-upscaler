@@ -13,6 +13,7 @@ rem          keyshift as keyhome, but ReShade's key is Shift+Home: no clash, Hom
 rem          depth0   ReShade.ini [DEPTH] UseAspectRatioHeuristics=0 (set by the player): kept
 rem Pass: clean exit, no exception, menu on the swapchain, and the case's own log lines.
 setlocal enabledelayedexpansion
+set FAKE_GHOST=& set FAKE_GHOST_SHAPE=& set FAKE_PAN=& set FAKE_STRIP=
 cd /d "%~dp0.."
 if "%~1"=="" (echo usage: test\run_reshade.cmd ^<path to ReShade64.dll^> & exit /b 2)
 if not exist "%~1" (echo not found: %~1 & exit /b 2)

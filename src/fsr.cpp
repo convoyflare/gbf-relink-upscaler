@@ -68,6 +68,8 @@ static PfnFfxCreateContext pCreate = nullptr;
 static PfnFfxDestroyContext pDestroy = nullptr;
 static PfnFfxQuery pQuery = nullptr;
 static PfnFfxDispatch pDispatch = nullptr;
+static PfnFfxConfigure pConfigure = nullptr;
+static float g_scsSet = 1.0f;         // shading-change scale last given to the context (a new context starts at 1)
 static ffxContext g_ctx = nullptr;
 struct CtxKey {
     UINT rw, rh, ow, oh; uint32_t flags; uint64_t version;
@@ -203,6 +205,7 @@ static bool Amd_EnsureInit(ID3D11Device* dev)
     pDestroy = (PfnFfxDestroyContext)GetProcAddress(g_ffxDll, "ffxDestroyContext");
     pQuery = (PfnFfxQuery)GetProcAddress(g_ffxDll, "ffxQuery");
     pDispatch = (PfnFfxDispatch)GetProcAddress(g_ffxDll, "ffxDispatch");
+    pConfigure = (PfnFfxConfigure)GetProcAddress(g_ffxDll, "ffxConfigure");
     if (!pCreate || !pDestroy || !pQuery || !pDispatch) return Fail("FSR: amd_fidelityfx_loader_dx12.dll is missing exports");
     {
         ffxQueryDescGetVersions q{}; q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
@@ -414,7 +417,7 @@ static bool CreateContext(const CtxKey& key)
     if (rc != FFX_API_RETURN_OK || !g_ctx) { g_ctx = nullptr; return Fail("FSR: context creation %ux%u -> %ux%u failed (0x%X)", key.rw, key.rh, key.ow, key.oh, rc); }
     ffxQueryGetProviderVersion pv{}; pv.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
     snprintf(g_provider, sizeof(g_provider), "%s", pQuery(&g_ctx, &pv.header) == FFX_API_RETURN_OK && pv.versionName ? pv.versionName : "FSR");
-    g_key = key;
+    g_key = key; g_scsSet = 1.0f;
     Log("FSR: context created %ux%u -> %ux%u, flags 0x%X, provider %s%s", key.rw, key.rh, key.ow, key.oh, key.flags, g_provider, key.version ? " (chosen in the menu)" : " (automatic)");
     return true;
 }
@@ -450,6 +453,15 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool /*pre
     { wchar_t ev[4]; if (DevEnv(L"RELINK_HOOK_FSRDEBUG", ev, 4) && ev[0] == L'1') flags |= FFX_UPSCALE_ENABLE_DEBUG_CHECKING; }
     CtxKey key{ g_cap.rw, g_cap.rh, ow, oh, flags, VersionIdFor(fs.version) };
     if (!g_ctx || !(key == g_key)) { DestroyContext(); if (!CreateContext(key)) return false; }
+    if (pConfigure && fs.shadingChangeScale > 0 && fs.shadingChangeScale != g_scsSet) { // "Reduce ghosting"
+        float v = fs.shadingChangeScale;
+        ffxConfigureDescUpscaleKeyValue kv{}; kv.header.type = FFX_API_CONFIGURE_DESC_TYPE_UPSCALE_KEYVALUE;
+        kv.key = FFX_API_CONFIGURE_UPSCALE_KEY_FSHADINGCHANGESCALE; kv.ptr = &v;
+        const ffxReturnCode_t crc = pConfigure(&g_ctx, &kv.header);
+        g_scsSet = fs.shadingChangeScale; // also on failure: do not retry every frame
+        static int logs = 0;
+        if (logs++ < 20) Log("FSR: reduce ghosting: shading-change scale %.0f (%s)", v, crc == FFX_API_RETURN_OK ? "ok" : "not accepted by this FSR version");
+    }
 
     // command allocator ring: wait only if this allocator's last use is still on the GPU
     g_allocIdx = (g_allocIdx + 1) % kAllocs;

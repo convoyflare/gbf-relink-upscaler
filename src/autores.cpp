@@ -128,6 +128,36 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
         double a = 0, b = 0;
         if (Overlay_Upscaler() == kUpDLSS && Dlss_AutoRange(&a, &b)) { if (a > minS) minS = a; if (b < maxS) maxS = b; if (maxS < minS) maxS = minS; }
     }
+#ifdef RELINK_DEV
+    {   // Step test (developer build): a file relink_steps.go in the game folder walks the scale through the steps
+        // every 2 s (75, 85, 100, 85, 75, 66.7, 58, 50, 58, 66.7 %, clamped to the allowed range), to time the size
+        // changes themselves. Afterwards the controller's own scale is restored.
+        extern wchar_t g_dir[];
+        static const double seq[] = { 0.75, 0.85, 1.0, 0.85, 0.75, 2.0 / 3.0, 0.58, 0.5, 0.58, 2.0 / 3.0 };
+        static int idx = -1; static double next = 0, lastPoll = 0;
+        const double tn = now.QuadPart / (double)g_qpf.QuadPart;
+        if (idx < 0 && tn - lastPoll >= 0.5) {
+            lastPoll = tn; wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\relink_steps.go", g_dir);
+            if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) { DeleteFileW(p); idx = 0; next = tn; Log("step test: start (%d changes, 2 s apart)", (int)(sizeof(seq) / sizeof(seq[0]))); }
+        }
+        if (idx >= 0) {
+            if (tn >= next) {
+                if (idx >= (int)(sizeof(seq) / sizeof(seq[0]))) {
+                    idx = -1;
+                    if (g_ctl.cur >= 0) g_scale.store(g_ctl.Scale()); // back to what the controller thinks is set
+                    Log("step test: done (back to %.1f%%)", g_scale.load() * 100);
+                }
+                else {
+                    const double v = (std::min)((std::max)(seq[idx], minS), maxS), was = g_scale.load();
+                    g_scale.store(v); ++idx; next = tn + 2.0;
+                    Log("step test: %.1f%% -> %.1f%%", was * 100, v * 100);
+                }
+            }
+            snprintf(g_status, sizeof(g_status), "Step test running");
+            return;
+        }
+    }
+#endif
     const int cap = Overlay_FpsLimit();
     const double fps = targetSet > 0 ? targetSet : cap > 0 ? cap : RefreshHz();
     g_target.store((float)fps);
