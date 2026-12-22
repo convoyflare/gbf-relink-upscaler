@@ -50,6 +50,8 @@ if ($n -ne 1) { Write-Host '  FAIL: expected exactly one'; $fail++ }
 # 4. FSR built-in, automatic, size changing: runs (it reads the game's textures directly; sized by them)
 $fb = "[upscaler]`r`nmode=fsr`r`n$auto[fsr]`r`nquality=quality`r`nbackend=builtin`r`n"
 $null = Run-Case 'fsr_builtin_auto_dyn' $fb @{ FAKE_DYN = '1'; RELINK_TEST_MAXIN = '1' } @('automatic resolution: 0\.0% -> ') $bad '600'
+# 4b. Target left on automatic: the display's refresh rate, but never above the game's own limit of 120 (needs a display above 120 Hz to prove anything)
+$null = Run-Case 'dlss_auto_target' ($dl + "auto_resolution=1`r`nauto_target_fps=0`r`nauto_min_percent=50`r`n") @{ RELINK_TEST_MAXIN = '1' } @('automatic resolution: 0\.0% -> [^\r\n]*target (\d\d|1[01]\d|120) fps') $bad '300'
 # 5. XeSS with automatic resolution set: not used (XeSS keeps its own level)
 $null = Run-Case 'xess_auto_ignored' ("[upscaler]`r`nmode=xess`r`n$auto[xess]`r`nquality=balanced`r`n") @{ RELINK_TEST_MAXIN = '1' } @('XeSS: context created') ($bad + @('automatic resolution: ')) '300'
 # 6. Image check: DLSS and AMD FSR from the largest-size inputs vs. the normal path (same fake scene, fixed size)

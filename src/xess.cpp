@@ -158,11 +158,22 @@ static void WaitIdle()
         if (WaitForSingleObject(g_fenceEvent, 5000) != WAIT_OBJECT_0) Log("XeSS: D3D12 queue did not go idle within 5 s");
 }
 
+XessOffer Xess_Offer()
+{
+    static const XessOffer o = Hook_WineVersion() ? kXessNoProton : Verify_Missing(kVerXess) ? kXessNotInstalled : kXessOffered;
+    return o;
+}
+static const char* NotOffered() // status text (log and problem report; the menu has its own), null if XeSS is offered
+{
+    return Xess_Offer() == kXessNoProton ? "XeSS: not available under Wine / Proton (it needs D3D11 / D3D12 resource sharing)"
+         : Xess_Offer() == kXessNotInstalled ? "XeSS: not installed (no libxess.dll next to the mod)" : nullptr;
+}
+
 bool Xess_EnsureInit(ID3D11Device* dev)
 {
     if (g_state != kNotTried) return g_state == kReady;
     { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_FAIL_XESS", ev, 4) && ev[0] == L'1') return Fail("XeSS: switched off for a test (RELINK_TEST_FAIL_XESS)"); }
-    if (Hook_WineVersion()) return Fail("XeSS: not available under Wine / Proton (it needs D3D11 / D3D12 resource sharing)");
+    if (const char* why = NotOffered()) return Fail("%s", why); // only reached when screenshots or the benchmark force XeSS
     g_dev = dev; g_dev->AddRef();
     if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device5), (void**)&g_dev5))) return Fail("XeSS: ID3D11Device5 not available (Windows 10 1703 or later needed)");
     {
@@ -287,7 +298,7 @@ bool Xess_EnsureInit(ID3D11Device* dev)
 
 bool Xess_Ready() { return g_state == kReady; }
 bool Xess_Failed() { return g_state == kFailed; }
-void Xess_GetStatus(char* buf, size_t n) { strncpy_s(buf, n, g_status, _TRUNCATE); }
+void Xess_GetStatus(char* buf, size_t n) { const char* why = NotOffered(); strncpy_s(buf, n, why ? why : g_status, _TRUNCATE); }
 float Xess_GpuMs() { return g_state == kReady ? g_xessMs : 0.0f; }
 
 static void ReleaseShared(Shared& s) { SafeRelease(s.t11); SafeRelease(s.r12); }

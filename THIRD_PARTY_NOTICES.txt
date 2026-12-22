@@ -16,6 +16,10 @@ It includes or is distributed with the third-party software listed below, each u
                                         API headers compiled into dinput8.dll. The open-source components inside
                                         libxess.dll and their notices are listed in libxess_third_party_programs.txt
                                         (Intel's third-party-programs.txt, unchanged), shipped next to this file.
+                                        Only in the optional frame generation download: libxess_fg.dll (XeSS Frame
+                                        Generation 1.3.1) and libxell.dll (Xe Low Latency 1.3.2), unmodified, signed
+                                        by Intel, with Intel's licence and third-party list as libxess_fg_LICENSE.txt
+                                        and libxess_fg_third_party_programs.txt.
 
 NVIDIA Reflex is used through the NVIDIA driver's own nvapi64.dll; no NVAPI SDK file is included. The interface
 IDs and structure layouts the mod uses follow NVIDIA's public NVAPI headers (github.com/NVIDIA/nvapi, MIT licence).
@@ -233,7 +237,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-6. Intel XeSS SDK (libxess.dll and the XeSS API headers)
+6. Intel XeSS SDK (libxess.dll, the optional libxess_fg.dll and libxell.dll, and the XeSS API headers)
 ================================================================================
 
 Intel Simplified Software License (Version October 2022)

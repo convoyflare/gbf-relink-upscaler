@@ -42,18 +42,34 @@ $cases = @(
     @{ n = 'tab_help'; ini = 'language=de'; up = 'mode=dlss'; env = (M @{ RELINK_TEST_TAB = '3' }); want = @($ok -f 'de'); not = @(); keep = 'mode=dlss' }
     @{ n = 'adv_dlss'; ini = 'language=de'; up = 'mode=dlss'; env = (M @{ RELINK_TEST_ADVANCED = '1' }); want = @($ok -f 'de'); not = @(); keep = 'mode=dlss' }
     @{ n = 'adv_fsr'; ini = 'language=de'; up = 'mode=fsr'; env = (M @{ RELINK_TEST_ADVANCED = '1' }); want = @($ok -f 'de'); not = @(); keep = 'mode=fsr' }
-    @{ n = 'adv_xess'; ini = 'language=de'; up = 'mode=xess'; env = (M @{ RELINK_TEST_ADVANCED = '1' }); want = @($ok -f 'de'); not = @(); keep = 'mode=xess' }
+    @{ n = 'adv_xess'; ini = 'language=de'; up = 'mode=xess'; add = @{ 'libxess.dll' = 'libxess.dll' }; env = (M @{ RELINK_TEST_ADVANCED = '1' }); want = @(($ok -f 'de'), 'other DLL/ASI files in the game folder: none', 'XeSS: context created'); not = @('menu status: failure', 'upscaler automatic'); keep = 'mode=xess' }
+    # libxess.dll can be left out: without it a saved mode=xess works like Automatic, is no failure, and is still there after the ini was
+    # saved (the language change does that). A damaged or wrong file is a failure. Under Proton: like missing, whatever the file is
+    @{ n = 'xess_missing'; ini = ''; up = 'mode=xess'; env = (M @{ RELINK_TEST_LANGSEQ = '20:de,40:en'; RELINK_TEST_REPORT = '85' }); want = @('XeSS is the saved choice but libxess\.dll is missing', 'upscaler automatic: using DLSS', 'settings saved: mode=xess'); not = @('menu status: failure', 'XeSS: not used'); keep = 'mode=xess'; report = @('XeSS: XeSS: not installed') }
+    @{ n = 'xess_nodlss'; ini = ''; up = 'mode=xess'; env = (M @{ RELINK_TEST_FAIL_DLSS = '1' }); want = @('upscaler automatic: using FSR'); not = @('menu status: failure'); keep = 'mode=xess' }
+    @{ n = 'xess_damaged'; ini = ''; up = 'mode=xess'; add = @{ 'libxess.dll' = 'libxess.dll' }; damage = 'libxess.dll'; env = $menu; want = @('XeSS: not used because libxess.dll has no valid signature', 'menu status: failure'); not = @('upscaler automatic', 'is missing: working'); keep = 'mode=xess' }
+    @{ n = 'xess_wrong'; ini = ''; up = 'mode=xess'; add = @{ 'libxess.dll' = 'nvngx_dlss.dll' }; env = $menu; want = @("XeSS: not used because libxess.dll is signed by 'NVIDIA Corporation', expected 'Intel Corporation'", 'menu status: failure'); not = @('upscaler automatic', 'is missing: working'); keep = 'mode=xess' }
+    @{ n = 'xess_proton'; ini = ''; up = 'mode=xess'; add = @{ 'libxess.dll' = 'libxess.dll' }; env = (M @{ RELINK_TEST_WINE = '1' }); want = @('XeSS is the saved choice but not available under Proton', 'upscaler automatic: using DLSS'); not = @('menu status: failure', 'XeSS: '); keep = 'mode=xess' }
+    # one of the two AMD files missing: the built-in FSR takes over; with AMD's runtime chosen by hand it is a failure
+    @{ n = 'fsr_noloader'; ini = ''; up = 'mode=fsr'; add = @{ 'amd_fidelityfx_upscaler_dx12.dll' = 'amd_fidelityfx_upscaler_dx12.dll' }; env = $menu; want = @('FSR: not used because amd_fidelityfx_loader_dx12.dll not found next to the mod', 'FSR: backend built-in'); not = @('menu status: failure'); keep = 'mode=fsr' }
+    @{ n = 'fsr_noupscaler'; ini = ''; up = 'mode=fsr'; add = @{ 'amd_fidelityfx_loader_dx12.dll' = 'amd_fidelityfx_loader_dx12.dll' }; env = $menu; want = @('FSR: not used because amd_fidelityfx_upscaler_dx12.dll not found next to the mod', 'FSR: backend built-in'); not = @('menu status: failure'); keep = 'mode=fsr' }
+    @{ n = 'fsr_amd_noupscaler'; ini = ''; up = "mode=fsr`r`n[fsr]`r`nbackend=amd_runtime"; add = @{ 'amd_fidelityfx_loader_dx12.dll' = 'amd_fidelityfx_loader_dx12.dll' }; env = $menu; want = @('FSR: not used because amd_fidelityfx_upscaler_dx12.dll not found next to the mod', 'menu status: failure'); not = @('FSR: backend built-in'); keep = 'backend=amd_runtime' }
+    # FSR's camera values: the guesses every ini got up to v20.4 become the measured ones, a value set by hand stays
+    @{ n = 'cam_old'; ini = ''; up = "mode=fsr`r`n[fsr]`r`ncamera_near=0.100`r`ncamera_far=3000.0`r`ncamera_fov_deg=55.0"; env = (M @{ RELINK_TEST_LANGSEQ = '20:de,40:en' }); want = @('settings saved'); not = @(); keep = @('camera_near=0.100', 'camera_far=30000.0', 'camera_fov_deg=50.0') }
+    @{ n = 'cam_own'; ini = ''; up = "mode=fsr`r`n[fsr]`r`ncamera_near=0.100`r`ncamera_far=5000.0`r`ncamera_fov_deg=55.0"; env = (M @{ RELINK_TEST_LANGSEQ = '20:de,40:en' }); want = @('settings saved'); not = @(); keep = @('camera_far=5000.0', 'camera_fov_deg=55.0') }
     @{ n = 'taa'; ini = 'language=de'; up = 'mode=taa'; env = (M @{ RELINK_TEST_ADVANCED = '1' }); want = @($ok -f 'de'); not = @(); keep = 'mode=taa' }
     @{ n = 'off'; ini = 'language=de'; up = 'mode=off'; env = (M @{ RELINK_TEST_ADVANCED = '1' }); want = @($ok -f 'de'); not = @(); keep = 'mode=off' }
     # text size 200 % in a 1080p window: stays on the screen
     @{ n = 'big'; ini = "language=de`r`ntext_size=200"; up = "mode=fsr`r`nauto_resolution=1"; env = (M @{ RELINK_TEST_OFFSCREEN = '1'; RELINK_TEST_ADVANCED = '1' }); want = @('moved back inside the 1920x1080 screen'); not = @(); keep = 'text_size=200' }
 )
-$all = 'RELINK_HOOK_MENU', 'RELINK_HOOK_SNAPSHOT', 'RELINK_TEST_FRAMES', 'RELINK_TEST_NOFONT', 'RELINK_TEST_LANGSEQ', 'RELINK_TEST_FAIL_DLSS', 'RELINK_TEST_REPORT', 'RELINK_TEST_TAB', 'RELINK_TEST_ADVANCED', 'RELINK_TEST_OFFSCREEN', 'RELINK_TEST_BUILD_MISMATCH', 'RELINK_TEST_WRAPPED'
+$all = 'RELINK_HOOK_MENU', 'RELINK_HOOK_SNAPSHOT', 'RELINK_TEST_FRAMES', 'RELINK_TEST_NOFONT', 'RELINK_TEST_LANGSEQ', 'RELINK_TEST_FAIL_DLSS', 'RELINK_TEST_REPORT', 'RELINK_TEST_TAB', 'RELINK_TEST_ADVANCED', 'RELINK_TEST_OFFSCREEN', 'RELINK_TEST_BUILD_MISMATCH', 'RELINK_TEST_WRAPPED', 'RELINK_TEST_WINE'
 function Start-Case($c) {
     $d = Join-Path $Dir $c.n
     if (Test-Path $d) { Get-ChildItem $d -File | Remove-Item } else { New-Item -ItemType Directory $d | Out-Null }
     Copy-Item (Join-Path $Dir 'fake_game.exe'), (Join-Path $Bin 'dev\dinput8.dll'), (Join-Path $Bin 'nvngx_dlss.dll') $d
     if ($c.nodll) { Remove-Item "$d\nvngx_dlss.dll" }
+    if ($c.add) { foreach ($f in $c.add.Keys) { Copy-Item (Join-Path $Bin $c.add[$f]) "$d\$f" } } # name in the case's folder = file in bin
+    if ($c.damage) { $s = [IO.File]::Open("$d\$($c.damage)", 'Open', 'ReadWrite'); $s.Position = 0x2000; $b = $s.ReadByte(); $s.Position = 0x2000; $s.WriteByte($b -bxor 1); $s.Close() }
     if ($c.ini -or $c.up) { [IO.File]::WriteAllText("$d\relink_hook.ini", "[menu]`r`n$($c.ini)`r`n[upscaler]`r`n$($c.up)`r`n", $utf8) }
     if ($c.file) { foreach ($f in $c.file.Keys) { [IO.File]::WriteAllText("$d\$f", $c.file[$f], $utf8) } }
     foreach ($e in $all) { [Environment]::SetEnvironmentVariable($e, $c.env[$e]) }
@@ -71,7 +87,7 @@ for ($i = 0; $i -lt $cases.Count; $i += 4) {
         if (-not $log.Contains('[game exited normally]')) { $bad += 'did not exit normally' }
         foreach ($w in $c.want) { if ($log -notmatch $w) { $bad += "missing /$w/" } }
         foreach ($w in @($c.not) + 'exception 0x', 'id of .* changed', 'texts refused') { if ($w -and $log -match $w) { $bad += "found /$w/" } }
-        if ($ini -notmatch "(?m)^$([regex]::Escape($c.keep))\r?$") { $bad += "ini lacks $($c.keep)" }
+        foreach ($k in @($c.keep)) { if ($ini -notmatch "(?m)^$([regex]::Escape($k))\r?$") { $bad += "ini lacks $k" } }
         if ($c.fonts) { $k = [regex]::Matches($log, 'menu language: font ').Count; if ($k -gt $c.fonts) { $bad += "$k fonts loaded, at most $($c.fonts) expected" } }
         if ($c.report) { $r = [IO.File]::ReadAllText("$($c.d)\relink_hook_report.txt"); foreach ($w in $c.report) { if ($r -notmatch $w) { $bad += "report lacks /$w/" } } }
         if ($bad) { $fail++; Write-Output "$($c.n): FAIL - $($bad -join '; ')" } else { Write-Output "$($c.n): PASS" }

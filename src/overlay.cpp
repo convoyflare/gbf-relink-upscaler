@@ -29,6 +29,7 @@
 #include "lang.h"
 #include "autores.h"
 #include "steptrace.h"
+#include "framegen.h"
 #include <atomic>
 #include <algorithm>
 #include <intrin.h>
@@ -48,6 +49,8 @@ struct Settings {
     int fpsLimit = 0;               // [latency] fps_limit: 0 = off, else 20..500
     int reflex = 0;                 // [latency] reflex: ReflexMode (NVIDIA)
     int antiLag2 = 0;               // [latency] antilag2: 1 = on (AMD)
+    int frameGen = 0;               // [framegen] mode: 1 = xefg (needs a restart)
+    int frameGenFps = 0;            // [framegen] fps_limit: 0 = automatic, else 20..500 (needs a restart)
     int taaPct = 100;
     DlssCalib cal{};
     int fsrMode = kDlssQuality;
@@ -61,10 +64,11 @@ struct Settings {
     int xessCustomPct = 67;
     int xessSharpPct = 0;               // the mod's RCAS sharpening after XeSS
     int af16 = 0;                       // [upscaler] anisotropic_16x
+    int skipPasses = 0;                 // [upscaler] skip_game_passes: 1 = leave out the game's TAA / TUP draws while an upscaler runs (ini only)
     int autoRes = 0;                    // [upscaler] auto_resolution: 1 = render scale picked to hold a frame rate (DLSS, FSR)
-    int autoTarget = 0;                 // [upscaler] auto_target_fps: 0 = the frame rate limit if set, else the display's refresh rate
+    int autoTarget = 0;                 // [upscaler] auto_target_fps: 0 = the frame rate limit if set, else the display's refresh rate, at most 120 (the game's own limit)
     int autoMinPct = 50, autoMaxPct = 100; // [upscaler] auto_min_percent / auto_max_percent (33..100)
-    float camNear = 0.1f, camFar = 3000.0f, fovDeg = 55.0f;
+    float camNear = 0.1f, camFar = 30000.0f, fovDeg = 50.0f; // the game's own in normal play
     int mipBias = 1;                // sharper texture mips when rendering below output resolution
     float mipBiasOffset = 0.0f;     // added to log2(render scale)
     char menuKey[64] = "insert";    // [menu] menu_key, canonical form ("insert", "home", "insert,home", ...)
@@ -248,12 +252,13 @@ static void SaveSettings()
         "frame_graph_corner=%s\n"
         "[upscaler]\n"
         "; mode: auto | dlss | fsr | xess | taa | off   (auto = DLSS on NVIDIA RTX, otherwise FSR, otherwise the game's TAA)\n"
+        "; xess needs libxess.dll (part of the download) next to the mod; without it, xess works like auto\n"
         "mode=%s\n"
         "; dlss_quality: dlaa | quality | balanced | performance | ultra_performance | custom\n"
         "dlss_quality=%s\n"
         "; render scale in percent for dlss_quality=custom (33..100)\n"
         "dlss_custom_percent=%d\n"
-        "; dlss_preset: default (NVIDIA's choice) | K | J (Transformer) | M | L (Transformer 2) | E | F (CNN, older)\n"
+        "; dlss_preset: default (automatic: K on RTX 20 / 30, otherwise NVIDIA's choice) | K | J (Transformer) | M | L (Transformer 2) | E | F (CNN, older)\n"
         "dlss_preset=%s\n"
         "; dlss_sharpening: 0 (off) .. 100   (AMD's RCAS sharpening applied after DLSS)\n"
         "dlss_sharpening=%d\n"
@@ -267,15 +272,18 @@ static void SaveSettings()
         "mip_bias_offset=%.2f\n"
         "; anisotropic_16x: 1 = 16x anisotropic filtering on the game's textures (the game uses 2x..8x), 0 = the game's own\n"
         "anisotropic_16x=%d\n"
+        "; skip_game_passes: 1 = do not draw the game's own anti-aliasing and upscaling while DLSS, FSR or XeSS replaces them\n"
+        ";                   (EXPERIMENTAL, saves a little GPU time), 0 = off. Takes effect at the next start.\n"
+        "skip_game_passes=%d\n"
         "; auto_resolution: 1 = DLSS / FSR render scale changes by itself to hold a frame rate (experimental), 0 = off\n"
         "auto_resolution=%d\n"
-        "; auto_target_fps: 0 = the frame rate limit if one is set, otherwise the display's refresh rate; else 20..500\n"
+        "; auto_target_fps: 0 = the frame rate limit if one is set, otherwise the display's refresh rate, at most 120 (the game's own limit); else 20..500\n"
         "auto_target_fps=%d\n"
         "; lowest and highest render scale automatic resolution may use, in percent (33..100)\n"
         "auto_min_percent=%d\n"
         "auto_max_percent=%d\n",
         g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.language, g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.movingSharpPct, g_set.taaPct,
-        g_set.mipBias, g_set.mipBiasOffset, g_set.af16, g_set.autoRes, g_set.autoTarget, g_set.autoMinPct, g_set.autoMaxPct);
+        g_set.mipBias, g_set.mipBiasOffset, g_set.af16, g_set.skipPasses, g_set.autoRes, g_set.autoTarget, g_set.autoMinPct, g_set.autoMaxPct);
     fprintf(f,
         "[fsr]\n"
         "; quality: native_aa | quality | balanced | performance | ultra_performance | custom\n"
@@ -293,7 +301,7 @@ static void SaveSettings()
         "reduce_ghosting=%d\n"
         "; 1: the colour input is gamma-encoded (default), 0: linear\n"
         "srgb_input=%d\n"
-        "; camera guesses used by FSR's disocclusion checks (the engine's values are not read yet)\n"
+        "; the game's camera, used by FSR to find newly uncovered parts of the picture (measured in normal play: 0.1, 30000, 50)\n"
         "camera_near=%.3f\ncamera_far=%.1f\ncamera_fov_deg=%.1f\n",
         kFsrModeKeys[g_set.fsrMode], g_set.fsrCustomPct, g_set.fsrVersion, kFsrBackendKeys[g_set.fsrBackend], g_set.fsrSharpPct, g_set.fsrGhost, g_set.fsrSrgb,
         g_set.camNear, g_set.camFar, g_set.fovDeg);
@@ -316,6 +324,15 @@ static void SaveSettings()
         "; antilag2: 0 | 1   (AMD Anti-Lag 2; AMD Radeon RX 5000 and newer with a current driver)\n"
         "antilag2=%d\n",
         g_set.fpsLimit, kReflexKeys[Clamp(g_set.reflex, 0, 2)], g_set.antiLag2);
+    fprintf(f,
+        "[framegen]\n"
+        "; mode: off | xefg   (EXPERIMENTAL: Intel XeSS frame generation, one added picture for each one the game draws)\n"
+        "; xefg needs libxess_fg.dll and libxell.dll (an extra download) next to the mod. Takes effect at the next start.\n"
+        "mode=%s\n"
+        "; fps_limit: limit for the frames the game itself draws while it runs: 0 = automatic (just under half the display's\n"
+        ";            refresh rate, or half of NVIDIA's Max Frame Rate if that is lower), else 20..500. Takes effect at the next start.\n"
+        "fps_limit=%d\n",
+        g_set.frameGen ? "xefg" : "off", g_set.frameGenFps);
     const DlssCalib& c = g_set.cal;
     fprintf(f,
         "[dlss_calibration]\n"
@@ -337,6 +354,10 @@ void Overlay_Init()
     wchar_t p[MAX_PATH]; IniPath(p);
     char path[MAX_PATH * 2]; WideCharToMultiByte(CP_ACP, 0, p, -1, path, sizeof(path), nullptr, nullptr);
     char v[64];
+    // read here, before the first-run defaults below can be written: an ini with only [framegen] keeps it
+    GetPrivateProfileStringA("framegen", "mode", "off", v, sizeof(v), path); g_set.frameGen = _stricmp(v, "xefg") == 0;
+    { const int fl = (int)GetPrivateProfileIntA("framegen", "fps_limit", 0, path); g_set.frameGenFps = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
+    FrameGen_Init(g_set.frameGen != 0, g_set.frameGenFps);
     {   // menu key first: also read when the rest of the file is missing (a user who only wrote [menu])
         char mk[128] = "";
         const bool haveKey = GetPrivateProfileStringA("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
@@ -384,6 +405,7 @@ void Overlay_Init()
         g_set.taaPct = Clamp((int)GetPrivateProfileIntA("upscaler", "taa_scale_percent", 100, path), 33, 100);
         g_set.mipBias = GetPrivateProfileIntA("upscaler", "mip_bias", 1, path) != 0;
         g_set.af16 = GetPrivateProfileIntA("upscaler", "anisotropic_16x", 0, path) != 0;
+        g_set.skipPasses = GetPrivateProfileIntA("upscaler", "skip_game_passes", 0, path) != 0;
         g_set.autoRes = GetPrivateProfileIntA("upscaler", "auto_resolution", 0, path) != 0;
         { const int t = (int)GetPrivateProfileIntA("upscaler", "auto_target_fps", 0, path); g_set.autoTarget = t <= 0 ? 0 : Clamp(t, 20, 500); }
         g_set.autoMinPct = Clamp((int)GetPrivateProfileIntA("upscaler", "auto_min_percent", 50, path), 33, 100);
@@ -415,8 +437,9 @@ void Overlay_Init()
             char b[32]; GetPrivateProfileStringA("fsr", k, "", b, sizeof(b), path);
             float x = b[0] ? (float)atof(b) : def; return x < lo ? lo : x > hi ? hi : x; };
         g_set.camNear = rf("camera_near", 0.1f, 0.001f, 100.0f);
-        g_set.camFar = rf("camera_far", 3000.0f, 1.0f, 1e7f);
-        g_set.fovDeg = rf("camera_fov_deg", 55.0f, 10.0f, 150.0f);
+        g_set.camFar = rf("camera_far", 30000.0f, 1.0f, 1e7f);
+        g_set.fovDeg = rf("camera_fov_deg", 50.0f, 10.0f, 150.0f);
+        if (g_set.camFar == 3000.0f && g_set.fovDeg == 55.0f) { g_set.camFar = 30000.0f; g_set.fovDeg = 50.0f; } // the guesses every ini got up to v20.4
         { const int fl = (int)GetPrivateProfileIntA("latency", "fps_limit", 0, path); g_set.fpsLimit = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
         { static const char* const kReflexKeys[] = { "off", "on", "boost" };
           GetPrivateProfileStringA("latency", "reflex", "off", v, sizeof(v), path); g_set.reflex = KeyIndex(v, kReflexKeys, 3, 0); }
@@ -443,9 +466,16 @@ static int AutoPick()
     if (!Fsr_Failed()) return kUpFSR;
     return kUpGameTAA;
 }
+// XeSS chosen, but libxess.dll is not there or this is Proton: works like Automatic. Only the running
+// copy of the settings changes, the ini keeps mode=xess for when the file is added.
+static bool ActsAuto(int upscaler) { return upscaler == kUpAuto || (upscaler == kUpXeSS && Xess_Offer() != kXessOffered); }
 static void ResolveAuto(Settings& s)
 {
-    if (s.upscaler != kUpAuto) return;
+    if (!ActsAuto(s.upscaler)) return;
+    if (s.upscaler == kUpXeSS) {
+        static std::atomic<bool> told{ false };
+        if (!told.exchange(true)) Log("XeSS is the saved choice but %s: working like Automatic", Xess_Offer() == kXessNoProton ? "not available under Proton" : "libxess.dll is missing");
+    }
     s.upscaler = AutoPick();
     if (s.upscaler == kUpGameTAA) s.taaPct = 100; // nothing to upscale with: render at native resolution
     static std::atomic<int> last{ -1 };
@@ -506,9 +536,11 @@ static Settings Effective()
 int Overlay_DlssMode() { return Effective().dlssMode; }
 int Overlay_DlssSharpenPct() { return Clamp(Effective().dlssSharpPct, 0, 100); }
 int Overlay_MovingSharpenPct() { return g_forceSharp >= 0 ? -1 : Clamp(g_applied.movingSharpPct, -1, 100); } // fixed-sharpness screenshots: same
-int Overlay_FpsLimit() { return g_applied.fpsLimit; }
-int Overlay_ReflexMode() { return Clamp(g_applied.reflex, 0, 2); }
-bool Overlay_AntiLag2() { return g_applied.antiLag2 != 0; }
+// Frame generation has its own limit (while it adds pictures) and works with XeLL: no Reflex or Anti-Lag 2 beside it.
+int Overlay_FpsLimit() { const int gen = FrameGen_RealLimit(); return gen > 0 ? gen : g_applied.fpsLimit; }
+int Overlay_ReflexMode() { return FrameGen_Active() ? 0 : Clamp(g_applied.reflex, 0, 2); }
+bool Overlay_AntiLag2() { return !FrameGen_Active() && g_applied.antiLag2 != 0; }
+bool Overlay_SkipGamePasses() { return g_applied.skipPasses != 0; }
 void Overlay_GetDlssCalib(DlssCalib* c) { *c = g_applied.cal; }
 int Overlay_FsrBackend() { return g_applied.fsrBackend; }
 void Overlay_GetFsrSettings(FsrSettings* o)
@@ -1271,7 +1303,7 @@ static bool DrawAutoRes(float s)
     ImGui::Indent();
     ImGui::SetNextItemWidth(320 * s);
     changed |= ImGui::SliderInt(TL("Target frame rate"), &g_set.autoTarget, 0, 240, g_set.autoTarget ? TF("%d fps") : TF("automatic"));
-    Help("The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+    Help("The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
          "If the game's own frame rate setting is lower than this, set this to the same value.");
     ImGui::SetNextItemWidth(320 * s);
     changed |= ImGui::SliderInt(TL("Lowest render scale"), &g_set.autoMinPct, 33, 100, "%d%%");
@@ -1522,26 +1554,37 @@ static bool DrawUpscalerChoice(float s, int shown, unsigned vendor)
     bool changed = false;
     const UpChoice* cur = &kUpChoices[0];
     float w = 320 * s;
+    const XessOffer offer = Xess_Offer();
+    char xess[200]; // the list's name for XeSS, with the reason when it cannot be picked
+    if (offer == kXessOffered) strncpy_s(xess, T("Intel XeSS"), _TRUNCATE);
+    else snprintf(xess, sizeof(xess), "%s (%s)", T("Intel XeSS"), offer == kXessNotInstalled ? T("file missing") : T("not available"));
     for (const UpChoice& c : kUpChoices) {
         if (c.value == g_set.upscaler) cur = &c;
-        const float x = ImGui::CalcTextSize(T(c.name)).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x;
+        const float x = ImGui::CalcTextSize(c.value == kUpXeSS ? xess : T(c.name)).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x;
         if (x > w) w = x;
     }
-    const char* preview = T(cur->name);
+    const char* const howTo = N_("libxess.dll is missing. To use XeSS, copy it from the mod's download next to the other files and restart the game.");
+    const char* preview = cur->value == kUpXeSS ? xess : T(cur->name);
     if (cur->value == kUpAuto && shown == kUpDLSS) preview = T("Automatic: using NVIDIA DLSS");
     if (cur->value == kUpAuto && shown == kUpFSR) preview = T("Automatic: using AMD FSR");
     ImGui::SetNextItemWidth(w);
     if (ImGui::BeginCombo(TL("Upscaler"), preview, ImGuiComboFlags_HeightLarge)) {
         for (const UpChoice& c : kUpChoices) {
-            const bool sel = c.value == g_set.upscaler;
-            if (ImGui::Selectable(TL(c.name), sel) && !sel) { g_set.upscaler = c.value; changed = true; }
+            const bool sel = c.value == g_set.upscaler, off = c.value == kUpXeSS && offer != kXessOffered;
+            if (off) { char id[220]; snprintf(id, sizeof(id), "%s###Intel XeSS", xess); ImGui::Selectable(id, sel, ImGuiSelectableFlags_Disabled); }
+            else if (ImGui::Selectable(TL(c.name), sel) && !sel) { g_set.upscaler = c.value; changed = true; }
             if (sel) ImGui::SetItemDefaultFocus();
             Tip(c.help, ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip));
-            if (c.value == kUpXeSS && vendor && vendor != 0x10DE) { ImGui::SameLine(); Experimental(); }
+            if (off && offer == kXessNotInstalled) { ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w); Dim(howTo); ImGui::PopTextWrapPos(); } // always visible: a controller cannot point at a greyed entry
+            else if (!off && c.value == kUpXeSS && vendor && vendor != 0x10DE) { ImGui::SameLine(); Experimental(); }
         }
         ImGui::EndCombo();
     }
     Help(cur->help);
+    if (cur->value == kUpXeSS && offer != kXessOffered) { // saved, but it cannot run: no failure, Automatic does the work
+        if (offer == kXessNotInstalled) Dim(howTo);
+        Dim("XeSS cannot run here now, so the mod works like Automatic. Your choice stays saved.");
+    }
     return changed;
 }
 
@@ -1567,11 +1610,11 @@ static void DrawNow(const HookStatus& hs, int shown, unsigned vendor)
         ImGui::TextColored(bad ? Bad() : Good(), "%s", TStatus(st).c_str());
         if (bad) {
             ImGui::TextUnformatted(T("The game's own anti-aliasing is used instead."));
-            if (g_set.upscaler != kUpAuto) ImGui::TextUnformatted(T("What to do: on the Picture tab, set Upscaler to Automatic (recommended)."));
+            if (!ActsAuto(g_set.upscaler)) ImGui::TextUnformatted(T("What to do: on the Picture tab, set Upscaler to Automatic (recommended)."));
         }
         if (shown == kUpDLSS && vendor && vendor != 0x10DE) Red("No NVIDIA GPU detected: DLSS will not be available.");
     }
-    else if (g_set.upscaler == kUpAuto) ImGui::TextColored(Good(), "%s", T("Automatic: DLSS and FSR are not available here - game TAA at native resolution"));
+    else if (ActsAuto(g_set.upscaler)) ImGui::TextColored(Good(), "%s", T("Automatic: DLSS and FSR are not available here - game TAA at native resolution"));
     else ImGui::TextColored(Good(), "%s", T(shown == kUpGameTAA ? "Game TAA (built in)" : "Off (no anti-aliasing)"));
     {   static float f[kFt]; g_ftStats = FrameStats(f, FrameWindow(f, kFtWindow)); }
     ImGui::Text(TF("%.0f fps  (%.2f ms per frame, last 5 seconds)"), g_ftStats.avg > 0 ? 1000 / g_ftStats.avg : 0.0f, g_ftStats.avg);
@@ -1588,7 +1631,8 @@ static bool DrawAdvancedPicture(float s, int shown, unsigned vendor)
         // Transformer 2 = M/L. g_set.preset indexes kPresetKeys { default, K, J, L, M, F, E } (ini unchanged).
         static const int kModelOf[7] = { 0, 2, 2, 3, 3, 1, 1 };
         static const int kVariant[4][2] = { { 0, 0 }, { 6, 5 }, { 1, 2 }, { 4, 3 } }; // [model][0] = recommended preset
-        static const char* const models[] = { N_("Automatic (NVIDIA's choice)"), N_("CNN (older)"), N_("Transformer (DLSS 4)"), N_("Transformer 2 (DLSS 4.5)") };
+        const bool autoK = Dlss_AutoPreset() != 0; // Automatic is preset K here, not NVIDIA's choice
+        const char* const models[] = { autoK ? N_("Automatic") : N_("Automatic (NVIDIA's choice)"), N_("CNN (older)"), N_("Transformer (DLSS 4)"), N_("Transformer 2 (DLSS 4.5)") };
         static const char* const variants[4][2] = { { "", "" }, { "E", N_("F (NVIDIA plans to remove it)") },
             { N_("K (NVIDIA recommends it)"), "J" }, { "M", "L" } };
         int model = kModelOf[Clamp(g_set.preset, 0, 6)];
@@ -1596,7 +1640,9 @@ static bool DrawAdvancedPicture(float s, int shown, unsigned vendor)
         // Model facts from NVIDIA's DLSS Programming Guide (SDK, revision 310.6.0, section on presets); costs measured
         // on the test PC (docs/DEVELOPMENT.md). Image quality between the models was not judged: no claims about it here.
         Help("Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
-             "Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for "
+             "Automatic: on RTX 20 and RTX 30 cards, Transformer (preset K) at every quality level, because it costs less "
+             "graphics card time than Transformer 2 (EXPERIMENTAL: not tested on these cards). With automatic resolution, "
+             "also preset K. Otherwise NVIDIA's default for each quality level: NVIDIA's DLSS guide names Transformer (preset K) for "
              "DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). "
              "NVIDIA can change its defaults in later updates.\n"
              "CNN: NVIDIA's older model. The lightest on the graphics card.\n"
@@ -1606,6 +1652,10 @@ static bool DrawAdvancedPicture(float s, int shown, unsigned vendor)
              "Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
              "To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
              "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice.");
+        if (!model && autoK && !Dlss_DriverOverridePreset()) { // an override in the NVIDIA app wins: the Picture tab says so
+            Dim("Automatic uses Transformer (preset K) here.");
+            if (Hook_OlderRtx()) { ImGui::SameLine(); Experimental(); }
+        }
         if (model) {
             int v = g_set.preset == kVariant[model][1] ? 1 : 0;
             if (ComboT("Preset", &v, variants[model], 2, 320 * s)) { g_set.preset = kVariant[model][v]; changed = true; }
@@ -1753,9 +1803,62 @@ static bool DrawPictureTab(float s, const HookStatus& hs, int shown, unsigned ve
     return changed;
 }
 
+// Why frame generation does not run although it is switched on (framegen.h).
+static const char* const kFgWhyTexts[kFgWhyCount] = { "",
+    N_("Off: libxess_fg.dll or libxell.dll was missing when the game started."),
+    N_("Off: libxess_fg.dll or libxell.dll is damaged or not Intel's original file. Copy both from the download again."),
+    N_("Off: Windows is missing the Microsoft Visual C++ 2015-2022 Redistributable (x64). Install it from Microsoft, then restart the game."),
+    N_("Off: libxess_fg.dll and libxell.dll are not a version this mod works with. Copy both from the mod's own download."),
+    N_("Off: it does not work on Linux and Steam Deck (Proton)."),
+    N_("Off: another tool in the game folder (for example ReShade) sits between the game and DirectX."),
+    N_("Off: NVIDIA Smooth Motion is on for this game. Use only one of the two."),
+    N_("Off: the game is in exclusive full screen. Choose borderless or windowed in the game's options, then restart the game."),
+    N_("Off: the game's picture is not in the normal 8-bit format (HDR?)."),
+    N_("Off: this graphics card or its driver cannot run it."),
+    N_("Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."),
+    N_("Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again.") };
+
+static bool DrawFrameGen(float s)
+{
+    bool changed = false;
+    const bool proton = Hook_WineVersion() != nullptr, missing = !proton && FrameGen_FilesMissing();
+    FgStatus st; FrameGen_GetStatus(&st);
+    ImGui::BeginDisabled(proton || missing);         // the saved choice stays as it is
+    bool on = g_set.frameGen != 0;
+    if (ImGui::Checkbox(TL("Frame generation (experimental)"), &on)) { g_set.frameGen = on; changed = true; }
+    ImGui::EndDisabled();
+    Help("Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). "
+         "Meant for PCs that cannot reach 120 frames per second.\n\n"
+         "Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by "
+         "about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+         "It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. "
+         "A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+         "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested.");
+    if (proton) { Dim(kFgWhyTexts[kFgProton]); return changed; }
+    if (missing) { Dim("Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."); return changed; }
+    if (on) {
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt(TL("Limit for the game's own frames"), &g_set.frameGenFps, 0, 500, g_set.frameGenFps ? TF("%d fps") : TF("automatic"));
+        Help("How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
+             "Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. "
+             "If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up.");
+    }
+    if (on != FrameGen_Wanted() || (on && g_set.frameGenFps != FrameGen_StartLimit())) ImGui::TextColored(Warn(), "%s", T("Restart the game to use this change."));
+    if (st.active && st.generating) {
+        ImGui::TextColored(Good(), TF("Running: the game draws %.0f fps, %.0f fps are shown."), st.real, st.shown);
+        if (st.hintFps) ImGui::TextColored(Warn(), TF("The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."), st.hintFps);
+    } else if (st.active && st.exclusive) Dim("Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options.");
+    else if (st.active) Dim("Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads.");
+    else if (FrameGen_Wanted() && st.why > kFgNone && st.why < kFgWhyCount) Red(kFgWhyTexts[st.why]);
+    return changed;
+}
+
 static bool DrawPerformanceTab(float s, unsigned vendor)
 {
     bool changed = false;
+    const bool gen = FrameGen_Active();
+    if (gen) Dim("While frame generation runs, its own limit counts, and Reflex and Anti-Lag 2 are off.");
+    ImGui::BeginDisabled(gen);
     ImGui::SetNextItemWidth(320 * s);
     changed |= ImGui::SliderInt(TL("Frame rate limit"), &g_set.fpsLimit, 0, 500, g_set.fpsLimit ? TF("%d fps") : TF("off"));
     Help("Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) "
@@ -1775,8 +1878,11 @@ static bool DrawPerformanceTab(float s, unsigned vendor)
         ImGui::SameLine(); Experimental();
         if (!Latency_AntiLag2Available()) Red("Anti-Lag 2 is not available with this GPU or driver (see relink_hook.log).");
     }
+    ImGui::EndDisabled();
     char st[200]; Latency_GetStatus(st, sizeof(st));
     ImGui::TextDisabled(TF("Now: %s"), TStatus(st).c_str());
+    ImGui::Spacing();
+    changed |= DrawFrameGen(s);
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Frame times, last 5 seconds")); Help(
         "How long each frame took, newest on the right. Higher = slower. A flat line means the game sends out its frames at an even pace. "
@@ -1885,7 +1991,7 @@ static void DrawMenu(const HookStatus& hs)
         }
     }
     const unsigned vendor = Hook_AdapterVendor();
-    const int shown = g_set.upscaler == kUpAuto ? AutoPick() : g_set.upscaler; // Automatic shows the settings of what it picked
+    const int shown = ActsAuto(g_set.upscaler) ? AutoPick() : g_set.upscaler; // Automatic shows the settings of what it picked
     // The same width on every tab; longer texts wrap instead of widening the menu.
     const float width = 600 * s;
     ImGui::Dummy(ImVec2(width, 0));
@@ -1931,6 +2037,7 @@ static void DrawMenu(const HookStatus& hs)
         g_set.menuTextPct = Clamp(g_set.menuTextPct, 75, 200); g_set.menuTheme = Clamp(g_set.menuTheme, 0, 3);
         g_set.xessCustomPct = Clamp(g_set.xessCustomPct, 33, 100); g_set.xessSharpPct = Clamp(g_set.xessSharpPct, 0, 100);
         g_set.fpsLimit = g_set.fpsLimit <= 0 ? 0 : Clamp(g_set.fpsLimit, 20, 500); g_set.reflex = Clamp(g_set.reflex, 0, 2);
+        g_set.frameGenFps = g_set.frameGenFps <= 0 ? 0 : Clamp(g_set.frameGenFps, 20, 500);
         g_set.fsrBackend = Clamp(g_set.fsrBackend, 0, 2);
         g_set.autoTarget = g_set.autoTarget <= 0 ? 0 : Clamp(g_set.autoTarget, 20, 500);
         g_set.autoMinPct = Clamp(g_set.autoMinPct, 33, 100); g_set.autoMaxPct = Clamp(g_set.autoMaxPct, g_set.autoMinPct, 100);
@@ -2113,6 +2220,9 @@ static void AutoResFrame(bool end)
     ID3D11DeviceContext* c = nullptr; d->GetImmediateContext(&c);
     if (!c) return;
     if (end) AutoRes_OnFrameEnd(c); else AutoRes_OnFrameStart(c);
+#ifdef RELINK_DEV
+    if (end) Hook_ProfFrame(c);
+#endif
     c->Release();
 }
 
@@ -2124,13 +2234,13 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT f
         const bool ours = !g_sc || sc == g_sc;
         if (ours) FgOnPresent();
         if (ours && g_fgFirst) { StepTrace_Frame(); AutoResFrame(true); }
-        Hook_OnPresent(); RenderOverlay(sc);
+        Hook_OnPresent(); Hook_ProfMenu(true); RenderOverlay(sc); Hook_ProfMenu(false);
         if (ours && g_fgFirst) Latency_OnPresentStart();
     } // nested: pass through only
     HRESULT r; { STEP_TIME(kStPresent); ++t_present; r = orig(sc, sync, flags); --t_present; }
     // start of the game's next frame: only for the swapchain the menu draws on (another layer's own swapchain, or an
     // old one still presenting, must not be paced too) and only when the Present went through (a retried one is not a new frame)
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); AutoResFrame(false); }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); }
     if (t_present == 0 && g_fgLayer && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc)) QueryPerformanceCounter(&g_fgDone);
     return r;
 }
@@ -2142,11 +2252,11 @@ static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT
         const bool ours = !g_sc || sc == g_sc;
         if (ours) FgOnPresent();
         if (ours && g_fgFirst) { StepTrace_Frame(); AutoResFrame(true); }
-        Hook_OnPresent(); RenderOverlay(sc);
+        Hook_OnPresent(); Hook_ProfMenu(true); RenderOverlay(sc); Hook_ProfMenu(false);
         if (ours && g_fgFirst) Latency_OnPresentStart();
     }
     HRESULT r; { STEP_TIME(kStPresent); ++t_present; r = orig(sc, sync, flags, pp); --t_present; }
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); AutoResFrame(false); }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); }
     if (t_present == 0 && g_fgLayer && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc)) QueryPerformanceCounter(&g_fgDone);
     return r;
 }
@@ -2232,7 +2342,13 @@ static HRESULT STDMETHODCALLTYPE H_CreateSwapChainForHwnd(IDXGIFactory2* f, IUnk
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*,
                                              IDXGIOutput*, IDXGISwapChain1**))Orig(f, 15);
     if (!orig || t_scCreate >= kMaxNest) { CycleStop("CreateSwapChainForHwnd"); return DXGI_ERROR_INVALID_CALL; }
-    ++t_scCreate; HRESULT r = orig(f, dev, w, d, fd, o, out); int depth = --t_scCreate;
+    ++t_scCreate;
+    if (t_scCreate == 1 && FrameGen_CreateSwapChain(orig, f, dev, w, d, fd, o, out)) {
+        --t_scCreate;
+        OnSwapChainCreated(*out, "CreateSwapChainForHwnd (frame generation)", caller, 0);
+        return S_OK;
+    }
+    HRESULT r = orig(f, dev, w, d, fd, o, out); int depth = --t_scCreate;
     if (d) Log("overlay: CreateSwapChainForHwnd %ux%u fmt %d buffers %u swap effect %d flags 0x%X -> 0x%08X",
                d->Width, d->Height, (int)d->Format, d->BufferCount, (int)d->SwapEffect, d->Flags, r);
     if (SUCCEEDED(r) && out && *out) OnSwapChainCreated(*out, "CreateSwapChainForHwnd", caller, depth);

@@ -1,5 +1,7 @@
 // Developer build only: see steptrace.h. Written to find where the long frame after a render-size change comes from.
 #include "steptrace.h"
+#include "gpuprof.h"
+#include <intrin.h>
 #ifdef RELINK_DEV
 #include "overlay.h"
 #include "rtkeep.h"
@@ -14,7 +16,7 @@ std::atomic<unsigned> g_newThread{ 0 }, g_delThread{ 0 };
 LARGE_INTEGER g_f{}, g_lastFrame{};
 struct Rec { float ms, sum[kStBuckets], mx[kStBuckets]; int cnt[kStBuckets]; int newN, delN; float newMB, delMB; unsigned newT, delT; };
 constexpr int kLen = 48, kPre = 3;             // frames before the mark that are kept, and the total logged
-Rec g_rec[kLen]; int g_have = 0; bool g_on = false; char g_what[64] = "";
+StepFrame g_lastRec{}; Rec g_rec[kLen]; int g_have = 0; bool g_on = false; char g_what[64] = "";
 std::atomic<bool> g_marked{ false }; char g_pend[64] = "";
 
 // Sampler: while the frames after a change are recorded, notes every 0.5 ms where the Present thread and the thread
@@ -167,12 +169,19 @@ HRESULT STDMETHODCALLTYPE H_Buf(ID3D11Device* d, const D3D11_BUFFER_DESC* bd, co
     LARGE_INTEGER a, b; QueryPerformanceCounter(&a);
     const DWORD me = GetCurrentThreadId(); HRESULT hr; { InCall ic; hr = g_oBuf(d, bd, init, out); }
     QueryPerformanceCounter(&b); StepTrace_Add(kStCreateBuf, b.QuadPart - a.QuadPart);
+    GpuProf_Buffer(bd, init != nullptr, b.QuadPart - a.QuadPart, _ReturnAddress());
     if (g_smOn.load() && (b.QuadPart - a.QuadPart) * 500 > g_f.QuadPart) { const int i = g_nSlow++; if (i < 64) g_slow[i] = { a.QuadPart, b.QuadPart, me, bd->ByteWidth, bd->BindFlags, (UINT)bd->Usage, bd->MiscFlags }; }
     return hr;
 }
 template <int I> HRESULT STDMETHODCALLTYPE H_View(ID3D11Device* d, ID3D11Resource* r, const void* desc, void** out)
 {
     STEP_TIME(kStCreateView); InCall ic; return g_oView[I](d, r, desc, out);
+}
+using ShFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, void**);
+ShFn g_oSh[4];                                 // vertex, geometry, pixel, compute
+template <int I> HRESULT STDMETHODCALLTYPE H_Shader(ID3D11Device* d, const void* code, SIZE_T n, ID3D11ClassLinkage* l, void** out)
+{
+    STEP_TIME(kStCreateShader); return g_oSh[I](d, code, n, l, out);
 }
 void Patch(void** vt, int slot, void* fn, void** orig)
 {
@@ -188,6 +197,8 @@ void StepTrace_HookDevice(ID3D11Device* dev)
     Patch(vt, 3, (void*)&H_Buf, (void**)&g_oBuf); Patch(vt, 5, (void*)&H_Tex, (void**)&g_oTex);
     Patch(vt, 7, (void*)&H_View<0>, (void**)&g_oView[0]); Patch(vt, 8, (void*)&H_View<1>, (void**)&g_oView[1]);
     Patch(vt, 9, (void*)&H_View<2>, (void**)&g_oView[2]); Patch(vt, 10, (void*)&H_View<3>, (void**)&g_oView[3]);
+    Patch(vt, 12, (void*)&H_Shader<0>, (void**)&g_oSh[0]); Patch(vt, 13, (void*)&H_Shader<1>, (void**)&g_oSh[1]);
+    Patch(vt, 15, (void*)&H_Shader<2>, (void**)&g_oSh[2]); Patch(vt, 18, (void*)&H_Shader<3>, (void**)&g_oSh[3]);
     ID3D11Device3* d3 = nullptr;               // the newer calls sit further down the same table; only when the device has them
     if (SUCCEEDED(dev->QueryInterface(__uuidof(ID3D11Device3), (void**)&d3)) && d3) {
         void** v3 = *(void***)d3;
@@ -205,6 +216,8 @@ void StepTrace_Add(int b, long long t)
     long long m = g_max[b].load(std::memory_order_relaxed);
     while (t > m && !g_max[b].compare_exchange_weak(m, t)) {}
 }
+
+void StepTrace_Last(StepFrame* f) { *f = g_lastRec; }
 
 void StepTrace_Mark(const char* what) { strncpy_s(g_pend, what, _TRUNCATE); g_smN = 0; g_stkLogs = 0; g_texLogs = 0; g_nSlow = 0;
     g_smOn = g_sm != nullptr; g_marked = true; }
@@ -226,6 +239,7 @@ void StepTrace_Frame()
     }
     r.newN = g_newN.exchange(0); r.delN = g_delN.exchange(0); r.newMB = g_newB.exchange(0) / 1048576.0f; r.delMB = g_delB.exchange(0) / 1048576.0f;
     r.newT = g_newThread; r.delT = g_delThread;
+    g_lastRec.ms = r.ms; memcpy(g_lastRec.sum, r.sum, sizeof(r.sum)); memcpy(g_lastRec.mx, r.mx, sizeof(r.mx)); memcpy(g_lastRec.cnt, r.cnt, sizeof(r.cnt));
     if (!g_on) {
         if (g_have == kPre) { memmove(&g_rec[0], &g_rec[1], sizeof(Rec) * (kPre - 1)); memmove(&g_recT[0], &g_recT[1], sizeof(g_recT[0]) * (kPre - 1)); --g_have; }
         g_recT[g_have] = now.QuadPart; g_rec[g_have++] = r;

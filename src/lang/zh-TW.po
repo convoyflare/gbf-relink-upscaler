@@ -101,10 +101,10 @@ msgstr "自動"
 #. menu
 #, fuzzy
 msgid ""
-"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
 "If the game's own frame rate setting is lower than this, set this to the same value."
 msgstr ""
-"要維持的影格率。自動 (0)：如果你設定了影格率上限就使用該上限，否則使用螢幕的更新率。\n\n"
+"要維持的影格率。自動 (0)：如果你設定了影格率上限就使用該上限，否則使用螢幕的更新率，但最高為 120，因為遊戲的影格率不會超過這個值。\n\n"
 "如果遊戲本身的影格率設定比這個低，請將此處設為相同的數值。"
 
 #. menu
@@ -301,6 +301,21 @@ msgstr "完全沒有反鋸齒：畫面最銳利，但鋸齒和閃爍也最嚴重
 
 #. menu
 #, fuzzy
+msgid "file missing"
+msgstr "缺少檔案"
+
+#. menu
+#, fuzzy
+msgid "not available"
+msgstr "無法使用"
+
+#. menu
+#, fuzzy
+msgid "libxess.dll is missing. To use XeSS, copy it from the mod's download next to the other files and restart the game."
+msgstr "缺少 libxess.dll。若要使用 XeSS，請從本模組的下載檔中將它複製到其他檔案旁邊，然後重新啟動遊戲。"
+
+#. menu
+#, fuzzy
 msgid "Automatic: using NVIDIA DLSS"
 msgstr "自動：使用 NVIDIA DLSS"
 
@@ -313,6 +328,11 @@ msgstr "自動：使用 AMD FSR"
 #, fuzzy
 msgid "Upscaler"
 msgstr "升頻技術"
+
+#. menu
+#, fuzzy
+msgid "XeSS cannot run here now, so the mod works like Automatic. Your choice stays saved."
+msgstr "XeSS 目前無法在此執行，因此模組會以「自動」的方式運作。你的選擇會保留。"
 
 #. menu
 #, fuzzy
@@ -366,6 +386,11 @@ msgstr "Smooth Motion：實際顯示約 %.0f fps"
 
 #. menu
 #, fuzzy
+msgid "Automatic"
+msgstr "自動"
+
+#. menu
+#, fuzzy
 msgid "Automatic (NVIDIA's choice)"
 msgstr "自動（由 NVIDIA 決定）"
 
@@ -403,7 +428,7 @@ msgstr "模型"
 #, fuzzy
 msgid ""
 "Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
-"Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
+"Automatic: on RTX 20 and RTX 30 cards, Transformer (preset K) at every quality level, because it costs less graphics card time than Transformer 2 (EXPERIMENTAL: not tested on these cards). With automatic resolution, also preset K. Otherwise NVIDIA's default for each quality level: NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
 "CNN: NVIDIA's older model. The lightest on the graphics card.\n"
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
@@ -412,13 +437,18 @@ msgid ""
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "選擇由 NVIDIA 的哪個 DLSS AI 模型重建畫面。\n\n"
-"自動：NVIDIA 為各品質等級設定的預設值。NVIDIA 的 DLSS 指南中，DLAA、「品質」和「平衡」列出的是 Transformer（預設集 K），「效能」（預設集 M）和「超高效能」（預設集 L）列出的則是 Transformer 2。NVIDIA 可能會在日後的更新中變更預設值。\n"
+"自動：在 RTX 20 和 RTX 30 顯示卡上，所有品質等級都使用 Transformer（預設集 K），因為它占用的顯示卡時間比 Transformer 2 少（實驗性功能：未在這些顯示卡上測試）。使用自動解析度時也是預設集 K。其他情況則使用 NVIDIA 為各品質等級設定的預設值。NVIDIA 的 DLSS 指南中，DLAA、「品質」和「平衡」列出的是 Transformer（預設集 K），「效能」（預設集 M）和「超高效能」（預設集 L）列出的則是 Transformer 2。NVIDIA 可能會在日後的更新中變更預設值。\n"
 "CNN：NVIDIA 較舊的模型。對顯示卡的負擔最輕。\n"
 "Transformer：NVIDIA 的 DLSS 4 模型。\n"
 "Transformer 2：NVIDIA 最新的模型 (DLSS 4.5)。耗用最多顯示卡時間。\n\n"
 "在一張 RTX 5070 Ti 上以「品質」1440p -> 4K 測得：CNN 每個影格約 0.8 ms，Transformer 約 1.5 ms，Transformer 2 約 3 ms（預設集 M）到 4 ms（預設集 L）。較慢的顯示卡需要更久。\n\n"
 "想看看它們在你的螢幕上的效果，請在遊戲中按 Ctrl+F8：會為每個模型各存一張截圖。\n\n"
 "如果你在 NVIDIA App 中設定了 DLSS 覆寫，驅動程式會使用該設定，而不是這裡的選擇。"
+
+#. menu
+#, fuzzy
+msgid "Automatic uses Transformer (preset K) here."
+msgstr "「自動」在此使用 Transformer（預設集 K）。"
 
 #. menu
 #, fuzzy
@@ -433,11 +463,6 @@ msgid ""
 msgstr ""
 "上方模型的變化版本。除非想要比較，否則請維持第一個選項。\n\n"
 "NVIDIA 的 DLSS 指南：J 與 K 相似，殘影略少但閃爍較多；NVIDIA 建議使用 K。M 和 L 是 NVIDIA 為「效能」和「超高效能」設定的預設值；L 的負擔較高。NVIDIA 計劃移除預設集 F。"
-
-#. menu
-#, fuzzy
-msgid "Automatic"
-msgstr "自動"
 
 #. menu
 #, fuzzy
@@ -722,6 +747,133 @@ msgstr "讓以傾斜角度看到的表面保持材質清晰，例如地面、道
 #, fuzzy
 msgid "Advanced picture options"
 msgstr "進階畫面選項"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll was missing when the game started."
+msgstr "關閉：遊戲啟動時缺少 libxess_fg.dll 或 libxell.dll。"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll is damaged or not Intel's original file. Copy both from the download again."
+msgstr "關閉：libxess_fg.dll 或 libxell.dll 已損壞，或不是 Intel 的原始檔案。請從下載檔中重新複製這兩個檔案。"
+
+#. menu
+#, fuzzy
+msgid "Off: Windows is missing the Microsoft Visual C++ 2015-2022 Redistributable (x64). Install it from Microsoft, then restart the game."
+msgstr "關閉：Windows 缺少 Microsoft Visual C++ 2015-2022 Redistributable (x64)。請從 Microsoft 下載並安裝，然後重新啟動遊戲。"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll and libxell.dll are not a version this mod works with. Copy both from the mod's own download."
+msgstr "關閉：libxess_fg.dll 和 libxell.dll 不是本模組可用的版本。請從本模組的下載檔中複製這兩個檔案。"
+
+#. menu
+#, fuzzy
+msgid "Off: it does not work on Linux and Steam Deck (Proton)."
+msgstr "關閉：在 Linux 和 Steam Deck（Proton）上無法使用。"
+
+#. menu
+#, fuzzy
+msgid "Off: another tool in the game folder (for example ReShade) sits between the game and DirectX."
+msgstr "關閉：遊戲資料夾中的另一個工具（例如 ReShade）位於遊戲和 DirectX 之間。"
+
+#. menu
+#, fuzzy
+msgid "Off: NVIDIA Smooth Motion is on for this game. Use only one of the two."
+msgstr "關閉：此遊戲已開啟 NVIDIA Smooth Motion。兩者只能擇一使用。"
+
+#. menu
+#, fuzzy
+msgid "Off: the game is in exclusive full screen. Choose borderless or windowed in the game's options, then restart the game."
+msgstr "關閉：遊戲處於獨占全螢幕。請在遊戲選項中選擇無邊框或視窗模式，然後重新啟動遊戲。"
+
+#. menu
+#, fuzzy
+msgid "Off: the game's picture is not in the normal 8-bit format (HDR?)."
+msgstr "關閉：遊戲畫面不是一般的 8 位元格式（HDR？）。"
+
+#. menu
+#, fuzzy
+msgid "Off: this graphics card or its driver cannot run it."
+msgstr "關閉：此顯示卡或其驅動程式無法執行這項功能。"
+
+#. menu
+#, fuzzy
+msgid "Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."
+msgstr "關閉：無法取得所需的視訊記憶體。降低設定可能有幫助。重新啟動遊戲即可再試一次。"
+
+#. menu
+#, fuzzy
+msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again."
+msgstr "關閉：發生錯誤後已停止（請見 relink_hook.log）。遊戲會在沒有這項功能的情況下繼續執行。重新啟動遊戲即可再試一次。"
+
+#. menu
+#, fuzzy
+msgid "Frame generation (experimental)"
+msgstr "影格生成（實驗性功能）"
+
+#. menu
+#, fuzzy
+msgid ""
+"Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). Meant for PCs that cannot reach 120 frames per second.\n\n"
+"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+"It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+"Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
+msgstr ""
+"在遊戲繪製的每兩個影格之間額外顯示一個影格（Intel XeSS 影格生成）。適合達不到每秒 120 個影格的電腦。\n\n"
+"動態看起來更流暢，但操作反應不會變快：從按下按鍵到畫面出現反應之間的延遲會增加約 10 ms（在一張 RTX 5070 Ti 上以測試程式測得）。HUD 和傷害數字仍以遊戲的實際影格率移動。\n\n"
+"需要使用 DLSS、FSR 或 XeSS，且遊戲處於無邊框或視窗模式。必須關閉 NVIDIA Smooth Motion。最好使用 120 Hz 以上的螢幕：此時遊戲本身繪製的影格最多為螢幕顯示影格的一半。\n\n"
+"僅在一張 RTX 5070 Ti 上以 4K 測試過。未在 AMD 和 Intel 顯示卡上測試。"
+
+#. menu
+#, fuzzy
+msgid "Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."
+msgstr "需要選用下載「Frame Generation」：將其中的 libxess_fg.dll 和 libxell.dll 複製到本模組的其他檔案旁邊，然後重新啟動遊戲。"
+
+#. menu
+#, fuzzy
+msgid "Limit for the game's own frames"
+msgstr "遊戲本身影格的上限"
+
+#. menu
+#, fuzzy
+msgid ""
+"How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
+"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+msgstr ""
+"影格生成執行時，遊戲本身每秒最多可繪製多少影格。實際顯示的約為兩倍。\n\n"
+"自動：略低於螢幕更新率的一半；如果 NVIDIA 的最大影格率 (Max Frame Rate) 設定更低，則略低於該值的一半。如果有其他程式限制影格率（例如 RivaTuner），請將此處設為略低於該上限的一半，否則延遲會增加。"
+
+#. menu
+#, fuzzy
+msgid "Restart the game to use this change."
+msgstr "重新啟動遊戲後，這項變更才會生效。"
+
+#. menu
+#, c-format, fuzzy
+msgid "Running: the game draws %.0f fps, %.0f fps are shown."
+msgstr "執行中：遊戲繪製 %.0f fps，實際顯示 %.0f fps。"
+
+#. menu
+#, c-format, fuzzy
+msgid "The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."
+msgstr "遊戲達不到上限：顯示卡已滿載，或有其他程式限制了影格率。若要降低延遲，請將上方的上限設為 %d fps。"
+
+#. menu
+#, fuzzy
+msgid "Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options."
+msgstr "已暫停：遊戲處於獨占全螢幕。請在遊戲選項中選擇無邊框或視窗模式。"
+
+#. menu
+#, fuzzy
+msgid "Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads."
+msgstr "等待中：DLSS、FSR 或 XeSS 執行時開始（「畫面」分頁），遊戲載入時暫停。"
+
+#. menu
+#, fuzzy
+msgid "While frame generation runs, its own limit counts, and Reflex and Anti-Lag 2 are off."
+msgstr "影格生成執行時使用其專屬上限，Reflex 和 Anti-Lag 2 會關閉。"
 
 #. menu
 #, fuzzy

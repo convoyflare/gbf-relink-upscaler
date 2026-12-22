@@ -1,4 +1,4 @@
-// Signature check for the third-party DLLs the mod loads (nvngx_dlss.dll, amd_fidelityfx_*_dx12.dll, libxess.dll): each must carry
+// Signature check for the third-party DLLs the mod loads (nvngx_dlss.dll, amd_fidelityfx_*_dx12.dll, libxess.dll, libxess_fg.dll, libxell.dll): each must carry
 // a valid Authenticode signature whose signer organisation is the expected vendor. Offline only: no revocation
 // fetch, nothing goes over the network. Each file is kept open without write sharing from its check to the end of
 // the session, so it cannot be replaced between the check and the load. Under Wine the Windows root certificates are
@@ -10,6 +10,7 @@
 #include <cstdio>
 #include "verify.h"
 #include "overlay.h"
+#include "framegen.h"
 
 #pragma comment(lib, "wintrust.lib")
 #pragma comment(lib, "crypt32.lib")
@@ -25,15 +26,19 @@ Entry g_ent[kVerCount] = {
     { L"amd_fidelityfx_loader_dx12.dll", L"Advanced Micro Devices" },
     { L"amd_fidelityfx_upscaler_dx12.dll", L"Advanced Micro Devices" },
     { L"libxess.dll", L"Intel Corporation" },
+    { L"libxess_fg.dll", L"Intel Corporation" },
+    { L"libxell.dll", L"Intel Corporation" },
 };
 HANDLE g_done = nullptr;              // manual-reset event: all checks finished
 volatile LONG g_started = 0;
 
 void Check(Entry& e)
 {
+    if (&e - g_ent >= kVerXefg && !FrameGen_Wanted()) return; // never loaded this session: no reason to hash or lock them
+    if (Verify_Missing((VerifyFile)(&e - g_ent))) { strcpy_s(e.why, "not found next to the mod"); return; }
     wchar_t path[MAX_PATH]; swprintf_s(path, L"%s\\%s", g_dir, e.file);
     e.h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (e.h == INVALID_HANDLE_VALUE) { _snprintf_s(e.why, _TRUNCATE, "not found next to the mod (error %lu)", GetLastError()); return; }
+    if (e.h == INVALID_HANDLE_VALUE) { _snprintf_s(e.why, _TRUNCATE, "could not be opened (error %lu)", GetLastError()); return; }
     if (Hook_WineVersion()) { e.ok = true; _snprintf_s(e.why, _TRUNCATE, "present (signature check skipped under Wine)"); return; }
 
     WINTRUST_FILE_INFO fi{}; fi.cbStruct = sizeof(fi); fi.pcwszFilePath = path; fi.hFile = e.h;
@@ -74,6 +79,21 @@ void Verify_StartAsync()
     g_done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     HANDLE t = CreateThread(nullptr, 0, CheckAll, nullptr, 0, nullptr);
     if (t) CloseHandle(t); else CheckAll(nullptr);
+}
+
+bool Verify_Missing(VerifyFile f)
+{
+    struct Look {
+        bool gone[kVerCount];
+        Look() {
+            for (int i = 0; i < kVerCount; ++i) {
+                wchar_t path[MAX_PATH]; swprintf_s(path, L"%s\\%s", g_dir, g_ent[i].file);
+                gone[i] = GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
+            }
+        }
+    };
+    static const Look look;
+    return look.gone[f];
 }
 
 bool Verify_Wait(VerifyFile f, char* why, size_t whyLen)

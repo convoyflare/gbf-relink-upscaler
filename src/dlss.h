@@ -29,4 +29,5 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
 void Dlss_ReleaseFeature();                                // free the feature (DLSS not selected any more)
 bool Dlss_AutoRange(double* minScale, double* maxScale);   // render-scale range the automatic-resolution feature accepts
 void Dlss_GetStatus(char* buf, size_t n);                  // one-line status for the menu
+int  Dlss_AutoPreset();                                    // what the menu's Automatic model uses here (0 = left to NVIDIA)
 int  Dlss_DriverOverridePreset();                         // preset forced by the NVIDIA app's DLSS override (0 = none)

@@ -1,0 +1,35 @@
+// relink_hook frame generation ([framegen] mode=xefg, off by default; needs two extra DLLs): see framegen.cpp.
+#pragma once
+#include "dlss.h"
+#include <dxgi1_5.h>
+
+using FgCreateFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*,
+                                               IDXGIOutput*, IDXGISwapChain1**);
+// Why it does not run, for the menu (overlay.cpp has the sentences). The log has the details.
+enum FgWhy { kFgNone, kFgFiles, kFgSignature, kFgRuntime, kFgVersion, kFgProton, kFgWrapped, kFgSmoothMotion, kFgFullscreen, kFgFormat, kFgCard, kFgMemory, kFgError, kFgWhyCount };
+struct FgStatus {
+    bool active, generating;                     // the stand-in swapchain is in use; it adds pictures now (not without an upscaler, while loading, ...)
+    bool exclusive;                              // exclusive full screen: nothing is added there
+    float real, shown;                           // frames per second drawn by the game / shown, over about 2 s (0 = not known yet)
+    int hintFps;                                 // above 0: another limit or a busy card holds it below its own limit; this limit would mean less delay
+    FgWhy why;                                   // not active although wanted
+};
+void FrameGen_Init(bool want, int fpsLimit);     // overlay: once, when the settings file is read
+bool FrameGen_Wanted();                          // it was on when the game started
+int  FrameGen_StartLimit();                      // [framegen] fps_limit when the game started
+bool FrameGen_FilesMissing();                    // libxess_fg.dll or libxell.dll is not next to the mod
+// overlay: the game's CreateSwapChainForHwnd. True: *out is the stand-in swapchain, or a normal one if the start
+// failed after XeSS-FG had been on the window. False: nothing was made (one log line says why, unless it is off),
+// create the normal one. orig: the unhooked function.
+bool FrameGen_CreateSwapChain(FgCreateFn orig, IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d,
+                              const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fd, IDXGIOutput* o, IDXGISwapChain1** out);
+bool FrameGen_Active();                          // the stand-in swapchain is in use (no Reflex / Anti-Lag 2 then)
+int  FrameGen_RealLimit();                       // while it adds pictures: the limit for the game's own frames per second, else 0
+float FrameGen_GpuMs();                          // its GPU time per frame of the game, outside Direct3D 11 (0 = none)
+void FrameGen_GetStatus(FgStatus* s);            // menu
+// hook: immediate context, in execution order (as Dlss_Capture / Dlss_Run). view / proj: the frame's matrices from the
+// game's view constants (row by row, column vectors), or null.
+void FrameGen_Capture(ID3D11DeviceContext* imm, const DlssCapture& c, const float* view, const float* proj, bool preserveState);
+void FrameGen_HudLess(ID3D11DeviceContext* imm, ID3D11Resource* output); // the upscaler's output, before the HUD is drawn
+void FrameGen_OnRenderSubmit();                  // hook: ExecuteCommandList on the immediate context
+void FrameGen_OnFrameStart();                    // overlay: after Present and the frame rate limiter

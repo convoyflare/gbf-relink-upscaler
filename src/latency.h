@@ -12,4 +12,5 @@ void Latency_OnInputRead();                      // overlay: the game read Direc
 void Latency_GetStatus(char* buf, size_t n);     // one-line status for the menu
 bool Latency_ReflexAvailable();                  // NVIDIA GPU and the driver accepted Reflex
 bool Latency_AntiLag2Available();                // AMD GPU and the driver offers Anti-Lag 2
+int  Latency_DriverMaxFps();                     // NVIDIA's "Max Frame Rate" driver setting for this program (read only), 0 = none
 float Latency_FrameMs();                         // average time between Presents (CPU side), ms; 0 until measured

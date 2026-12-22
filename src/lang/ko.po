@@ -101,10 +101,10 @@ msgstr "자동"
 #. menu
 #, fuzzy
 msgid ""
-"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
 "If the game's own frame rate setting is lower than this, set this to the same value."
 msgstr ""
-"유지할 프레임 속도입니다. 자동(0): 프레임 속도 제한을 설정했다면 그 값, 아니면 모니터의 주사율을 사용합니다.\n\n"
+"유지할 프레임 속도입니다. 자동(0): 프레임 속도 제한을 설정했다면 그 값, 아니면 모니터의 주사율을 사용합니다. 단, 게임이 그보다 빠르게 실행되지 않으므로 최대 120입니다.\n\n"
 "게임 자체의 프레임 속도 설정이 이 값보다 낮으면 이 값을 게임 설정과 같게 맞추십시오."
 
 #. menu
@@ -301,6 +301,21 @@ msgstr "안티앨리어싱을 전혀 사용하지 않습니다. 가장 선명하
 
 #. menu
 #, fuzzy
+msgid "file missing"
+msgstr "파일 없음"
+
+#. menu
+#, fuzzy
+msgid "not available"
+msgstr "사용할 수 없음"
+
+#. menu
+#, fuzzy
+msgid "libxess.dll is missing. To use XeSS, copy it from the mod's download next to the other files and restart the game."
+msgstr "libxess.dll이 없습니다. XeSS를 사용하려면 모드 다운로드에서 이 파일을 다른 파일이 있는 곳에 복사하고 게임을 다시 시작하십시오."
+
+#. menu
+#, fuzzy
 msgid "Automatic: using NVIDIA DLSS"
 msgstr "자동: NVIDIA DLSS 사용 중"
 
@@ -313,6 +328,11 @@ msgstr "자동: AMD FSR 사용 중"
 #, fuzzy
 msgid "Upscaler"
 msgstr "업스케일러"
+
+#. menu
+#, fuzzy
+msgid "XeSS cannot run here now, so the mod works like Automatic. Your choice stays saved."
+msgstr "지금 여기서는 XeSS를 실행할 수 없어 모드가 '자동'처럼 작동합니다. 선택한 설정은 그대로 저장됩니다."
 
 #. menu
 #, fuzzy
@@ -366,6 +386,11 @@ msgstr "Smooth Motion: 약 %.0f fps 표시"
 
 #. menu
 #, fuzzy
+msgid "Automatic"
+msgstr "자동"
+
+#. menu
+#, fuzzy
 msgid "Automatic (NVIDIA's choice)"
 msgstr "자동 (NVIDIA의 선택)"
 
@@ -403,7 +428,7 @@ msgstr "모델"
 #, fuzzy
 msgid ""
 "Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
-"Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
+"Automatic: on RTX 20 and RTX 30 cards, Transformer (preset K) at every quality level, because it costs less graphics card time than Transformer 2 (EXPERIMENTAL: not tested on these cards). With automatic resolution, also preset K. Otherwise NVIDIA's default for each quality level: NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
 "CNN: NVIDIA's older model. The lightest on the graphics card.\n"
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
@@ -412,13 +437,18 @@ msgid ""
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "NVIDIA의 DLSS AI 모델 중 어떤 것으로 화면을 다시 만들지 정합니다.\n\n"
-"자동: 품질 수준별 NVIDIA 기본값입니다. NVIDIA의 DLSS 가이드는 DLAA, 품질, 균형에는 Transformer(프리셋 K), 성능(프리셋 M)과 울트라 성능(프리셋 L)에는 Transformer 2를 제시합니다. NVIDIA가 이후 업데이트에서 기본값을 바꿀 수 있습니다.\n"
+"자동: RTX 20과 RTX 30 카드에서는 모든 품질 수준에서 Transformer(프리셋 K)를 사용합니다. Transformer 2보다 그래픽 카드 시간을 덜 쓰기 때문입니다(실험적: 이 카드들에서 테스트되지 않음). 자동 해상도를 사용할 때도 프리셋 K입니다. 그 외에는 품질 수준별 NVIDIA 기본값입니다. NVIDIA의 DLSS 가이드는 DLAA, 품질, 균형에는 Transformer(프리셋 K), 성능(프리셋 M)과 울트라 성능(프리셋 L)에는 Transformer 2를 제시합니다. NVIDIA가 이후 업데이트에서 기본값을 바꿀 수 있습니다.\n"
 "CNN: NVIDIA의 이전 모델입니다. 그래픽 카드 부담이 가장 적습니다.\n"
 "Transformer: NVIDIA의 DLSS 4 모델입니다.\n"
 "Transformer 2: NVIDIA의 최신 모델(DLSS 4.5)입니다. 그래픽 카드 시간을 가장 많이 사용합니다.\n\n"
 "RTX 5070 Ti 한 대에서 품질, 1440p -> 4K로 측정한 결과: 프레임당 CNN 약 0.8 ms, Transformer 약 1.5 ms, Transformer 2 약 3 ms(프리셋 M)~4 ms(프리셋 L). 느린 카드에서는 더 오래 걸립니다.\n\n"
 "내 화면에서 어떻게 보이는지 확인하려면 게임 중에 Ctrl+F8을 누르십시오. 모든 모델의 스크린샷이 저장됩니다.\n\n"
 "NVIDIA 앱에서 DLSS 재정의를 설정했다면 드라이버는 여기서 선택한 것 대신 그 설정을 사용합니다."
+
+#. menu
+#, fuzzy
+msgid "Automatic uses Transformer (preset K) here."
+msgstr "여기서는 '자동'이 Transformer(프리셋 K)를 사용합니다."
 
 #. menu
 #, fuzzy
@@ -433,11 +463,6 @@ msgid ""
 msgstr ""
 "위 모델의 변형입니다. 비교해 볼 생각이 아니라면 첫 번째 항목을 그대로 두십시오.\n\n"
 "NVIDIA의 DLSS 가이드에 따르면 J는 K와 비슷하며 잔상이 약간 적지만 깜박임이 더 많습니다. NVIDIA는 K를 권장합니다. M과 L은 성능과 울트라 성능의 NVIDIA 기본값이며, L은 부담이 더 큽니다. NVIDIA는 프리셋 F를 제거할 예정입니다."
-
-#. menu
-#, fuzzy
-msgid "Automatic"
-msgstr "자동"
 
 #. menu
 #, fuzzy
@@ -722,6 +747,133 @@ msgstr "멀리 있는 바닥, 길, 벽처럼 비스듬히 보이는 표면의 �
 #, fuzzy
 msgid "Advanced picture options"
 msgstr "고급 화질 옵션"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll was missing when the game started."
+msgstr "꺼짐: 게임을 시작할 때 libxess_fg.dll 또는 libxell.dll이 없었습니다."
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll is damaged or not Intel's original file. Copy both from the download again."
+msgstr "꺼짐: libxess_fg.dll 또는 libxell.dll이 손상되었거나 Intel의 원본 파일이 아닙니다. 다운로드에서 둘 다 다시 복사하십시오."
+
+#. menu
+#, fuzzy
+msgid "Off: Windows is missing the Microsoft Visual C++ 2015-2022 Redistributable (x64). Install it from Microsoft, then restart the game."
+msgstr "꺼짐: Windows에 Microsoft Visual C++ 2015-2022 Redistributable (x64)이 없습니다. Microsoft에서 받아 설치한 다음 게임을 다시 시작하십시오."
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll and libxell.dll are not a version this mod works with. Copy both from the mod's own download."
+msgstr "꺼짐: libxess_fg.dll과 libxell.dll이 이 모드에서 쓸 수 있는 버전이 아닙니다. 모드 다운로드에서 둘 다 복사하십시오."
+
+#. menu
+#, fuzzy
+msgid "Off: it does not work on Linux and Steam Deck (Proton)."
+msgstr "꺼짐: Linux와 Steam Deck(Proton)에서는 작동하지 않습니다."
+
+#. menu
+#, fuzzy
+msgid "Off: another tool in the game folder (for example ReShade) sits between the game and DirectX."
+msgstr "꺼짐: 게임 폴더의 다른 도구(예: ReShade)가 게임과 DirectX 사이에 있습니다."
+
+#. menu
+#, fuzzy
+msgid "Off: NVIDIA Smooth Motion is on for this game. Use only one of the two."
+msgstr "꺼짐: 이 게임에 NVIDIA Smooth Motion이 켜져 있습니다. 둘 중 하나만 사용하십시오."
+
+#. menu
+#, fuzzy
+msgid "Off: the game is in exclusive full screen. Choose borderless or windowed in the game's options, then restart the game."
+msgstr "꺼짐: 게임이 독점 전체 화면입니다. 게임 옵션에서 테두리 없는 창 또는 창 모드를 선택한 다음 게임을 다시 시작하십시오."
+
+#. menu
+#, fuzzy
+msgid "Off: the game's picture is not in the normal 8-bit format (HDR?)."
+msgstr "꺼짐: 게임 화면이 일반 8비트 형식이 아닙니다(HDR?)."
+
+#. menu
+#, fuzzy
+msgid "Off: this graphics card or its driver cannot run it."
+msgstr "꺼짐: 이 그래픽 카드 또는 드라이버에서는 실행할 수 없습니다."
+
+#. menu
+#, fuzzy
+msgid "Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."
+msgstr "꺼짐: 필요한 비디오 메모리를 확보하지 못했습니다. 설정을 낮추면 도움이 될 수 있습니다. 다시 시도하려면 게임을 다시 시작하십시오."
+
+#. menu
+#, fuzzy
+msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again."
+msgstr "꺼짐: 오류가 발생해 중지되었습니다(relink_hook.log 참조). 게임은 이 기능 없이 계속됩니다. 다시 시도하려면 게임을 다시 시작하십시오."
+
+#. menu
+#, fuzzy
+msgid "Frame generation (experimental)"
+msgstr "프레임 생성(실험적)"
+
+#. menu
+#, fuzzy
+msgid ""
+"Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). Meant for PCs that cannot reach 120 frames per second.\n\n"
+"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+"It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+"Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
+msgstr ""
+"게임이 그리는 두 프레임 사이마다 추가 프레임을 하나씩 표시합니다(Intel XeSS 프레임 생성). 초당 120프레임에 도달하지 못하는 PC를 위한 기능입니다.\n\n"
+"움직임은 더 부드러워 보이지만 조작 반응이 빨라지지는 않습니다. 버튼을 누른 뒤 화면에 보이기까지의 지연이 약 10 ms 늘어납니다(RTX 5070 Ti 한 대에서 테스트 프로그램으로 측정). HUD와 피해 숫자는 게임의 실제 프레임 속도로 움직입니다.\n\n"
+"DLSS, FSR 또는 XeSS가 필요하며, 게임은 테두리 없는 창 또는 창 모드여야 합니다. NVIDIA Smooth Motion은 꺼야 합니다. 120 Hz 이상의 화면이 가장 좋습니다. 이때 게임 자체는 화면에 표시되는 프레임의 최대 절반만 그립니다.\n\n"
+"4K의 RTX 5070 Ti 한 대에서만 테스트했습니다. AMD와 Intel 그래픽 카드는 테스트되지 않았습니다."
+
+#. menu
+#, fuzzy
+msgid "Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."
+msgstr "선택 다운로드인 'Frame Generation'이 필요합니다. 그 안의 libxess_fg.dll과 libxell.dll을 모드의 다른 파일이 있는 곳에 복사한 다음 게임을 다시 시작하십시오."
+
+#. menu
+#, fuzzy
+msgid "Limit for the game's own frames"
+msgstr "게임 자체 프레임의 제한"
+
+#. menu
+#, fuzzy
+msgid ""
+"How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
+"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+msgstr ""
+"프레임 생성이 작동하는 동안 게임 자체가 초당 그릴 수 있는 프레임 수입니다. 표시되는 프레임은 약 두 배입니다.\n\n"
+"자동: 화면 주사율의 절반보다 조금 낮은 값입니다. NVIDIA의 '최대 프레임 속도'(Max Frame Rate) 설정이 더 낮으면 그 절반보다 조금 낮은 값을 사용합니다. 다른 프로그램(예: RivaTuner)이 프레임 속도를 제한한다면 그 제한의 절반보다 조금 낮게 설정하십시오. 그렇지 않으면 지연이 늘어납니다."
+
+#. menu
+#, fuzzy
+msgid "Restart the game to use this change."
+msgstr "이 변경 사항을 적용하려면 게임을 다시 시작하십시오."
+
+#. menu
+#, c-format, fuzzy
+msgid "Running: the game draws %.0f fps, %.0f fps are shown."
+msgstr "작동 중: 게임이 %.0f fps를 그리고, %.0f fps가 표시됩니다."
+
+#. menu
+#, c-format, fuzzy
+msgid "The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."
+msgstr "게임이 제한값에 도달하지 못합니다. 그래픽 카드가 최대로 사용 중이거나 다른 프로그램이 프레임 속도를 제한하고 있습니다. 지연을 줄이려면 위의 제한을 %d fps로 설정하십시오."
+
+#. menu
+#, fuzzy
+msgid "Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options."
+msgstr "일시 중지: 게임이 독점 전체 화면입니다. 게임 옵션에서 테두리 없는 창 또는 창 모드를 선택하십시오."
+
+#. menu
+#, fuzzy
+msgid "Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads."
+msgstr "대기 중: DLSS, FSR 또는 XeSS가 작동하면 시작되고('화질' 탭), 게임을 불러오는 동안 일시 중지됩니다."
+
+#. menu
+#, fuzzy
+msgid "While frame generation runs, its own limit counts, and Reflex and Anti-Lag 2 are off."
+msgstr "프레임 생성이 작동하는 동안에는 자체 제한이 적용되며, Reflex와 Anti-Lag 2는 꺼집니다."
 
 #. menu
 #, fuzzy

@@ -434,6 +434,12 @@ static int AutoQuality(UINT ow, UINT oh)
     return cBest = best;
 }
 
+// The menu's Automatic model. Preset K (Transformer) in two cases, else 0 = NVIDIA's own choice:
+// - automatic resolution: NVIDIA's choice depends on the quality value, which automatic resolution picks for its size
+//   range: keep the model NVIDIA's guide names for Quality, as the menu's default would give
+// - RTX 20 / 30: NVIDIA's choice at Performance / Ultra Performance is the heavier Transformer 2 (presets M / L)
+int Dlss_AutoPreset() { return Overlay_AutoRes() || Hook_OlderRtx() ? NVSDK_NGX_DLSS_Hint_Render_Preset_K : 0; }
+
 bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
 {
     if (g_state != kReady || !g_cap.valid) return false;
@@ -450,9 +456,7 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
     // automatic resolution: one quality value for every size, so a size change does not re-create the feature
     const bool autoRes = Overlay_AutoRes();
     const int quality = autoRes ? AutoQuality(ow, oh) : QualityFor(mode, (double)g_cap.renderW / ow);
-    // NVIDIA's own choice depends on the quality value, which automatic resolution picks for its size range: keep the
-    // model NVIDIA's guide names for Quality (Transformer, preset K) instead, as the menu's default would give
-    const int preset = autoRes && Overlay_DlssPresetValue() == 0 ? 11 : Overlay_DlssPresetValue();
+    const int chosen = Overlay_DlssPresetValue(), preset = chosen ? chosen : Dlss_AutoPreset();
     const int sharpPct = Overlay_DlssSharpenPct();
     return InPrivateState(imm, preserve, [&]() -> bool {
         if (g_texOW != ow || g_texOH != oh || !g_out) {

@@ -7,8 +7,8 @@
 //   depth   R32_FLOAT_X8X24 view, converted to R32_FLOAT by a fullscreen pass on the D3D11 side
 //   motion  R16G16_FLOAT, UV units, prev = cur - mv                         -> motionVectorScale = -render size
 //   jitter  engine (x, y) (NDC * size / 2, w = -z projection)              -> (-x, +y) pixels, like DLSS (harness-verified)
-// Camera near/far/vertical FOV are NOT recovered from the engine (stop: no engine projection access yet); FSR uses
-// the [fsr] values from relink_hook.ini, which only affect its disocclusion heuristics.
+// Camera near/far/vertical FOV come from [fsr] in relink_hook.ini; the defaults are the game's own values in normal play
+// (0.1, 30000, 50 degrees). They only affect FSR's disocclusion heuristics; a cutscene's zoom is not followed.
 //
 // Per frame (immediate context, in execution order):
 //   capture point: D3D11 copies colour/motion and converts depth into the shared textures

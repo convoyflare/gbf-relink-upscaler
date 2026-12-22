@@ -16,7 +16,7 @@ inline bool DevEnv(const wchar_t*, wchar_t* buf, DWORD n) { if (buf && n) buf[0]
 inline bool DevKey(int) { return false; }
 #endif
 
-#define RELINK_VERSION "v20.4"
+#define RELINK_VERSION "v22.0"
 
 enum Upscaler { kUpDLSS = 0, kUpGameTAA = 1, kUpOff = 2, kUpFSR = 3, kUpAuto = 4, kUpXeSS = 5 }; // Auto: DLSS, else FSR, else game TAA at native (never XeSS)
 enum DlssMode { kDlssDLAA = 0, kDlssQuality, kDlssBalanced, kDlssPerformance, kDlssUltraPerf, kDlssCustom, kDlssModeCount };
@@ -42,8 +42,16 @@ struct HookStatus {
     wchar_t adapter[128];
 };
 void Hook_GetStatus(HookStatus* s);
+#ifdef RELINK_DEV
+struct ID3D11DeviceContext;
+void Hook_ProfFrame(ID3D11DeviceContext* imm);   // developer build: frame boundary for gpuprof.cpp
+void Hook_ProfMenu(bool begin);
+#else
+inline void Hook_ProfMenu(bool) {}
+#endif
 void Hook_OnPresent();                          // overlay: called at each Present (frame map timing)
 const char* Hook_WineVersion();
+bool Hook_OlderRtx();                           // the game's GPU is an RTX 20 / 30 card (Turing / Ampere), by its name
 unsigned Hook_AdapterVendor();                  // PCI vendor of the game's GPU (0 until the device exists)                 // Wine / Proton version, or nullptr on Windows
 bool Hook_WriteDDS(const wchar_t* path, DXGI_FORMAT fmt, UINT w, UINT h, const uint8_t* data, UINT rowPitch);
 unsigned long long Hook_EngineFrames();          // frames the game has started (to tell frames added by Smooth Motion)
@@ -68,6 +76,7 @@ int    Overlay_DlssMode();                      // DlssMode
 int    Overlay_DlssSharpenPct();                // sharpening after DLSS: 0 = off, 1..100
 int    Overlay_MovingSharpenPct();              // sharpening on moving parts, all upscalers: -1 = same as still, 0..100
 int    Overlay_FramesShown();                   // frames shown per game frame: 2 with NVIDIA Smooth Motion, else 1
+bool   Overlay_SkipGamePasses();                // [upscaler] skip_game_passes
 int    Overlay_FpsLimit();                      // frame rate limit, 0 = off
 int    Overlay_ReflexMode();                    // ReflexMode (latency.h)
 bool   Overlay_AntiLag2();                      // AMD Anti-Lag 2 on
@@ -90,7 +99,7 @@ struct FsrSettings {
     int sharpenPct;                             // 0 = off, 1..100 = RCAS sharpness
     char version[48];                           // "auto" or a version name offered by the AMD runtime
     bool srgb;                                  // colour input is perceptual (gamma) rather than linear
-    float camNear, camFar, fovDeg;              // camera guesses (not recovered from the engine)
+    float camNear, camFar, fovDeg;              // the game's camera in normal play (0.1, 30000, 50), not read live
     int backend;                                // kFsrBackend*
     float shadingChangeScale;                   // "Reduce ghosting": FSR 3.1 fShadingChangeScale (1 = AMD's default)
 };

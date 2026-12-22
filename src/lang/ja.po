@@ -101,10 +101,10 @@ msgstr "自動"
 #. menu
 #, fuzzy
 msgid ""
-"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
 "If the game's own frame rate setting is lower than this, set this to the same value."
 msgstr ""
-"維持するフレームレートです。自動（0）：フレームレート上限を設定していればその値、設定していなければディスプレイのリフレッシュレートになります。\n\n"
+"維持するフレームレートです。自動（0）：フレームレート上限を設定していればその値、設定していなければディスプレイのリフレッシュレートになります。ただし、ゲームは 120 fps を超えて動作しないため、最大 120 です。\n\n"
 "ゲーム自体のフレームレート設定がこの値より低い場合は、ここをゲームの設定と同じ値にしてください。"
 
 #. menu
@@ -301,6 +301,21 @@ msgstr "アンチエイリアスをまったく行いません。最もくっき
 
 #. menu
 #, fuzzy
+msgid "file missing"
+msgstr "ファイルがありません"
+
+#. menu
+#, fuzzy
+msgid "not available"
+msgstr "利用できません"
+
+#. menu
+#, fuzzy
+msgid "libxess.dll is missing. To use XeSS, copy it from the mod's download next to the other files and restart the game."
+msgstr "libxess.dll がありません。XeSS を使うには、MOD のダウンロードからほかのファイルと同じ場所にコピーし、ゲームを再起動してください。"
+
+#. menu
+#, fuzzy
 msgid "Automatic: using NVIDIA DLSS"
 msgstr "自動：NVIDIA DLSS を使用中"
 
@@ -313,6 +328,11 @@ msgstr "自動：AMD FSR を使用中"
 #, fuzzy
 msgid "Upscaler"
 msgstr "アップスケーラー"
+
+#. menu
+#, fuzzy
+msgid "XeSS cannot run here now, so the mod works like Automatic. Your choice stays saved."
+msgstr "現在ここでは XeSS を実行できないため、MOD は「自動」と同じ動作をします。選択は保存されたままです。"
 
 #. menu
 #, fuzzy
@@ -366,6 +386,11 @@ msgstr "Smooth Motion：約 %.0f fps を表示"
 
 #. menu
 #, fuzzy
+msgid "Automatic"
+msgstr "自動"
+
+#. menu
+#, fuzzy
 msgid "Automatic (NVIDIA's choice)"
 msgstr "自動 (NVIDIA の選択)"
 
@@ -403,7 +428,7 @@ msgstr "モデル"
 #, fuzzy
 msgid ""
 "Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
-"Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
+"Automatic: on RTX 20 and RTX 30 cards, Transformer (preset K) at every quality level, because it costs less graphics card time than Transformer 2 (EXPERIMENTAL: not tested on these cards). With automatic resolution, also preset K. Otherwise NVIDIA's default for each quality level: NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
 "CNN: NVIDIA's older model. The lightest on the graphics card.\n"
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
@@ -412,13 +437,18 @@ msgid ""
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "NVIDIA のどの DLSS AI モデルで映像を再構築するかを選びます。\n\n"
-"自動：画質レベルごとの NVIDIA の既定値です。NVIDIA の DLSS ガイドでは、DLAA、クオリティ、バランスには Transformer（プリセット K）、パフォーマンスには Transformer 2（プリセット M）、ウルトラパフォーマンスには Transformer 2（プリセット L）が挙げられています。NVIDIA は今後の更新で既定値を変更することがあります。\n"
+"自動：RTX 20 と RTX 30 のカードでは、すべての画質レベルで Transformer（プリセット K）を使います。Transformer 2 よりグラフィックスカードの処理時間が少なくて済むためです（実験的：これらのカードでは未テスト）。自動解像度を使う場合もプリセット K です。それ以外は、画質レベルごとの NVIDIA の既定値です。NVIDIA の DLSS ガイドでは、DLAA、クオリティ、バランスには Transformer（プリセット K）、パフォーマンスには Transformer 2（プリセット M）、ウルトラパフォーマンスには Transformer 2（プリセット L）が挙げられています。NVIDIA は今後の更新で既定値を変更することがあります。\n"
 "CNN：NVIDIA の古いモデルです。グラフィックスカードへの負荷が最も軽くなります。\n"
 "Transformer：NVIDIA の DLSS 4 モデルです。\n"
 "Transformer 2：NVIDIA の最新モデル（DLSS 4.5）です。グラフィックスカードの処理時間が最も長くなります。\n\n"
 "RTX 5070 Ti 1枚で、クオリティ 1440p -> 4K で計測した結果：CNN は1フレームあたり約 0.8 ms、Transformer は約 1.5 ms、Transformer 2 は約 3 ms（プリセット M）から 4 ms（プリセット L）。より遅いカードではさらに時間がかかります。\n\n"
 "自分の画面での見え方を確認するには、ゲーム中に Ctrl+F8 を押してください。すべてのモデルでスクリーンショットを保存します。\n\n"
 "NVIDIA アプリで DLSS のオーバーライドを設定している場合、ドライバーはここでの選択ではなくそちらを使います。"
+
+#. menu
+#, fuzzy
+msgid "Automatic uses Transformer (preset K) here."
+msgstr "ここでは「自動」は Transformer（プリセット K）を使います。"
 
 #. menu
 #, fuzzy
@@ -433,11 +463,6 @@ msgid ""
 msgstr ""
 "上のモデルのバリエーションです。比較したい場合を除き、最初のもののままにしてください。\n\n"
 "NVIDIA の DLSS ガイドによると、J は K に似ていて、ゴーストはわずかに少ないものの、ちらつきは多くなります。NVIDIA は K を推奨しています。M と L は、パフォーマンスとウルトラパフォーマンスでの NVIDIA の既定値で、L のほうが負荷が高くなります。NVIDIA はプリセット F の削除を予定しています。"
-
-#. menu
-#, fuzzy
-msgid "Automatic"
-msgstr "自動"
 
 #. menu
 #, fuzzy
@@ -722,6 +747,133 @@ msgstr "遠くの床、道、壁など、浅い角度で見える面のテクス
 #, fuzzy
 msgid "Advanced picture options"
 msgstr "映像の詳細設定"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll was missing when the game started."
+msgstr "オフ：ゲームの起動時に libxess_fg.dll または libxell.dll がありませんでした。"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll is damaged or not Intel's original file. Copy both from the download again."
+msgstr "オフ：libxess_fg.dll または libxell.dll が壊れているか、Intel の元のファイルではありません。両方をダウンロードからもう一度コピーしてください。"
+
+#. menu
+#, fuzzy
+msgid "Off: Windows is missing the Microsoft Visual C++ 2015-2022 Redistributable (x64). Install it from Microsoft, then restart the game."
+msgstr "オフ：Windows に Microsoft Visual C++ 2015-2022 Redistributable (x64) がありません。Microsoft から入手してインストールし、ゲームを再起動してください。"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll and libxell.dll are not a version this mod works with. Copy both from the mod's own download."
+msgstr "オフ：libxess_fg.dll と libxell.dll が、この MOD で使えるバージョンではありません。両方を MOD のダウンロードからコピーしてください。"
+
+#. menu
+#, fuzzy
+msgid "Off: it does not work on Linux and Steam Deck (Proton)."
+msgstr "オフ：Linux と Steam Deck（Proton）では動作しません。"
+
+#. menu
+#, fuzzy
+msgid "Off: another tool in the game folder (for example ReShade) sits between the game and DirectX."
+msgstr "オフ：ゲームフォルダー内の別のツール（たとえば ReShade）が、ゲームと DirectX の間に入っています。"
+
+#. menu
+#, fuzzy
+msgid "Off: NVIDIA Smooth Motion is on for this game. Use only one of the two."
+msgstr "オフ：このゲームで NVIDIA Smooth Motion がオンになっています。どちらか一方だけを使ってください。"
+
+#. menu
+#, fuzzy
+msgid "Off: the game is in exclusive full screen. Choose borderless or windowed in the game's options, then restart the game."
+msgstr "オフ：ゲームが排他的フルスクリーンです。ゲームのオプションでボーダーレスまたはウィンドウを選び、ゲームを再起動してください。"
+
+#. menu
+#, fuzzy
+msgid "Off: the game's picture is not in the normal 8-bit format (HDR?)."
+msgstr "オフ：ゲームの映像が通常の 8 ビット形式ではありません（HDR？）。"
+
+#. menu
+#, fuzzy
+msgid "Off: this graphics card or its driver cannot run it."
+msgstr "オフ：このグラフィックスカードまたはドライバーでは実行できません。"
+
+#. menu
+#, fuzzy
+msgid "Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."
+msgstr "オフ：必要なビデオメモリを確保できませんでした。設定を下げると改善することがあります。もう一度試すには、ゲームを再起動してください。"
+
+#. menu
+#, fuzzy
+msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again."
+msgstr "オフ：エラーのため停止しました（relink_hook.log を参照）。ゲームはこの機能なしで続きます。もう一度試すには、ゲームを再起動してください。"
+
+#. menu
+#, fuzzy
+msgid "Frame generation (experimental)"
+msgstr "フレーム生成（実験的）"
+
+#. menu
+#, fuzzy
+msgid ""
+"Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). Meant for PCs that cannot reach 120 frames per second.\n\n"
+"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+"It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+"Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
+msgstr ""
+"ゲームが描画する 2 枚の映像の間に、追加の映像を 1 枚ずつ表示します（Intel XeSS フレーム生成）。120 fps に届かない PC 向けです。\n\n"
+"動きは滑らかに見えますが、操作への反応は速くなりません。ボタンを押してから画面に見えるまでの遅延は約 10 ms 増えます（1 枚の RTX 5070 Ti で、テストプログラムを使って測定）。HUD とダメージの数字は、ゲーム本来のフレームレートのまま動きます。\n\n"
+"DLSS、FSR、XeSS のいずれかと、ボーダーレスまたはウィンドウ表示が必要です。NVIDIA Smooth Motion はオフにしてください。120 Hz 以上の画面が最適です。このとき、ゲーム自体が描画するのは、画面に表示される枚数の最大半分です。\n\n"
+"4K の RTX 5070 Ti 1 枚だけでテストしました。AMD と Intel のグラフィックスカードは未テストです。"
+
+#. menu
+#, fuzzy
+msgid "Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."
+msgstr "別ダウンロードの「Frame Generation」が必要です。その中の libxess_fg.dll と libxell.dll を MOD のほかのファイルと同じ場所にコピーし、ゲームを再起動してください。"
+
+#. menu
+#, fuzzy
+msgid "Limit for the game's own frames"
+msgstr "ゲーム自体のフレームの上限"
+
+#. menu
+#, fuzzy
+msgid ""
+"How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
+"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+msgstr ""
+"フレーム生成の動作中に、ゲーム自体が 1 秒間に描画できるフレーム数です。表示されるのは約 2 倍です。\n\n"
+"自動：画面のリフレッシュレートの半分より少し下の値です。NVIDIA の「最大フレームレート」（Max Frame Rate）の設定のほうが低い場合は、その半分より少し下になります。別のプログラム（たとえば RivaTuner）がフレームレートを制限している場合は、その上限の半分より少し下に設定してください。そうしないと遅延が増えます。"
+
+#. menu
+#, fuzzy
+msgid "Restart the game to use this change."
+msgstr "この変更を反映するには、ゲームを再起動してください。"
+
+#. menu
+#, c-format, fuzzy
+msgid "Running: the game draws %.0f fps, %.0f fps are shown."
+msgstr "動作中：ゲームの描画は %.0f fps、表示は %.0f fps です。"
+
+#. menu
+#, c-format, fuzzy
+msgid "The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."
+msgstr "ゲームが上限に届いていません。グラフィックスカードの負荷が限界か、別のプログラムがフレームレートを制限しています。遅延を減らすには、上の上限を %d fps にしてください。"
+
+#. menu
+#, fuzzy
+msgid "Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options."
+msgstr "一時停止中：ゲームが排他的フルスクリーンです。ゲームのオプションでボーダーレスまたはウィンドウを選んでください。"
+
+#. menu
+#, fuzzy
+msgid "Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads."
+msgstr "待機中：DLSS、FSR、XeSS のいずれかが動作すると始まり（「映像」タブ）、ゲームの読み込み中は一時停止します。"
+
+#. menu
+#, fuzzy
+msgid "While frame generation runs, its own limit counts, and Reflex and Anti-Lag 2 are off."
+msgstr "フレーム生成の動作中は専用の上限が使われ、Reflex と Anti-Lag 2 はオフになります。"
 
 #. menu
 #, fuzzy

@@ -14,6 +14,7 @@
 #include "fsr.h"
 #include "steptrace.h"
 #include "rtkeep.h"
+#include "framegen.h"
 #include <atomic>
 #include <vector>
 #include <algorithm>
@@ -65,7 +66,7 @@ void Poll(ID3D11DeviceContext* imm)
         }
 #endif
         if (dj.Disjoint || dj1.Disjoint || !dj.Frequency || dj1.Frequency != dj.Frequency || b < a) continue;
-        const float ms = (float)((b - a) * 1000.0 / dj.Frequency);
+        const float ms = (float)((b - a) * 1000.0 / dj.Frequency) + FrameGen_GpuMs(); // generation runs on a D3D12 queue, not in this interval
         if (ms <= 0 || ms > 1000) continue;
         g_lastGpuSample = ms;
         g_lastBusySample = mid && (counted || upMs > 0) ? (float)((ma - a) * 1000.0 / dj.Frequency) + upMs : 0;
@@ -194,11 +195,16 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
     }
 #endif
     const int cap = Overlay_FpsLimit();
-    const double fps = targetSet > 0 ? targetSet : cap > 0 ? cap : RefreshHz();
+    const int shown = Overlay_FramesShown();                   // Smooth Motion: the target counts the frames shown
+    // The game never draws more than 120 frames per second. On a faster display the refresh rate as target could not be
+    // reached at any resolution: the size only ever went down (seen in the game at 165 Hz).
+    constexpr double kGameMaxFps = 120;
+    // Frame generation: more than its limit for the game's own frames cannot be reached at any resolution either.
+    const bool genLimit = FrameGen_RealLimit() > 0 && targetSet > cap;
+    const double fps = targetSet > 0 && !genLimit ? targetSet : cap > 0 ? cap : (std::min)(RefreshHz(), kGameMaxFps * shown);
     g_target.store((float)fps);
     const double t = now.QuadPart / (double)g_qpf.QuadPart;
     const int before = g_ctl.cur;
-    const int shown = Overlay_FramesShown();                   // Smooth Motion: the target counts the frames shown
     if (g_ctl.Frame(t, 1000.0 * shown / fps, minS, maxS, start, frameMs, g_lastGpuSample, shown > 1 && g_lastBusySample > 0 ? g_lastBusySample : -1)) {
         g_scale.store(g_ctl.Scale());
         static int logs = 0;

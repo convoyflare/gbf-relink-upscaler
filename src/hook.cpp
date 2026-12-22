@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cmath>
+#include <smmintrin.h>                 // _mm_stream_load_si128
 #include <share.h>
 #include <atomic>
 #include <string>
@@ -26,10 +27,15 @@
 #include "fsr.h"
 #include "xess.h"
 #include "latency.h"
+#include "framegen.h"
 #include "autores.h"
 #include "fsr11.h"
 #include "steptrace.h"
+#include "gpuprof.h"
+#include "gpuname.h"
+#include "lighting.h"
 #include <d3d11_4.h>
+#include <d3dcompiler.h>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "windowscodecs.lib")
@@ -176,6 +182,10 @@ static bool WriteDDS(const wchar_t* path, DXGI_FORMAT fmt, UINT w, UINT h, const
 // Wine (Proton, Steam Deck) exports wine_get_version from its ntdll; Windows does not.
 const char* Hook_WineVersion()
 {
+#ifdef RELINK_DEV
+    static const bool test = [] { wchar_t ev[4]; return DevEnv(L"RELINK_TEST_WINE", ev, 4) && ev[0] == L'1'; }();
+    if (test) return "test";    // the mod's own choices under Proton, tried on Windows
+#endif
     using Fn = const char* (__cdecl*)();
     static Fn f = (Fn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version");
     return f ? f() : nullptr;
@@ -545,12 +555,12 @@ static bool ReplaceTaaWithCopy(ID3D11DeviceContext* ctx, ID3D11ShaderResourceVie
 
 // ---------------------------------------------------------------- DLSS split
 // DLSS markers. The game records TAA and its upscale pass (TUP) on deferred contexts from several worker threads;
-// NGX evaluates on the immediate context. Nothing of the game's is skipped: its TAA and TUP still draw, and
+// NGX evaluates on the immediate context. Nothing of the game's is skipped while recording: its TAA and TUP draw, and
 //   right after the TAA draw -> the list is cut (FinishCommandList(TRUE)); a CAPTURE marker sits between the halves
 //   right after the TUP draw -> cut again; a RUN marker evaluates DLSS and overwrites the TUP target
 //   (native size: no TUP; CAPTURE+RUN after the TAA draw, overwriting the TAA output)
 // When the game executes the list, the halves run with the markers in between, in GPU order. A frame whose
-// markers do not pair up simply shows the game's own TAA result.
+// markers do not pair up simply shows the game's own TAA result. (skip_game_passes: see "the game's own passes left out")
 static volatile int32_t* GameI32(uintptr_t rva);
 static bool EngineOutputSize(UINT* w, UINT* h); // false when not the game (test program)
 static bool BuildRejected();                     // the game's code is not the build this mod was made for
@@ -583,7 +593,9 @@ static float Halton(int i, int b)
 // so the capture marker sees the value of the frame the GPU is executing. The Halton index read when the TAA draw
 // is recorded can belong to another frame: the engine prepares the next frame on another thread.
 struct Jit { bool valid; float x, y;                 // NDC
-             bool cam; float pos[3], fwd[3], prevPos[3]; }; // camera (invView translation / z axis; engine's previous position)
+             bool cam; float pos[3], fwd[3], prevPos[3]; // camera (invView translation / z axis; engine's previous position)
+             float view[16], proj[16];             // rows 0-7, only filled in for framegen.cpp
+};
 static Jit g_pendJit[kMaxCtx];                       // written in this context's current list (recording thread)
 static Jit g_execJit{};                              // last view jitter in execution order (immediate context)
 static uint64_t g_execJitSeq = 0;
@@ -606,9 +618,36 @@ static BigMap g_bigMap[kMaxBigMaps];                 // latest Map of each large
 static BigMap g_ctxBigMap[kMaxCtx];                  // latest large-cb Map per context
 struct ViewBind { ID3D11Buffer* r; UINT off; bool pending; };
 static ViewBind g_vcbBind[kMaxCtx];
-static Stat g_nBigCbMaps, g_nVcbBinds, g_nVcbReads;
+static const void* g_pendView[kMaxCtx];              // the window g_pendJit was read from (nullptr: not a window)
+static Stat g_nBigCbMaps, g_nVcbBinds, g_nVcbReads, g_nVcbSame;
 static std::atomic<uint64_t> g_nVcbNoBase{ 0 }, g_nVcbFault{ 0 };
 static void FlushViewBind(HookedCtx* e);
+// Developer build: CPU time spent reading view windows, in the status line. Processor ticks, not QueryPerformanceCounter
+// (100 ns steps, longer than one read); each entry is written only by the thread using that context.
+#ifdef RELINK_DEV
+struct ViewCost { uint64_t ticks, n; };
+static ViewCost g_viewCost[kMaxCtx];
+struct ViewTimer {
+    ViewCost& c; uint64_t t;
+    explicit ViewTimer(HookedCtx* e) : c(g_viewCost[e - g_vts]), t(__rdtsc()) {}
+    ~ViewTimer() { c.ticks += __rdtsc() - t; ++c.n; }
+};
+#define VIEW_TIME(e) ViewTimer viewTimer_(e)
+static void LogViewCost()
+{
+    static uint64_t ticks0 = 0, n0 = 0, taa0 = 0, tsc0 = 0; static LARGE_INTEGER q0{};
+    uint64_t ticks = 0, n = 0; const uint64_t taa = g_nTaa.load(), tsc = __rdtsc();
+    LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f);
+    for (auto& c : g_viewCost) { ticks += c.ticks; n += c.n; }
+    if (q0.QuadPart && taa > taa0 && n > n0) {
+        const double usPerTick = (q.QuadPart - q0.QuadPart) * 1e6 / f.QuadPart / (double)(tsc - tsc0), us = (ticks - ticks0) * usPerTick, fr = (double)(taa - taa0);
+        Log("   view cb read time: %.1f us per frame for %.1f reads (%.0f ns each), %.0f frames", us / fr, (n - n0) / fr, us * 1000 / (n - n0), fr);
+    }
+    ticks0 = ticks; n0 = n; taa0 = taa; tsc0 = tsc; q0 = q;
+}
+#else
+#define VIEW_TIME(e) ((void)0)
+#endif
 
 // A marker is something DLSS does on the immediate context at a fixed point of the game's command stream.
 // Recording-side order across the game's worker threads is not reliable (TUP can be recorded before its TAA draw,
@@ -617,9 +656,11 @@ static void FlushViewBind(HookedCtx* e);
 enum { kMarkCapture = 1, kMarkRun = 2, kMarkSnap = 4 }; // Snap: game TAA mode, save the finished pre-HUD image (F8)
 static std::atomic<bool> g_snapWant{ false };        // F8 wants a game-TAA image: place Snap markers after TAA / TUP
 static void ImgOnSnap(ID3D11DeviceContext* imm, ID3D11Resource* out);
-struct Marker { int kind; DlssCapture cap; ID3D11Resource* output; }; // every resource holds one reference of ours
-struct Segment { ID3D11CommandList* list; Marker m; Jit jit; }; // jit: view jitter written in this segment
-static constexpr int kMaxSeg = 6;
+// taa: the TAA output this draw writes (TAA) or reads (TUP), outW / outH: the output size; own: the cut before the marker
+// holds nothing but that one draw, so it can be left out. Only set with skip_game_passes.
+struct Marker { int kind; DlssCapture cap; ID3D11Resource* output; ID3D11Resource* taa; UINT outW, outH; bool own; }; // every resource holds one reference of ours
+struct Segment { ID3D11CommandList* list; Marker m; Jit jit; }; // jit: view jitter written in this segment; m.kind 0: a cut without a marker
+static constexpr int kMaxSeg = 8;
 struct CtxMarks { int n; Segment s[kMaxSeg]; Marker next; }; // next: placed right after the draw being recorded
 static CtxMarks g_marks[kMaxCtx];
 struct ReadyChain { ID3D11CommandList* l2; int n; Segment s[kMaxSeg]; Jit tail; };
@@ -637,6 +678,13 @@ static const UpBackend kDlssBackend{ Dlss_Ready, Dlss_Capture, Dlss_Run }, kFsrB
                        kXessBackend{ Xess_Ready, Xess_Capture, Xess_Run };
 static const UpBackend* Backend() { int up = Overlay_Upscaler(); return up == kUpDLSS ? &kDlssBackend : up == kUpFSR ? &kFsrBackend : up == kUpXeSS ? &kXessBackend : nullptr; }
 static bool DlssActive() { const UpBackend* b = Backend(); return b && b->ready(); }
+
+static std::atomic<bool> g_skipFlip{ false };        // developer build, Shift+F10: the other way round than the ini, to compare
+static bool SkipOn() { return Overlay_SkipGamePasses() != g_skipFlip.load(std::memory_order_relaxed); }
+// TAA draws still to come before the game's history can be shown again (0 = it was never left out, or has recovered).
+static std::atomic<int> g_taaCold{ 0 };
+static bool TaaCold() { return g_taaCold.load(std::memory_order_relaxed) > 0 && Overlay_Upscaler() != kUpOff; } // Off copies the picture over the TAA output anyway
+static std::atomic<bool> g_wantTaaReset{ false };    // ask the engine to drop its TAA history (done in H_TaaTrans)
 static ID3D11Resource* ResOf(ID3D11View* v) { ID3D11Resource* r = nullptr; if (v) v->GetResource(&r); return r; } // +1 ref
 static UINT TexW(ID3D11Resource* r, UINT* h)
 {
@@ -651,6 +699,7 @@ static void ReleaseMarker(Marker& m)
     if (m.cap.depthSrv) m.cap.depthSrv->Release();
     if (m.cap.motion) m.cap.motion->Release();
     if (m.output) m.output->Release();
+    if (m.taa) m.taa->Release();
     memset(&m, 0, sizeof(m));
 }
 
@@ -772,14 +821,28 @@ static GpuQ* GpuTimeBegin(ID3D11DeviceContext* imm)
 }
 static void GpuTimeEnd(ID3D11DeviceContext* imm, GpuQ* q) { if (q) { imm->End(q->t1); imm->End(q->dj); q->pending = true; } }
 
-// Immediate context, in execution order.
-static void DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveState)
+// Test switch RELINK_TEST_SKIPFAIL=run | capture | tup: with passes left out, every 50th frame fails there.
+#ifdef RELINK_DEV
+static bool SkipTestFail(char what)
+{
+    static wchar_t ev[12]; static const bool on = DevEnv(L"RELINK_TEST_SKIPFAIL", ev, 12); static std::atomic<int> n{ 0 };
+    return on && (char)ev[0] == what && g_taaCold.load() > 0 && ++n % 50 == 0;
+}
+#else
+static constexpr bool SkipTestFail(char) { return false; }
+#endif
+
+// Immediate context, in execution order. True: the capture / the upscaler run worked (both, for a marker with both).
+static bool DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveState)
 {
     static std::atomic<int> seq{ 0 };
     if (seq++ < 40) LogDev("upscaler marker exec: %s%s", (m.kind & kMarkCapture) ? "capture " : "", (m.kind & kMarkRun) ? "run" : "");
-    if (m.kind & kMarkSnap) { MapNote("SNAPSHOT (game TAA image, F8)"); ImgOnSnap(imm, m.output); return; }
+    if (m.kind & kMarkSnap) { MapNote("SNAPSHOT (game TAA image, F8)"); ImgOnSnap(imm, m.output); return true; }
     const UpBackend* be = Backend();
-    if (!be) return; // upscaler switched off since the marker was recorded
+    if (!be) return false; // upscaler switched off since the marker was recorded
+    bool ok = true;
+    HookedCtx* pi = GpuProf_On() ? FindCtx(imm) : nullptr;
+    if (pi) GpuProf_Upscaler(imm, (int)(pi - g_vts), true);
     ++t_inDlss;
     DlssCapture cap = m.cap;
     if (m.kind & kMarkCapture) {
@@ -798,20 +861,158 @@ static void DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
         } else ++g_nJitTable;
     }
     MapNote((m.kind & kMarkCapture) && (m.kind & kMarkRun) ? "UPSCALER capture+run (native: output = TAA target)" : (m.kind & kMarkCapture) ? "UPSCALER capture (TAA inputs)" : "UPSCALER run (output = TUP target)");
-    if ((m.kind & kMarkCapture) && be->capture(imm, cap, preserveState)) { ++g_nCaptures; ImgOnCapture(imm, cap.color); }
+    if (m.kind & kMarkCapture) {
+        ok = !SkipTestFail('c') && be->capture(imm, cap, preserveState);
+        if (ok) { ++g_nCaptures; ImgOnCapture(imm, cap.color); }
+    }
+    if (m.kind & kMarkCapture) FrameGen_Capture(imm, cap, g_execJit.valid ? g_execJit.view : nullptr, g_execJit.valid ? g_execJit.proj : nullptr, preserveState);
     if (m.kind & kMarkRun) {
         static const UpBackend* timedBe = nullptr;
         if (be != timedBe) { timedBe = be; g_upGpuMs.store(0.0f, std::memory_order_relaxed); } // a new upscaler: a new average
         const bool ownTimer = be == &kFsrBackend && Fsr_BuiltinActive();
         AutoRes_OnUpscaler(imm);
         GpuQ* gq = ownTimer ? nullptr : GpuTimeBegin(imm);
-        const bool ran = be->run(imm, m.output, preserveState);
+        const bool ran = !SkipTestFail('r') && be->run(imm, m.output, preserveState);
         GpuTimeEnd(imm, gq);
+        ok = ran;
         if (ran) { ++g_nDlssOk; ImgOnRun(imm, m.output); }
         else if (be->ready()) ++g_nRunNoCap; // no capture since the last run: the game's TAA image stays
         else ++g_nDlssFail;
+        FrameGen_HudLess(imm, ran ? m.output : nullptr); // no upscaled picture: the target is only filled later (SkipAfterRun)
     }
     --t_inDlss;
+    if (pi) GpuProf_Upscaler(imm, (int)(pi - g_vts), false);
+    return ok;
+}
+
+// ---------------------------------------------------------------- the game's own passes left out ([upscaler] skip_game_passes)
+// While an upscaler runs, the results of the game's TAA and TUP draws are overwritten. v10a-d left them out while
+// RECORDING, and flickered: at that point nobody knows whether the two draws will pair up or the upscaler will succeed.
+// Here every draw is recorded as always, but into a command list of its own (one more cut before it), and
+// HookExecCL decides at EXECUTION, in GPU order, whether that list runs:
+//   TAA: left out only after kSkipStreak good frames in a row with the same upscaler, sizes and a TAA output whose TUP
+//        draw is known to be found, no screenshot / dump pending, and only when this frame's capture has worked;
+//   TUP: left out exactly when this frame's TAA was (it would only scale the old picture); the upscaler writes the target
+//        right after it.
+// If the upscaler then fails, FallbackPicture scales this frame's own colour input into the target. The game's TAA
+// history is stale after that: until it has been drawn kTaaWarm times again ("cold"), a frame without the upscaler
+// shows that picture too, also right after a switch to the game's TAA, and the engine is asked to reset its history.
+static constexpr int kSkipStreak = 60, kTaaWarm = 6;
+static struct {
+    const UpBackend* be; UINT rw, rh, ow, oh; int streak;    // good frames in a row with this upscaler and these sizes
+    ID3D11Resource* paired[4]; int nPaired;                  // TAA outputs whose TUP draw was found in this streak (compared only)
+    ID3D11Resource* taa;                                     // last TAA draw: its output (compared only) ...
+    ID3D11Resource* color; UINT cw, ch;                      // ... and its colour input (one reference) with the render size
+    bool open, left;                                         // its run marker is still to come; its output is stale (left out)
+    bool off, asked; int lost, failed;                       // off: gave up for this session, after 3 missed TUPs or 3 failed runs
+} g_sk;
+static std::atomic<uint64_t> g_nSkipTaa{ 0 }, g_nSkipTup{ 0 }, g_nSkipFallback{ 0 }, g_nSkipLost{ 0 };
+
+static struct { ID3D11Device* dev; ID3D11VertexShader* vs; ID3D11PixelShader* ps; ID3D11SamplerState* smp; } g_fb;
+static bool FallbackInit(ID3D11DeviceContext* imm) // before anything is left out: no shader compile in the middle of a failure
+{
+    ID3D11Device* d = nullptr; imm->GetDevice(&d);
+    if (!d) return false;
+    const bool same = d == g_fb.dev; d->Release(); // compared only
+    if (same) return g_fb.smp != nullptr;
+    if (g_fb.vs) g_fb.vs->Release(); if (g_fb.ps) g_fb.ps->Release(); if (g_fb.smp) g_fb.smp->Release();
+    g_fb = { d };
+    static const char src[] = "Texture2D t:register(t0);SamplerState s:register(s0);"
+        "void V(uint i:SV_VertexID,out float2 u:U,out float4 p:SV_Position){u=float2((i<<1)&2,i&2);p=float4(u*float2(2,-2)+float2(-1,1),0,1);}"
+        "float4 P(float2 u:U):SV_Target{return float4(t.SampleLevel(s,u,0).rgb,1);}";
+    ID3DBlob *v = nullptr, *p = nullptr;
+    if (SUCCEEDED(D3DCompile(src, sizeof(src) - 1, nullptr, nullptr, nullptr, "V", "vs_4_0", 0, 0, &v, nullptr)) &&
+        SUCCEEDED(D3DCompile(src, sizeof(src) - 1, nullptr, nullptr, nullptr, "P", "ps_4_0", 0, 0, &p, nullptr))) {
+        D3D11_SAMPLER_DESC sd{}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX;
+        if (SUCCEEDED(d->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &g_fb.vs)) &&
+            SUCCEEDED(d->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, &g_fb.ps))) d->CreateSamplerState(&sd, &g_fb.smp);
+    }
+    if (v) v->Release(); if (p) p->Release();
+    return g_fb.smp != nullptr;
+}
+
+// The frame's colour input (the scene before TAA), scaled to fill `out`. Leaves the state cleared, like the game's lists do.
+static bool FallbackPicture(ID3D11DeviceContext* imm, ID3D11Resource* color, UINT rw, UINT rh, ID3D11Resource* out)
+{
+    D3D11_TEXTURE2D_DESC a{}, b{}; ID3D11Texture2D *ta = nullptr, *tb = nullptr;
+    if (!color || !out || color == out || !rw || !rh || !FallbackInit(imm)) return false;
+    if (SUCCEEDED(color->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&ta))) { ta->GetDesc(&a); ta->Release(); }
+    if (SUCCEEDED(out->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tb))) { tb->GetDesc(&b); tb->Release(); }
+    auto fmt = [](DXGI_FORMAT f) { return f == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : f; };
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd{}; sd.Format = fmt(a.Format); sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sd.Texture2D.MipLevels = 1;
+    D3D11_RENDER_TARGET_VIEW_DESC rd{}; rd.Format = fmt(b.Format); rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+    ID3D11ShaderResourceView* srv = nullptr; ID3D11RenderTargetView* rtv = nullptr;
+    const bool ok = ta && tb && SUCCEEDED(g_fb.dev->CreateShaderResourceView(color, &sd, &srv)) && SUCCEEDED(g_fb.dev->CreateRenderTargetView(out, &rd, &rtv));
+    if (ok) {
+        ++t_inDlss;
+        imm->ClearState();
+        // the picture can fill only a part of its texture: the viewport is larger than the target by that ratio
+        D3D11_VIEWPORT vp{ 0, 0, (float)b.Width * a.Width / rw, (float)b.Height * a.Height / rh, 0, 1 };
+        imm->OMSetRenderTargets(1, &rtv, nullptr); imm->RSSetViewports(1, &vp);
+        imm->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        imm->VSSetShader(g_fb.vs, nullptr, 0); imm->PSSetShader(g_fb.ps, nullptr, 0);
+        imm->PSSetShaderResources(0, 1, &srv); imm->PSSetSamplers(0, 1, &g_fb.smp);
+        imm->Draw(3, 0);
+        imm->ClearState();
+        --t_inDlss;
+    }
+    if (srv) srv->Release(); if (rtv) rtv->Release();
+    return ok;
+}
+
+static bool CaptureBusy();                       // a screenshot, dump, trace or frame map is running
+static void SkipBreak() { g_sk.streak = 0; g_sk.nPaired = 0; }
+
+// A TAA draw is about to execute: remember what a fallback picture for this frame needs.
+static void SkipNewFrame(const Marker& m)
+{
+    if (g_sk.open && g_sk.left) {              // last frame's TAA was left out and its TUP never came: one stale picture
+        SkipBreak(); ++g_nSkipLost;
+        if (++g_sk.lost == 3) { g_sk.off = true; Log("skip_game_passes: the game's upscale pass was missed 3 times, its own passes are drawn from now on"); }
+    }
+    if (g_sk.color) g_sk.color->Release();
+    g_sk.color = m.cap.color; g_sk.color->AddRef();
+    g_sk.taa = m.taa; g_sk.cw = m.cap.renderW; g_sk.ch = m.cap.renderH; g_sk.open = true; g_sk.left = false;
+}
+
+static bool MayLeaveOut(const Marker& m)
+{
+    if (!(m.kind & kMarkCapture)) return g_sk.open && g_sk.left && m.taa == g_sk.taa; // TUP: its input is stale anyway
+    const UpBackend* be = Backend();
+    if (g_sk.off || !SkipOn() || g_sk.streak < kSkipStreak || !be || be != g_sk.be || !be->ready() || CaptureBusy()) return false;
+    if (m.cap.renderW != g_sk.rw || m.cap.renderH != g_sk.rh || ((m.kind & kMarkRun) && (m.outW != g_sk.ow || m.outH != g_sk.oh))) return false;
+    for (int i = 0; i < g_sk.nPaired; ++i) if (g_sk.paired[i] == m.taa) return true;
+    return false;
+}
+
+// The run marker of a frame: count the streak, or repair the picture.
+static void SkipAfterRun(ID3D11DeviceContext* imm, const Marker& m, bool ok)
+{
+    const bool open = g_sk.open; g_sk.open = false;
+    if (m.taa != g_sk.taa || (!open && !g_sk.left)) return; // not this frame's TAA output, or one that holds a good picture
+    const UpBackend* be = Backend();
+    if (!ok) {
+        SkipBreak();
+        if ((!be || !be->ready()) && !g_sk.asked && g_taaCold.load() > 0) { g_sk.asked = true; g_wantTaaReset = true; }
+        if (!g_sk.left && g_taaCold.load() <= 0) return; // the game's TAA picture is good
+        const bool drawn = FallbackPicture(imm, g_sk.color, g_sk.cw, g_sk.ch, m.output);
+        ++g_nSkipFallback;
+        static int logs = 0;
+        if (logs++ < 10) Log("skip_game_passes: no upscaled picture for this frame, %s", drawn ? "plain scaling shown instead" : "and plain scaling FAILED");
+        return;
+    }
+    if (m.kind & kMarkCapture) g_sk.left = false; // native size: the upscaler's picture is in the TAA output
+    if (!open) return;
+    if (be != g_sk.be || g_sk.cw != g_sk.rw || g_sk.ch != g_sk.rh || m.outW != g_sk.ow || m.outH != g_sk.oh) {
+        SkipBreak(); g_sk.be = be; g_sk.rw = g_sk.cw; g_sk.rh = g_sk.ch; g_sk.ow = m.outW; g_sk.oh = m.outH;
+    }
+    if (g_sk.streak < kSkipStreak && ++g_sk.streak == kSkipStreak && !g_sk.off) {
+        static int logs = 0;
+        if (!FallbackInit(imm)) { g_sk.off = true; Log("skip_game_passes: fallback shader failed, the game's own passes are drawn"); }
+        else if (logs++ < 20) Log("skip_game_passes: leaving out the game's own passes (%ux%u -> %ux%u)", g_sk.rw, g_sk.rh, g_sk.ow, g_sk.oh);
+    }
+    for (int i = 0; i < g_sk.nPaired; ++i) if (g_sk.paired[i] == m.taa) return;
+    g_sk.paired[g_sk.nPaired < 4 ? g_sk.nPaired++ : 3] = m.taa;
 }
 
 // ---- recording side (game worker threads)
@@ -861,7 +1062,9 @@ static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11Shade
 
     ID3D11Resource* out = ResOf(rtv[1]);
     UINT th = 0, tw = TexW(out, &th), ew = 0, eh = 0;
-    if (EngineOutputSize(&ew, &eh) && ew == tw && eh == th) { m.kind |= kMarkRun; m.output = out; out->AddRef(); }
+    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_NATIVE", ev, 4) && ev[0] == L'1') { ew = tw; eh = th; } else if (!EngineOutputSize(&ew, &eh)) ew = 0; } // test program: as at 100 % scale
+    if (ew == tw && eh == th) { m.kind |= kMarkRun; m.output = out; out->AddRef(); }
+    if (SkipOn() || TaaCold()) { m.taa = out; out->AddRef(); m.outW = tw; m.outH = th; }
     EnterCriticalSection(&g_splitLock);
     bool known = false;
     for (auto r : g_knownTaaOut) known |= r == out;
@@ -872,7 +1075,7 @@ static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11Shade
     }
     LeaveCriticalSection(&g_splitLock);
     out->Release();
-    if (!DlssActive()) { // F8 with the game's TAA: native size -> the TAA output is the finished image
+    if (!DlssActive() && !TaaCold()) { // F8 with the game's TAA: native size -> the TAA output is the finished image
         m.kind = (m.kind & kMarkRun) ? kMarkSnap : 0;
         if (!m.kind) { ReleaseMarker(m); return; }
     }
@@ -902,13 +1105,41 @@ static void PrepareTupMarker(ID3D11DeviceContext* ctx, HookedCtx* e)
     ID3D11RenderTargetView* rtv = nullptr; ctx->OMGetRenderTargets(1, &rtv, nullptr);
     ID3D11Resource* rt = ResOf(rtv); if (rtv) rtv->Release();
     UINT th = 0, tw = TexW(taa, &th), rh = 0, rw = TexW(rt, &rh);
-    taa->Release();
-    if (!rt || !(rw >= tw && rh >= th && (rw > tw || rh > th))) { if (rt) rt->Release(); return; }
-    Marker m{}; m.kind = DlssActive() ? kMarkRun : kMarkSnap; m.output = rt;
+    if (!rt || !(rw >= tw && rh >= th && (rw > tw || rh > th))) { if (rt) rt->Release(); taa->Release(); return; }
+    if (SkipTestFail('t')) { rt->Release(); taa->Release(); return; }
+    Marker m{}; m.kind = DlssActive() || TaaCold() ? kMarkRun : kMarkSnap; m.output = rt;
+    if ((m.kind & kMarkRun) && (SkipOn() || TaaCold())) { m.taa = taa; m.outW = rw; m.outH = rh; } else taa->Release();
     SetNext(e, m);
     ++g_nTupMarks;
     static std::atomic<int> logs{ 0 };
     if (logs++ < 3) Log("DLSS: TUP draw found (TAA output %ux%u -> target %ux%u); DLSS runs right after it", tw, th, rw, rh);
+}
+
+// Cuts the deferred list here; m (kind 0: none) runs after the part recorded so far.
+static bool CutList(ID3D11DeviceContext* ctx, HookedCtx* e, const Marker& m)
+{
+    CtxMarks& cm = g_marks[e - g_vts];
+    ID3D11CommandList* l = nullptr;
+    if (cm.n < kMaxSeg) GpuProf_ListEnding(ctx, (int)(e - g_vts));
+    HRESULT hr = cm.n < kMaxSeg ? OrigFinish(ctx)(ctx, TRUE, &l) : E_OUTOFMEMORY;
+    if (FAILED(hr) || !l) {
+        uint64_t n = ++g_nCutFail;
+        if (n <= 5) Log("DLSS: could not cut the command list (0x%08X, %d cuts in this list)", hr, cm.n);
+        return false;
+    }
+    const int ci = (int)(e - g_vts);
+    cm.s[cm.n].list = l; cm.s[cm.n].m = m; cm.s[cm.n].jit = g_pendJit[ci]; g_pendJit[ci].valid = false; ++cm.n;
+    MapEndList(e, l); GpuProf_ListDone(ci, l);
+    return true;
+}
+
+// Before a TAA / TUP draw that may be left out: it gets a command list of its own.
+static void CutBefore(ID3D11DeviceContext* ctx, HookedCtx* e, UINT verts)
+{
+    CtxMarks& cm = g_marks[e - g_vts];
+    if (!cm.next.taa || KindOf(ctx) == kImm || cm.n + 2 > kMaxSeg || !CutList(ctx, e, Marker{})) return;
+    cm.next.own = true;
+    if (GpuProf_On()) GpuProf_Work(ctx, (int)(e - g_vts), false, verts, 1); // the draw's own list needs its own start mark
 }
 
 // After the game's draw: cut the deferred list here so the marker runs between the two halves.
@@ -924,17 +1155,7 @@ static void PlaceMarker(ID3D11DeviceContext* ctx, HookedCtx* e)
         ReleaseMarker(m);
         return;
     }
-    ID3D11CommandList* l = nullptr;
-    HRESULT hr = cm.n < kMaxSeg ? OrigFinish(ctx)(ctx, TRUE, &l) : E_OUTOFMEMORY;
-    if (FAILED(hr) || !l) {
-        uint64_t n = ++g_nCutFail;
-        if (n <= 5) Log("DLSS: could not cut the command list (0x%08X, %d cuts in this list)", hr, cm.n);
-        ReleaseMarker(m);
-        return;
-    }
-    const int ci = (int)(e - g_vts);
-    cm.s[cm.n].list = l; cm.s[cm.n].m = m; cm.s[cm.n].jit = g_pendJit[ci]; g_pendJit[ci].valid = false; ++cm.n;
-    MapEndList(e, l);
+    if (!CutList(ctx, e, m)) { ReleaseMarker(m); return; }
     static std::atomic<int> seq{ 0 };
     if (seq++ < 40) LogDev("DLSS marker placed: %s%s on context #%d (cut %d)", (m.kind & kMarkCapture) ? "capture " : "", (m.kind & kMarkRun) ? "run" : "", (int)(e - g_vts), cm.n);
 }
@@ -1008,11 +1229,15 @@ static void DlssHousekeeping(ID3D11DeviceContext* imm)
         if (d) { if (up == kUpDLSS) Dlss_EnsureInit(d); else if (up == kUpFSR) Fsr_EnsureInit(d); else Xess_EnsureInit(d); d->Release(); }
     }
     if (up != last) {
+        SkipBreak();
         if (last == kUpDLSS) Dlss_ReleaseFeature();
         if (last == kUpFSR) Fsr_ReleaseFeature();
         if (last == kUpXeSS) Xess_ReleaseFeature();
     }
     last = up;
+    static int idle = 0; // no upscaler for a few seconds: give the last colour input back
+    if (!g_sk.color || DlssActive()) idle = 0;
+    else if (++idle > 2000) { g_sk.color->Release(); g_sk.color = nullptr; g_sk.taa = nullptr; g_sk.open = g_sk.left = false; idle = 0; }
 }
 
 // returns true when the TAA draw must be skipped
@@ -1021,7 +1246,7 @@ static bool OnTAA(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11ShaderResourceVi
     ++g_nTaa;
     bool skip = false;
     if (Overlay_Upscaler() == kUpOff) skip = ReplaceTaaWithCopy(ctx, srv, nSrv, rtv);
-    else if (DlssActive() || (g_snapWant && Overlay_Upscaler() == kUpGameTAA)) PrepareTaaMarker(ctx, e, srv, nSrv, rtv); // drawn normally; DLSS captures right after
+    else if (DlssActive() || TaaCold() || (g_snapWant && Overlay_Upscaler() == kUpGameTAA)) PrepareTaaMarker(ctx, e, srv, nSrv, rtv); // drawn normally; DLSS captures right after
     (void)e; int kind = KindOf(ctx); // entries can be stale after address reuse; ask the runtime
     if (!g_loggedSig.exchange(true)) {
         Log("TAA draw recognised on %s context %p; motion vectors %s", kind == kImm ? "immediate" : "deferred", ctx, motionSrc);
@@ -1365,8 +1590,13 @@ static void FlushImmPasses(ID3D11DeviceContext* imm) // under g_mapLock
 }
 
 static ID3D11DeviceContext* g_mapImm = nullptr;
+static void ProfExecDone(ID3D11DeviceContext* imm)
+{
+    if (GpuProf_On()) if (HookedCtx* ie = FindCtx(imm)) { GpuProf_ExecDone(imm, (int)(ie - g_vts)); Rearm(ie); }
+}
 static void MapExec(ID3D11DeviceContext* imm, ID3D11CommandList* l)
 {
+    if (GpuProf_On()) if (HookedCtx* ie = FindCtx(imm)) { GpuProf_Exec(imm, (int)(ie - g_vts), l); Rearm(ie); }
     if (!g_mapRec.load(std::memory_order_relaxed) || !l) return;
     g_mapImm = imm;
     EnterCriticalSection(&g_mapLock);
@@ -1406,6 +1636,22 @@ static void MapRequest(const char* tag)
 }
 
 // Called by the overlay at each Present (before the game's Present runs).
+#ifdef RELINK_DEV
+void Hook_ProfMenu(bool begin)
+{
+    ID3D11DeviceContext* c = nullptr; ID3D11Device* d = GpuProf_On() ? Hook_RealDevice() : nullptr;
+    if (d) d->GetImmediateContext(&c);
+    HookedCtx* ie = c ? FindCtx(c) : nullptr;
+    GpuProf_Menu(c, ie ? (int)(ie - g_vts) : -1, begin);
+    if (c) c->Release();
+}
+void Hook_ProfFrame(ID3D11DeviceContext* imm)
+{
+    HookedCtx* ie = FindCtx(imm); UINT w = 0, hh = 0;
+    const bool game = EngineOutputSize(&w, &hh); // false in the test program
+    GpuProf_Frame(imm, ie ? (int)(ie - g_vts) : -1, game ? *GameI32(0x6c70468) : 0, game ? *GameI32(0x6c7046c) : 0);
+}
+#endif
 void Hook_OnPresent()
 {
     const int st = g_mapState.load();
@@ -1481,7 +1727,6 @@ static void ImgPath(wchar_t* p, size_t cap, const char* what)
 }
 // Camera of each audit capture (view cb of the captured frame): the A/B images only compare if the view held still.
 static const int kAbCamMax = 64; static Jit g_abCam[kAbCamMax]; static int g_nAbCam = 0;
-static bool SafeRead(void* dst, const void* src, size_t n);
 static void ImgOnCapture(ID3D11DeviceContext* imm, ID3D11Resource* color)
 {
     if (g_imgState.load(std::memory_order_relaxed) != 1) return;
@@ -1512,6 +1757,8 @@ static void ImgOnSnap(ID3D11DeviceContext* imm, ID3D11Resource* out)
     g_imgState = 0;
 }
 
+static bool CaptureBusy() { return g_imgShots || g_snapWant || g_imgState.load(std::memory_order_relaxed) || g_mapState.load(std::memory_order_relaxed) || g_dumpFrames.load(std::memory_order_relaxed) > 0 || g_traceLeft.load(std::memory_order_relaxed) > 0; }
+
 // ---------------------------------------------------------------- hooked methods
 static void STDMETHODCALLTYPE HookDraw(ID3D11DeviceContext* ctx, UINT verts, UINT start)
 {
@@ -1523,12 +1770,13 @@ static void STDMETHODCALLTYPE HookDraw(ID3D11DeviceContext* ctx, UINT verts, UIN
     FlushViewBind(e);
     TraceDraw(ctx, "Draw", verts);
     if (g_mapRec.load(std::memory_order_relaxed)) MapDraw(ctx, e, verts, 1);
+    if (GpuProf_On()) { const bool leaveOut = GpuProf_Work(ctx, (int)(e - g_vts), false, verts, 1); Rearm(e); if (leaveOut) return; } // developer build: a timestamp call can change the runtime's draw slots
     if (!g_loggedFirstCall.load(std::memory_order_relaxed) && !g_loggedFirstCall.exchange(true)) // no locked op per draw
         Log("first hooked Draw: ctx %p vtable %p %s", ctx, vt, e->kind == kImm ? "immediate" : "deferred");
     const bool full = verts == 3 || verts == 4;
-    if (full && (DlssActive() || (g_snapWant && Overlay_Upscaler() == kUpGameTAA))) PrepareTupMarker(ctx, e);
+    if (full && (DlssActive() || TaaCold() || (g_snapWant && Overlay_Upscaler() == kUpGameTAA))) PrepareTupMarker(ctx, e);
     bool skip = false;
-    if (full) { ++g_nFull; skip = InspectDraw(ctx, e); }
+    if (full) { ++g_nFull; skip = InspectDraw(ctx, e); CutBefore(ctx, e, verts); }
     // InspectDraw/dumping may itself flip the runtime's variant; always forward to the current one.
     if (vt[kDrawSlot] != (void*)&HookDraw) e->draw = (DrawFn)vt[kDrawSlot];
     if (!skip) e->draw(ctx, verts, start);
@@ -1545,6 +1793,7 @@ static void STDMETHODCALLTYPE HookDrawIndexed(ID3D11DeviceContext* ctx, UINT n, 
     FlushViewBind(e);
     TraceDraw(ctx, "DrawIndexed", n);
     if (g_mapRec.load(std::memory_order_relaxed)) MapDraw(ctx, e, n, 1);
+    if (GpuProf_On()) { const bool leaveOut = GpuProf_Work(ctx, (int)(e - g_vts), false, n, 1); Rearm(e); if (leaveOut) return; } // developer build: a timestamp call can change the runtime's draw slots
     e->drawIdx(ctx, n, si, bv);
     Rearm(e);
 }
@@ -1555,6 +1804,7 @@ static void STDMETHODCALLTYPE HookDrawIdxInst(ID3D11DeviceContext* ctx, UINT n, 
     if (!e) { ((DrawIdxInstFn)g_orig[KindOf(ctx)][kDrawIdxInstSlot])(ctx, n, inst, si, bv, sinst); return; }
     if (t_inDlss) { e->drawIdxInst(ctx, n, inst, si, bv, sinst); return; }
     if (g_mapRec.load(std::memory_order_relaxed)) MapDraw(ctx, e, n, inst);
+    if (GpuProf_On()) { const bool leaveOut = GpuProf_Work(ctx, (int)(e - g_vts), false, n, inst); Rearm(e); if (leaveOut) return; } // developer build: a timestamp call can change the runtime's draw slots
     e->drawIdxInst(ctx, n, inst, si, bv, sinst);
     Rearm(e);
 }
@@ -1565,6 +1815,7 @@ static void STDMETHODCALLTYPE HookDrawInst(ID3D11DeviceContext* ctx, UINT n, UIN
     if (!e) { ((DrawInstFn)g_orig[KindOf(ctx)][kDrawInstSlot])(ctx, n, inst, sv, sinst); return; }
     if (t_inDlss) { e->drawInst(ctx, n, inst, sv, sinst); return; }
     if (g_mapRec.load(std::memory_order_relaxed)) MapDraw(ctx, e, n, inst);
+    if (GpuProf_On()) { const bool leaveOut = GpuProf_Work(ctx, (int)(e - g_vts), false, n, inst); Rearm(e); if (leaveOut) return; } // developer build: a timestamp call can change the runtime's draw slots
     e->drawInst(ctx, n, inst, sv, sinst);
     Rearm(e);
 }
@@ -1575,6 +1826,7 @@ static void STDMETHODCALLTYPE HookDispatch(ID3D11DeviceContext* ctx, UINT x, UIN
     if (!e) { ((DispatchFn)g_orig[KindOf(ctx)][kDispatchSlot])(ctx, x, y, z); return; }
     if (t_inDlss) { e->dispatch(ctx, x, y, z); return; }
     if (g_mapRec.load(std::memory_order_relaxed)) MapDispatch(ctx, e, x, y, z);
+    if (GpuProf_On()) { const bool leaveOut = GpuProf_Work(ctx, (int)(e - g_vts), true, 0, 0); Rearm(e); if (leaveOut) return; } // developer build: a timestamp call can change the runtime's draw slots
     e->dispatch(ctx, x, y, z);
     Rearm(e);
 }
@@ -1584,7 +1836,7 @@ static void STDMETHODCALLTYPE HookOMSetRT(ID3D11DeviceContext* ctx, UINT n, ID3D
 {
     ((OMSetRTFn)g_orig[K][kOMSetRTSlot])(ctx, n, rtv, dsv);
     if (g_perfOff & 16) return;
-    if (HookedCtx* e = Register(ctx, "discovered")) { ++e->nOM; MapSetRT(e); Rearm(e); }
+    if (HookedCtx* e = Register(ctx, "discovered")) { ++e->nOM; MapSetRT(e); GpuProf_Target(ctx, (int)(e - g_vts)); Rearm(e); }
 }
 
 template <int K>
@@ -1592,7 +1844,7 @@ static void STDMETHODCALLTYPE HookOMSetRTUAV(ID3D11DeviceContext* ctx, UINT n, I
                                              UINT uavStart, UINT nUav, ID3D11UnorderedAccessView* const* uav, const UINT* counts)
 {
     ((OMSetRTUAVFn)g_orig[K][kOMSetRTUAVSlot])(ctx, n, rtv, dsv, uavStart, nUav, uav, counts);
-    if (HookedCtx* e = Register(ctx, "discovered")) { ++e->nOM; MapSetRT(e); Rearm(e); }
+    if (HookedCtx* e = Register(ctx, "discovered")) { ++e->nOM; MapSetRT(e); GpuProf_Target(ctx, (int)(e - g_vts)); Rearm(e); }
 }
 
 template <int K>
@@ -1622,7 +1874,10 @@ static void STDMETHODCALLTYPE HookClearState(ID3D11DeviceContext* ctx)
 
 static HRESULT STDMETHODCALLTYPE HookFinishCL(ID3D11DeviceContext* ctx, BOOL restore, ID3D11CommandList** out)
 {
+    HookedCtx* pe = GpuProf_On() ? FindCtx(ctx) : nullptr;
+    if (pe) GpuProf_ListEnding(ctx, (int)(pe - g_vts));
     HRESULT hr; { STEP_TIME(kStFinish); hr = OrigFinish(ctx)(ctx, restore, out); }
+    if (pe) GpuProf_ListDone((int)(pe - g_vts), SUCCEEDED(hr) && out ? *out : nullptr);
     EndMarks(ctx, hr, SUCCEEDED(hr) && out ? *out : nullptr);
     if (SUCCEEDED(hr) && out && *out) if (HookedCtx* me = FindCtx(ctx)) MapEndList(me, *out);
     if (HookedCtx* e = FindCtx(ctx)) { ++e->nFin; if (!restore) ClearReq(e); } // state resets unless restored
@@ -1635,6 +1890,33 @@ static HRESULT STDMETHODCALLTYPE HookFinishCL(ID3D11DeviceContext* ctx, BOOL res
 }
 
 static void FinishPendingDumps(ID3D11DeviceContext* ctx, ID3D11CommandList* cl);
+
+// One part of a cut list and the marker behind it.
+static void RunSegment(ID3D11DeviceContext* ctx, ExecCLFn exec, const Segment& s, BOOL restore)
+{
+    const Marker& m = s.m;
+    auto draw = [&] { MapExec(ctx, s.list); exec(ctx, s.list, restore); ProfExecDone(ctx); };
+    const bool taa = m.taa && (m.kind & kMarkCapture) && !restore; // the game never asks for its state back; if it does, all is drawn
+    if (taa) SkipNewFrame(m);
+    bool left = m.own && !restore && MayLeaveOut(m);
+    if (!left) draw();
+    if (s.jit.valid) SetExecJit(s.jit);
+    if (!m.kind) return;
+    STEP_TIME(kStUpscaler);
+    const bool ok = DoMarker(ctx, m, restore != FALSE); // restore FALSE: the state is cleared after each list anyway
+    if (left && !ok && DlssActive() && Backend() == g_sk.be && ++g_sk.failed == 3) { // it works most of the time only: a plain picture now and then would flicker
+        g_sk.off = true; Log("skip_game_passes: the upscaler failed on 3 frames without the game's own passes, they are drawn from now on");
+    }
+    if (!m.taa || restore) { SkipBreak(); return; }
+    if (taa) {
+        if (left && !ok) { draw(); left = false; } // drawn after all, for the game's history
+        g_sk.left = left;
+        if (left) { g_taaCold = kTaaWarm; g_sk.asked = false; ++g_nSkipTaa; }
+        else if (g_taaCold.load() > 0) --g_taaCold;
+        if (!ok) SkipBreak();
+    } else if (left) ++g_nSkipTup;
+    if (m.kind & kMarkRun) SkipAfterRun(ctx, m, ok);
+}
 
 static void STDMETHODCALLTYPE HookExecCL(ID3D11DeviceContext* ctx, ID3D11CommandList* cl, BOOL restore)
 {
@@ -1649,7 +1931,7 @@ static void STDMETHODCALLTYPE HookExecCL(ID3D11DeviceContext* ctx, ID3D11Command
     STEP_TIME(kStExec);
     if (HookedCtx* ie = FindCtx(ctx)) FlushViewBind(ie);
     DlssHousekeeping(ctx);
-    Latency_OnRenderSubmit();
+    Latency_OnRenderSubmit(); FrameGen_OnRenderSubmit();
     const ExecCLFn exec = OrigExec(ctx);
     static std::atomic<int> restoreLogs{ 0 };
     if (restoreLogs++ < 1) Log("game ExecuteCommandList restore flag: %d", (int)restore);
@@ -1657,19 +1939,16 @@ static void STDMETHODCALLTYPE HookExecCL(ID3D11DeviceContext* ctx, ID3D11Command
     if (cl && TakeReady(cl, &rc)) { // the halves of the game's list with our markers in between
         if (g_immMt) g_immMt->Enter();
         for (int i = 0; i < rc.n; ++i) {
-            MapExec(ctx, rc.s[i].list);
-            exec(ctx, rc.s[i].list, restore);
-            if (rc.s[i].jit.valid) SetExecJit(rc.s[i].jit);
-            { STEP_TIME(kStUpscaler); DoMarker(ctx, rc.s[i].m, restore != FALSE); } // restore FALSE: the state is cleared after each list anyway
+            RunSegment(ctx, exec, rc.s[i], restore);
             rc.s[i].list->Release(); ReleaseMarker(rc.s[i].m);
         }
         MapExec(ctx, cl);
-        exec(ctx, cl, restore);
+        exec(ctx, cl, restore); ProfExecDone(ctx);
         if (rc.tail.valid) SetExecJit(rc.tail);
         if (g_immMt) g_immMt->Leave();
     } else {
         MapExec(ctx, cl);
-        exec(ctx, cl, restore);
+        exec(ctx, cl, restore); ProfExecDone(ctx);
         if (cl && g_nListJit.load()) {
             EnterCriticalSection(&g_splitLock);
             int n = g_nListJit.load();
@@ -1710,18 +1989,49 @@ static __declspec(noinline) void FinishPendingDumps(ID3D11DeviceContext* ctx, ID
 
 static bool Near(float a, float b) { return fabsf(fabsf(a) - fabsf(b)) <= 1e-7f + 1e-3f * fabsf(b); }
 
+// The cache lines (16 floats each) of a view window that are used: projection, inverse view, previous inverse view, jitter.
+static constexpr int kViewLines[] = { 1, 3, 7, 8, 0 };  // 0: the view matrix, read only for frame generation
+static int ViewLines() { return FrameGen_Wanted() ? 5 : 4; }
+
+// Copies those lines (to their places in f, the rest of f stays unset) out of memory the game has mapped for writing.
+// NVIDIA's driver hands out ordinary memory there, AMD's write-combined memory: uncached, so each ordinary load is a
+// trip to memory (about 0.17 us for 16 bytes; memcpy of a window 5.7 us, 420 windows a frame 2.4 ms). A streaming load
+// fetches a whole line, and the four lines together take about as long as one ordinary load (test\bench_camread.cpp).
+// The fence: a streaming load may otherwise be answered from a line fetched before the game's latest write.
+// Mapped data and constant windows are at least 16-byte aligned (D3D11 rule), and SSE4.1 is always there: the game itself is built for AVX.
+static bool CopyViewLines(float* f, const void* window)
+{
+    __try {
+        _mm_mfence();
+        for (int k = 0, n = ViewLines(); k < n; ++k) for (int l = kViewLines[k], i = l * 4; i < l * 4 + 4; ++i)
+            _mm_storeu_si128((__m128i*)f + i, _mm_stream_load_si128((__m128i*)window + i));
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+// Only the jitter of a window, in one ordinary load.
+static bool CopyViewJitter(float xy[2], const void* window)
+{
+    __try { const __int64 v = *(const volatile __int64*)((const float*)window + 128); memcpy(xy, &v, sizeof(v)); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+static bool JitterLike(float x, float y) { return x == x && y == y && fabsf(x) < 0.01f && fabsf(y) < 0.01f && (x != 0 || y != 0); }
+
 // Unmap of a 768-byte constant buffer: accept it as the view cb when row 32 holds a plausible non-zero jitter that also
-// appears in the projection matrix (proj[0][2], proj[1][2]).
-static void ReadViewJitter(HookedCtx* e, const float* f)
+// appears in the projection matrix (proj[0][2], proj[1][2]). f: a copy, only kViewLines are filled in.
+// window: where it was copied from (nullptr: a buffer of its own, not a window that is bound again and again).
+static void ReadViewJitter(HookedCtx* e, const float* f, const void* window)
 {
     ++g_nViewCbMaps;
     const float x = f[128], y = f[129];
-    const bool plausible = x == x && y == y && fabsf(x) < 0.01f && fabsf(y) < 0.01f && (x != 0 || y != 0);
+    const bool plausible = JitterLike(x, y);
     const bool ok = plausible && Near(f[18], x) && Near(f[22], y);
     static std::atomic<int> logs{ 0 };
-    if (plausible && logs++ < 12) {
+    if (plausible && logs.load(std::memory_order_relaxed) < 12 && logs++ < 12) { // no locked op per read
         char hits[200] = ""; size_t at = 0;
-        for (int i = 0; i < 192 && at < sizeof(hits) - 8; ++i) if (i != 128 && Near(f[i], x)) at += snprintf(hits + at, sizeof(hits) - at, " %d", i);
+        for (int k = 0; k < ViewLines(); ++k) for (int l = kViewLines[k], i = l * 16; i < l * 16 + 16 && at < sizeof(hits) - 8; ++i) if (i != 128 && Near(f[i], x)) at += snprintf(hits + at, sizeof(hits) - at, " %d", i);
         Log("view cb candidate on %s context: row32 (%.3g, %.3g, %.3g, %.3g) proj[0][2] %.3g proj[1][2] %.3g -> %s (floats matching |x|:%s)",
             e->kind == kImm ? "immediate" : "deferred", x, y, f[130], f[131], f[18], f[22], ok ? "accepted" : "rejected", hits);
     }
@@ -1733,8 +2043,19 @@ static void ReadViewJitter(HookedCtx* e, const float* f)
     const float fl = fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2];
     j.cam = fl > 0.9f && fl < 1.1f && pos[0] == pos[0] && pos[1] == pos[1] && pos[2] == pos[2];
     for (int i = 0; i < 3; ++i) { j.pos[i] = pos[i]; j.fwd[i] = fwd[i]; j.prevPos[i] = pp[i]; }
+    if (FrameGen_Wanted()) { memcpy(j.view, f, sizeof(j.view)); memcpy(j.proj, f + 16, sizeof(j.proj)); }
+#ifdef RELINK_DEV
+    static std::atomic<int> viewLogs{ 0 };
+    if (j.cam && FrameGen_Wanted() && viewLogs.load(std::memory_order_relaxed) < 3 && viewLogs++ < 3) { // view times inverse view must be the identity
+        float worst = 0;
+        for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) {
+            float v = r == c ? -1.0f : 0.0f; for (int k = 0; k < 4; ++k) v += f[r * 4 + k] * f[48 + k * 4 + c];
+            if (!(fabsf(v) <= worst)) worst = fabsf(v); }
+        Log("view cb: view matrix against its inverse, largest error %.3g -> %s", worst, worst < 0.05f ? "ok" : "NOT THE INVERSE");
+    }
+#endif
     if (e->kind == kImm) SetExecJit(j); // immediate context: already in execution order
-    else g_pendJit[e - g_vts] = j;
+    else { g_pendJit[e - g_vts] = j; g_pendView[e - g_vts] = window; }
 }
 
 // What a mapped resource is, cached per context (4 slots by address): Map is called hundreds of times per frame on
@@ -1776,11 +2097,25 @@ static void NoteBigMap(HookedCtx* e, ID3D11Resource* r, D3D11_MAP type, void* p,
                    i, r, size, (int)type, e->kind == kImm ? "immediate" : "deferred", p);
 }
 
-static bool SafeRead(void* dst, const void* src, size_t n)
+#ifdef RELINK_DEV
+// RELINK_TEST_VIEWCHECK=1: read every skipped window after all and compare the result with what the skip kept.
+static bool g_viewCheck = false;
+static std::atomic<uint64_t> g_nViewCheck{ 0 }, g_nViewCheckBad{ 0 };
+static void CheckSameView(HookedCtx* e, const void* window)
 {
-    __try { memcpy(dst, src, n); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    const Jit was = g_pendJit[e - g_vts];
+    float f[192];
+    if (!CopyViewLines(f, window)) return;
+    ReadViewJitter(e, f, window);
+    const Jit& now = g_pendJit[e - g_vts];
+    ++g_nViewCheck;
+    if (memcmp(&was.x, &now.x, 2 * sizeof(float)) != 0 || was.cam != now.cam || memcmp(was.pos, now.pos, sizeof(was.pos)) != 0 ||
+        memcmp(was.fwd, now.fwd, sizeof(was.fwd)) != 0 || memcmp(was.prevPos, now.prevPos, sizeof(was.prevPos)) != 0 ||
+        memcmp(was.view, now.view, sizeof(was.view)) != 0 || memcmp(was.proj, now.proj, sizeof(was.proj)) != 0)
+        if (++g_nViewCheckBad <= 10) Log("view check: a skipped window had changed (row32 %.6g, %.6g; camera %.3f %.3f %.3f, was %.3f %.3f %.3f)",
+                                         now.x, now.y, now.pos[0], now.pos[1], now.pos[2], was.pos[0], was.pos[1], was.pos[2]);
 }
+#endif
 
 // Read the 768-byte view window noted by the last VS slot-0 bind of this context.
 static void FlushViewBind(HookedCtx* e)
@@ -1788,6 +2123,7 @@ static void FlushViewBind(HookedCtx* e)
     ViewBind& vb = g_vcbBind[e - g_vts];
     if (!vb.pending) return;
     vb.pending = false;
+    VIEW_TIME(e);
     BigMap m = g_ctxBigMap[e - g_vts];
     if (m.r != vb.r) {
         m = BigMap{};
@@ -1798,23 +2134,31 @@ static void FlushViewBind(HookedCtx* e)
         if (++g_nVcbNoBase <= 4) Log("view cb bind: buffer %p offset %u: no Map of it seen (or out of range)", vb.r, vb.off);
         return;
     }
-    {   // most 48-constant windows are per-object data: copy the window only if row 32 looks like a jitter
-        float j[2];
-        if (!SafeRead(j, m.base + vb.off + 128 * sizeof(float), sizeof(j))) {
-            if (++g_nVcbFault <= 4) Log("view cb bind: buffer %p offset %u: reading %p faulted", vb.r, vb.off, m.base + vb.off);
-            return;
-        }
-        if (!(j[0] == j[0] && j[1] == j[1] && fabsf(j[0]) < 0.01f && fabsf(j[1]) < 0.01f && (j[0] != 0 || j[1] != 0))) { ++g_nVcbReads; return; }
+    const uint8_t* window = m.base + vb.off;
+    float xy[2], f[192];
+    if (!CopyViewJitter(xy, window)) {
+        if (++g_nVcbFault <= 4) Log("view cb bind: buffer %p offset %u: reading %p faulted", vb.r, vb.off, window);
+        return;
     }
-    float f[192];
-    if (!SafeRead(f, m.base + vb.off, sizeof(f))) {
-        if (++g_nVcbFault <= 4) Log("view cb bind: buffer %p offset %u: reading %p faulted", vb.r, vb.off, m.base + vb.off);
+    if (!JitterLike(xy[0], xy[1])) { ++g_nVcbReads; return; } // per-object data that happens to be 48 constants long
+    // The game binds the same view for draw after draw. While that window is the one this list's jitter came from and
+    // still holds it, there is nothing new to read. (g_pendJit is only filled on deferred contexts, and it is emptied
+    // when the list is cut or ends, so every part of a list still reads its own.)
+    const Jit& have = g_pendJit[e - g_vts];
+    if (window == g_pendView[e - g_vts] && have.valid && have.x == xy[0] && have.y == xy[1]) {
+#ifdef RELINK_DEV
+        if (g_viewCheck) CheckSameView(e, window);
+#endif
+        ++g_nVcbReads; ++g_nVcbSame; return;
+    }
+    if (!CopyViewLines(f, window)) {
+        if (++g_nVcbFault <= 4) Log("view cb bind: buffer %p offset %u: reading %p faulted", vb.r, vb.off, window);
         return;
     }
     ++g_nVcbReads;
-    if (logs++ < 6) Log("view cb read on %s context: offset %u, proj (%.4g %.4g | %.4g %.4g | w %.3g %.3g), row32 (%.3g, %.3g, %.3g, %.3g)",
+    if (logs.load(std::memory_order_relaxed) < 6 && logs++ < 6) Log("view cb read on %s context: offset %u, proj (%.4g %.4g | %.4g %.4g | w %.3g %.3g), row32 (%.3g, %.3g, %.3g, %.3g)",
                         e->kind == kImm ? "immediate" : "deferred", vb.off, f[16], f[18], f[21], f[22], f[30], f[31], f[128], f[129], f[130], f[131]);
-    ReadViewJitter(e, f);
+    ReadViewJitter(e, f, window);
 }
 
 template <int K>
@@ -1857,7 +2201,12 @@ static void STDMETHODCALLTYPE HookUnmap(ID3D11DeviceContext* ctx, ID3D11Resource
     HookedCtx* e = FindCtx(ctx);
     if (depth == 0 && e) {
         auto& m = g_cbMap[e - g_vts];
-        if (m.r && m.r == r) { ReadViewJitter(e, m.p); m.r = nullptr; m.p = nullptr; }
+        if (m.r && m.r == r) {
+            VIEW_TIME(e);
+            float v[192];
+            if (CopyViewLines(v, m.p)) ReadViewJitter(e, v, nullptr);
+            m.r = nullptr; m.p = nullptr;
+        }
     }
     UnmapFn f = (UnmapFn)(depth == 0 && e && e->unmap ? e->unmap : g_orig[K][kUnmapSlot]);
     ++depth; f(ctx, r, sub); --depth;
@@ -2185,6 +2534,8 @@ static CreateDeviceFn g_realCreateDevice = nullptr;
 static wchar_t g_adapterName[128];
 static volatile UINT g_adapterVendor = 0; // PCI vendor of the game's device (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel; 0 = not yet known)
 unsigned Hook_AdapterVendor() { return g_adapterVendor; }
+static volatile bool g_olderRtx = false;  // RTX 20 / 30, from the adapter name
+bool Hook_OlderRtx() { return g_olderRtx; }
 static ID3D11Device* g_realDev = nullptr;          // the game's D3D11 device (the real one under ReShade); one reference held
 ID3D11Device* Hook_RealDevice() { return g_realDev; }
 static std::atomic<bool> g_deviceHooked{ false };
@@ -2370,6 +2721,9 @@ static HRESULT WINAPI HookCreateDevice(IDXGIAdapter* ad, D3D_DRIVER_TYPE dt, HMO
                 wchar_t p[MAX_PATH] = L"?"; GetModuleFileNameW(GetModuleHandleW(L"d3d11.dll"), p, MAX_PATH);
                 Log("  d3d11.dll: %ls", p);
             }
+            {   wchar_t fake[128]; // test switch RELINK_TEST_ADAPTER=<name>: another card's name (the vendor stays the real one)
+                if (DevEnv(L"RELINK_TEST_ADAPTER", fake, 128)) { wcsncpy_s(d.Description, fake, _TRUNCATE); Log("  adapter name for a test: %ls", fake); } }
+            g_olderRtx = GpuIsOlderRtx(d.Description);
             wcsncpy_s(g_adapterName, d.Description, _TRUNCATE); g_adapterVendor = d.VendorId; a->Release();
         }
         xd->Release();
@@ -2580,6 +2934,8 @@ static uint64_t (*g_origTrans)(void*, void*) = nullptr;
 static uint64_t H_TaaTrans(void* self, void* arg)
 {
     __try { CamSizeSync(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 5) Log("camera size sync: fault"); }
+    // what the engine's own reset request 0x69ffe0 does; the call below turns it into the one-frame flag 0x6ef8818
+    if (g_wantTaaReset.exchange(false)) { *GameI32(0x6ef8814) = 2; static int logs = 0; if (logs++ < 10) Log("skip_game_passes: the game's TAA takes over, its history is reset"); }
     uint64_t r = g_origTrans(self, arg);
     int idx = *((uint8_t*)self + 0x24) & 63;
     g_jitIdx = idx;
@@ -2964,7 +3320,12 @@ static DWORD WINAPI MonitorThread(LPVOID)
         Overlay_TickIatHooks();
         RenderScaleTick();
         InstallTransHook();
-        bool key = DevKey(VK_F10);
+        bool key = DevKey(VK_F10) && !DevKey(VK_SHIFT);
+#ifdef RELINK_DEV
+        { static bool was = false; const bool k = DevKey(VK_F10) && DevKey(VK_SHIFT); // Shift+F10: skip_game_passes on / off without a restart
+          if (k && !was) { g_skipFlip = !g_skipFlip; Log("Shift+F10 -> skip_game_passes %s", SkipOn() ? "on" : "off"); }
+          was = k; }
+#endif
         if (key && !prev) {
             if (g_dumpFrames.load() == 0) { ++g_dumpSet; g_dumpFrames = 3; }
             Log("F10 pressed -> dump set %d requested (TAA draws seen so far: %llu)", g_dumpSet.load(), g_nTaa.load());
@@ -2972,9 +3333,14 @@ static DWORD WINAPI MonitorThread(LPVOID)
         prev = key;
         AuditTick();
         BenchTick();
+#ifdef RELINK_DEV
+        if (g_buildState > 0) { GpuProf_InstallPassHook((uint8_t*)GetModuleHandleW(nullptr)); Lighting_Install((uint8_t*)GetModuleHandleW(nullptr)); }
+        Lighting_Tick(g_dir);
+        GpuProf_Tick(g_dir, g_nTaa.load() >= 30);
+#endif
         ShotsTick();
         static bool prev11 = false;
-        bool k11 = DevKey(VK_F11);
+        bool k11 = DevKey(VK_F11) && !DevKey(VK_SHIFT); // Shift+F11: the profile
         if (k11 && !prev11) { g_traceRequest = true; Log("F11 pressed -> tracing the TAA draw and the 15 draws after it"); }
         prev11 = k11;
         {
@@ -2999,6 +3365,8 @@ static DWORD WINAPI MonitorThread(LPVOID)
                     *GameI32(kRvaOutputW), *GameI32(kRvaOutputH), Overlay_Upscaler(), Overlay_RenderScale() * 100);
             if (g_nSplit.load()) Log("   upscaler: TAA marks %llu, TUP marks %llu, captures %llu, evaluated %llu, run without capture %llu, failed %llu, cut failures %llu, stale lists %llu; engine frames %llu",
                                      g_nSplit.load(), g_nTupMarks.load(), g_nCaptures.load(), g_nDlssOk.load(), g_nRunNoCap.load(), g_nDlssFail.load(), g_nCutFail.load(), g_nStale.load(), g_nTrans.load());
+            if (SkipOn() || g_nSkipTaa.load()) Log("   skip_game_passes: TAA left out %llu, TUP left out %llu, fallback pictures %llu, TUP missed %llu%s",
+                                                   g_nSkipTaa.load(), g_nSkipTup.load(), g_nSkipFallback.load(), g_nSkipLost.load(), g_sk.off ? " (given up)" : "");
             if (g_nSplit.load()) Log("   jitter: from view cb %llu, from Halton index %llu, Halton index differed %llu; view cb reads %llu (accepted %llu, rejected %llu)",
                                      g_nJitCb.load(), g_nJitTable.load(), g_nJitDisagree.load(), g_nViewCbMaps.load(), g_nViewCbOk.load(), g_nViewCbBad.load());
             Log("   camera render size: checked %llu frames, corrected %llu times", g_nCamSizeSync.load(), g_nCamSizeFixed.load());
@@ -3006,8 +3374,12 @@ static DWORD WINAPI MonitorThread(LPVOID)
                 g_nResetEngine.load(), g_nResetMatched.load(), g_nResetLate.load(), g_nResetMerged.load(), g_nResetCut.load());
             Log("   jitter range this period: max |offset| %.3f px (0.5 expected); applied/table scale at the last engine reset %.3f",
                 g_jitMaxMilli.exchange(0) / 1000.0, g_jitScaleMilli.load() / 1000.0);
-            Log("   view cb source: large cb Maps %llu, 48-constant VS binds %llu, window reads %llu, no Map seen %llu, faults %llu",
-                g_nBigCbMaps.load(), g_nVcbBinds.load(), g_nVcbReads.load(), g_nVcbNoBase.load(), g_nVcbFault.load());
+            Log("   view cb source: large cb Maps %llu, 48-constant VS binds %llu, window reads %llu (same view again %llu), no Map seen %llu, faults %llu",
+                g_nBigCbMaps.load(), g_nVcbBinds.load(), g_nVcbReads.load(), g_nVcbSame.load(), g_nVcbNoBase.load(), g_nVcbFault.load());
+#ifdef RELINK_DEV
+            LogViewCost();
+            if (g_viewCheck) Log("   view check: %llu skipped windows read again, %llu differed", g_nViewCheck.load(), g_nViewCheckBad.load());
+#endif
             Log("   mip bias %.2f%s: samplers seen %d (material %llu), biased copies %llu, binds changed %llu%s",
                 g_mipBiasQ.load() / 256.0, g_af16.load() ? ", 16x anisotropic" : "", g_nSamp.load(), g_nSampEligible.load(), g_nSampClones.load(), g_nSampBiasedBinds.load(),
                 g_nSampFull.load() ? " (sampler table full)" : "");
@@ -3071,7 +3443,7 @@ static void SupportHeader(HMODULE self)
     {   // other DLL / ASI files in the game folder (other mods, ReShade, DXVK, ...) - names only
         static const wchar_t* const kKnown[] = { L"steam_api64.dll", L"PartyWin.dll", L"PlayFabCore.Win32.dll", L"PlayFabMultiplayerWin.dll",
             L"PlayFabServices.Win32.dll", L"libHttpClient.Win32.dll", L"amd_ags_x64.dll", L"bink2w64.dll",
-            L"nvngx_dlss.dll", L"amd_fidelityfx_loader_dx12.dll", L"amd_fidelityfx_upscaler_dx12.dll" };
+            L"nvngx_dlss.dll", L"amd_fidelityfx_loader_dx12.dll", L"amd_fidelityfx_upscaler_dx12.dll", L"libxess.dll", L"libxess_fg.dll", L"libxell.dll" };
         char list[1024] = ""; int count = 0;
         for (const wchar_t* pat : { L"\\*.dll", L"\\*.asi" }) {
             wchar_t q[MAX_PATH]; swprintf_s(q, L"%s%s", g_dir, pat);
@@ -3132,6 +3504,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID)
         { wchar_t ev[8]; if (DevEnv(L"RELINK_HOOK_AUTOTRACE", ev, 8) && ev[0] == L'1') g_traceRequest = true; }
 #ifdef RELINK_DEV
         { wchar_t ev[8]; if (DevEnv(L"RELINK_PERF_OFF", ev, 8)) g_perfOff = _wtoi(ev); }
+        { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_VIEWCHECK", ev, 4) && ev[0] == L'1') g_viewCheck = true; }
 #endif
         EnsureIatHook();
         Overlay_TickIatHooks();

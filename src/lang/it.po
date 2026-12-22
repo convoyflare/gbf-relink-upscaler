@@ -101,10 +101,10 @@ msgstr "automatico"
 #. menu
 #, fuzzy
 msgid ""
-"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
 "If the game's own frame rate setting is lower than this, set this to the same value."
 msgstr ""
-"Il frame rate da mantenere. Automatico (0): il tuo limite di frame rate, se ne hai impostato uno, altrimenti la frequenza di aggiornamento dello schermo.\n\n"
+"Il frame rate da mantenere. Automatico (0): il tuo limite di frame rate, se ne hai impostato uno, altrimenti la frequenza di aggiornamento dello schermo, ma al massimo 120, perché il gioco non va mai più veloce.\n\n"
 "Se il frame rate impostato nel gioco è più basso di questo, imposta qui lo stesso valore."
 
 #. menu
@@ -301,6 +301,21 @@ msgstr "Nessun anti-aliasing: l'immagine più nitida, ma anche la più seghettat
 
 #. menu
 #, fuzzy
+msgid "file missing"
+msgstr "file mancante"
+
+#. menu
+#, fuzzy
+msgid "not available"
+msgstr "non disponibile"
+
+#. menu
+#, fuzzy
+msgid "libxess.dll is missing. To use XeSS, copy it from the mod's download next to the other files and restart the game."
+msgstr "Manca libxess.dll. Per usare XeSS, copialo dal download della mod accanto agli altri file e riavvia il gioco."
+
+#. menu
+#, fuzzy
 msgid "Automatic: using NVIDIA DLSS"
 msgstr "Automatico: in uso NVIDIA DLSS"
 
@@ -313,6 +328,11 @@ msgstr "Automatico: in uso AMD FSR"
 #, fuzzy
 msgid "Upscaler"
 msgstr "Upscaler"
+
+#. menu
+#, fuzzy
+msgid "XeSS cannot run here now, so the mod works like Automatic. Your choice stays saved."
+msgstr "XeSS non può funzionare qui adesso, quindi la mod si comporta come con Automatico. La tua scelta resta salvata."
 
 #. menu
 #, fuzzy
@@ -366,6 +386,11 @@ msgstr "Smooth Motion: circa %.0f fps mostrati"
 
 #. menu
 #, fuzzy
+msgid "Automatic"
+msgstr "Automatico"
+
+#. menu
+#, fuzzy
 msgid "Automatic (NVIDIA's choice)"
 msgstr "Automatico (scelta di NVIDIA)"
 
@@ -403,7 +428,7 @@ msgstr "Modello"
 #, fuzzy
 msgid ""
 "Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
-"Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
+"Automatic: on RTX 20 and RTX 30 cards, Transformer (preset K) at every quality level, because it costs less graphics card time than Transformer 2 (EXPERIMENTAL: not tested on these cards). With automatic resolution, also preset K. Otherwise NVIDIA's default for each quality level: NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
 "CNN: NVIDIA's older model. The lightest on the graphics card.\n"
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
@@ -412,13 +437,18 @@ msgid ""
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "Quale dei modelli IA di NVIDIA DLSS ricostruisce l'immagine.\n\n"
-"Automatico: il modello predefinito di NVIDIA per ogni livello di qualità. La guida DLSS di NVIDIA indica Transformer (preset K) per DLAA, Qualità e Bilanciato, e Transformer 2 per Prestazioni (preset M) e Ultra prestazioni (preset L). NVIDIA può cambiare i valori predefiniti con aggiornamenti futuri.\n"
+"Automatico: sulle schede RTX 20 e RTX 30, Transformer (preset K) a ogni livello di qualità, perché richiede meno tempo alla scheda grafica di Transformer 2 (SPERIMENTALE: non testato su queste schede). Con la risoluzione automatica, sempre il preset K. Altrimenti il modello predefinito di NVIDIA per ogni livello di qualità: la guida DLSS di NVIDIA indica Transformer (preset K) per DLAA, Qualità e Bilanciato, e Transformer 2 per Prestazioni (preset M) e Ultra prestazioni (preset L). NVIDIA può cambiare i valori predefiniti con aggiornamenti futuri.\n"
 "CNN: il modello meno recente di NVIDIA. Il più leggero per la scheda grafica.\n"
 "Transformer: il modello di NVIDIA per DLSS 4.\n"
 "Transformer 2: il modello più recente di NVIDIA (DLSS 4.5). È quello che impegna di più la scheda grafica.\n\n"
 "Misurato su una RTX 5070 Ti, Qualità 1440p -> 4K: CNN circa 0,8 ms per frame, Transformer circa 1,5 ms, Transformer 2 da circa 3 ms (preset M) a 4 ms (preset L). Le schede più lente impiegano di più.\n\n"
 "Per vedere la resa sul tuo schermo, premi Ctrl+F8 nel gioco: salva uno screenshot con ciascun modello.\n\n"
 "Se imposti un override DLSS nell'app NVIDIA, il driver usa quello invece di questa scelta."
+
+#. menu
+#, fuzzy
+msgid "Automatic uses Transformer (preset K) here."
+msgstr "Automatico usa qui Transformer (preset K)."
 
 #. menu
 #, fuzzy
@@ -433,11 +463,6 @@ msgid ""
 msgstr ""
 "Una variante del modello qui sopra. Lascia la prima, a meno che tu non voglia fare confronti.\n\n"
 "Dalla guida DLSS di NVIDIA: J è simile a K, con un po' meno ghosting ma più sfarfallio; NVIDIA consiglia K. M e L sono i preset predefiniti di NVIDIA per Prestazioni e Ultra prestazioni; L è più pesante. NVIDIA prevede di rimuovere il preset F."
-
-#. menu
-#, fuzzy
-msgid "Automatic"
-msgstr "Automatico"
 
 #. menu
 #, fuzzy
@@ -722,6 +747,133 @@ msgstr "Mantiene nitide le texture sulle superfici viste di taglio, come pavimen
 #, fuzzy
 msgid "Advanced picture options"
 msgstr "Opzioni immagine avanzate"
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll was missing when the game started."
+msgstr "Disattivato: libxess_fg.dll o libxell.dll mancava all'avvio del gioco."
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll or libxell.dll is damaged or not Intel's original file. Copy both from the download again."
+msgstr "Disattivato: libxess_fg.dll o libxell.dll è danneggiato o non è il file originale di Intel. Copiali di nuovo entrambi dal download."
+
+#. menu
+#, fuzzy
+msgid "Off: Windows is missing the Microsoft Visual C++ 2015-2022 Redistributable (x64). Install it from Microsoft, then restart the game."
+msgstr "Disattivato: in Windows manca Microsoft Visual C++ 2015-2022 Redistributable (x64). Installalo da Microsoft, poi riavvia il gioco."
+
+#. menu
+#, fuzzy
+msgid "Off: libxess_fg.dll and libxell.dll are not a version this mod works with. Copy both from the mod's own download."
+msgstr "Disattivato: libxess_fg.dll e libxell.dll non sono di una versione compatibile con questa mod. Copiali entrambi dal download della mod."
+
+#. menu
+#, fuzzy
+msgid "Off: it does not work on Linux and Steam Deck (Proton)."
+msgstr "Disattivato: non funziona su Linux e Steam Deck (Proton)."
+
+#. menu
+#, fuzzy
+msgid "Off: another tool in the game folder (for example ReShade) sits between the game and DirectX."
+msgstr "Disattivato: un altro strumento nella cartella del gioco (per esempio ReShade) si trova tra il gioco e DirectX."
+
+#. menu
+#, fuzzy
+msgid "Off: NVIDIA Smooth Motion is on for this game. Use only one of the two."
+msgstr "Disattivato: NVIDIA Smooth Motion è attivo per questo gioco. Usa solo uno dei due."
+
+#. menu
+#, fuzzy
+msgid "Off: the game is in exclusive full screen. Choose borderless or windowed in the game's options, then restart the game."
+msgstr "Disattivato: il gioco è a schermo intero esclusivo. Scegli senza bordi o finestra nelle opzioni del gioco, poi riavvia il gioco."
+
+#. menu
+#, fuzzy
+msgid "Off: the game's picture is not in the normal 8-bit format (HDR?)."
+msgstr "Disattivato: l'immagine del gioco non è nel normale formato a 8 bit (HDR?)."
+
+#. menu
+#, fuzzy
+msgid "Off: this graphics card or its driver cannot run it."
+msgstr "Disattivato: questa scheda grafica o il suo driver non può eseguirlo."
+
+#. menu
+#, fuzzy
+msgid "Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."
+msgstr "Disattivato: non ha ottenuto la memoria video necessaria. Impostazioni più basse possono aiutare. Riavvia il gioco per riprovare."
+
+#. menu
+#, fuzzy
+msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again."
+msgstr "Disattivato: si è fermato dopo un errore (vedi relink_hook.log). Il gioco continua senza. Riavvia il gioco per riprovare."
+
+#. menu
+#, fuzzy
+msgid "Frame generation (experimental)"
+msgstr "Generazione di frame (sperimentale)"
+
+#. menu
+#, fuzzy
+msgid ""
+"Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). Meant for PCs that cannot reach 120 frames per second.\n\n"
+"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+"It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+"Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
+msgstr ""
+"Mostra un frame aggiunto ogni due frame disegnati dal gioco (generazione di frame Intel XeSS). Pensato per i PC che non raggiungono i 120 frame al secondo.\n\n"
+"I movimenti sembrano più fluidi, ma i comandi non reagiscono più in fretta: il ritardo tra la pressione di un tasto e il suo effetto sullo schermo aumenta di circa 10 ms (misurato in un programma di test su una sola RTX 5070 Ti). L'HUD e i numeri dei danni si muovono sempre al frame rate reale del gioco.\n\n"
+"Richiede DLSS, FSR o XeSS e il gioco senza bordi o in finestra. NVIDIA Smooth Motion deve essere disattivato. L'ideale è uno schermo da 120 Hz o più: il gioco stesso disegna allora al massimo la metà dei frame mostrati dallo schermo.\n\n"
+"Testato solo su una RTX 5070 Ti in 4K. Le schede grafiche AMD e Intel non sono testate."
+
+#. menu
+#, fuzzy
+msgid "Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."
+msgstr "Richiede il download opzionale Frame Generation: copia i suoi file libxess_fg.dll e libxell.dll accanto agli altri file della mod, poi riavvia il gioco."
+
+#. menu
+#, fuzzy
+msgid "Limit for the game's own frames"
+msgstr "Limite per i frame del gioco stesso"
+
+#. menu
+#, fuzzy
+msgid ""
+"How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
+"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+msgstr ""
+"Quanti frame al secondo può disegnare il gioco stesso mentre la generazione di frame è in funzione. Ne viene mostrato circa il doppio.\n\n"
+"Automatico: appena sotto la metà della frequenza di aggiornamento dello schermo, o dell'impostazione NVIDIA \"Frequenza fotogrammi max\" (Max Frame Rate) se è più bassa. Se un altro programma limita il frame rate (per esempio RivaTuner), imposta qui un valore appena sotto la metà di quel limite; altrimenti il ritardo aumenta."
+
+#. menu
+#, fuzzy
+msgid "Restart the game to use this change."
+msgstr "Riavvia il gioco per applicare questa modifica."
+
+#. menu
+#, c-format, fuzzy
+msgid "Running: the game draws %.0f fps, %.0f fps are shown."
+msgstr "In funzione: il gioco disegna %.0f fps, ne vengono mostrati %.0f."
+
+#. menu
+#, c-format, fuzzy
+msgid "The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."
+msgstr "Il gioco non raggiunge il suo limite: la scheda grafica è al massimo del carico, oppure un altro programma limita il frame rate. Per ridurre il ritardo, imposta il limite qui sopra su %d fps."
+
+#. menu
+#, fuzzy
+msgid "Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options."
+msgstr "In pausa: il gioco è a schermo intero esclusivo. Scegli senza bordi o finestra nelle opzioni del gioco."
+
+#. menu
+#, fuzzy
+msgid "Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads."
+msgstr "In attesa: parte quando DLSS, FSR o XeSS è in funzione (scheda Immagine) e va in pausa durante i caricamenti del gioco."
+
+#. menu
+#, fuzzy
+msgid "While frame generation runs, its own limit counts, and Reflex and Anti-Lag 2 are off."
+msgstr "Mentre la generazione di frame è in funzione vale il suo limite, e Reflex e Anti-Lag 2 sono disattivati."
 
 #. menu
 #, fuzzy

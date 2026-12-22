@@ -6,6 +6,10 @@
 #pragma once
 #include "dlss.h"
 
+// libxess.dll can be left out: without it, or under Wine / Proton, XeSS is not offered and a saved mode=xess works
+// like Automatic. A file that is there but damaged or not Intel's is a real failure (Xess_Failed).
+enum XessOffer { kXessOffered, kXessNotInstalled, kXessNoProton };
+XessOffer Xess_Offer();                    // decided once per session; does not wait or load anything
 bool Xess_EnsureInit(ID3D11Device* dev);   // D3D12 device + libxess.dll on first use; false if unavailable
 bool Xess_Ready();
 bool Xess_Failed();

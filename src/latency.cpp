@@ -89,6 +89,42 @@ char g_status[200] = "Frame rate / latency: idle";
 int g_lastLimiter = -2;                     // 0 off, 1 CPU, 2 Reflex, 3 Anti-Lag 2 (for logging changes)
 }
 
+// The driver's "Max Frame Rate" (NVIDIA Control Panel / NVIDIA app), which Reflex and the mod's limiter cannot see. Read
+// from the driver's settings (NVAPI "DRS", documented; nothing is written): this program's profile if the driver has one,
+// else the global one. Takes about 150 ms (measured with driver 621.1), so only frame generation asks, once at its start.
+int Latency_DriverMaxFps()
+{
+    { wchar_t ev[8]; if (DevEnv(L"RELINK_TEST_FG_DRIVERMAX", ev, 8)) return _wtoi(ev); } // test: this value instead of the driver's
+    struct App { uint32_t version, predefined; wchar_t name[2048], friendly[2048], launcher[2048]; };
+    struct Setting { uint32_t version; wchar_t name[2048]; uint32_t id, type, location, isPredefined, predefinedValid; uint8_t predefined[4100]; union { uint32_t u32; uint8_t raw[4100]; } current; };
+    static_assert(sizeof(App) == 12296 && sizeof(Setting) == 12320, "NVDRS_APPLICATION_V1 / NVDRS_SETTING_V1 layout");
+    constexpr uint32_t kFrlFps = 0x10835002, kDword = 0;
+    if (Hook_AdapterVendor() != 0x10DE || Hook_WineVersion()) return 0;
+    HMODULE m = LoadLibraryExW(L"nvapi64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    auto qi = m ? (NvQi)GetProcAddress(m, "nvapi_QueryInterface") : nullptr;
+    if (!qi) return 0;
+    auto init = (NvInit)qi(kNvInitialize);
+    auto create = (int(__cdecl*)(void**))qi(0x0694D52E);
+    auto destroy = (int(__cdecl*)(void*))qi(0xDAD9CFF8);
+    auto load = (int(__cdecl*)(void*))qi(0x375DBD6B);
+    auto findApp = (int(__cdecl*)(void*, wchar_t*, void**, App*))qi(0xEEE566B2);
+    auto global = (int(__cdecl*)(void*, void**))qi(0x617BFF9F);
+    auto get = (int(__cdecl*)(void*, void*, uint32_t, Setting*))qi(0x73BF8338);
+    void* s = nullptr;
+    if (!init || !create || !destroy || !load || !findApp || !global || !get || init() != 0 || create(&s) != 0 || !s) return 0;
+    int fps = 0;
+    static App app; static Setting set; static wchar_t exe[2048]; // large, and called once
+    GetModuleFileNameW(nullptr, exe, 2048);
+    for (int i = 0, ok = load(s) == 0; ok && i < 2; ++i) {
+        void* profile = nullptr; app.version = NvVer(sizeof(app), 1); set = {}; set.version = NvVer(sizeof(set), 1);
+        if ((i ? global(s, &profile) : findApp(s, exe, &profile, &app)) != 0 || !profile || get(s, profile, kFrlFps, &set) != 0 || set.type != kDword) continue;
+        fps = set.current.u32 <= 1023 ? (int)set.current.u32 : 0; // 0 = off
+        break;
+    }
+    destroy(s);
+    return fps;
+}
+
 static bool NvInitOnce(ID3D11Device* dev)
 {
     if (g_nvState != kNotTried) return g_nvState == kReady;

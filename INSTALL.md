@@ -11,6 +11,7 @@
    If neither can run on your system, the game keeps its own anti-aliasing at full resolution.
 4. Press **Insert** in game to change the upscaler, its quality level and the other options. Hover the **(?)** next to an option for a short explanation of what it does. Settings are saved to `relink_hook.ini`.
    No Insert key on your keyboard? See "Menu key" below.
+5. Optional: frame generation is a separate download. See "Frame generation" below.
 
 ## Menu key
 
@@ -52,11 +53,26 @@ Open the menu, go to the **Menu / Language** tab and pick a language. The menu h
 
 To correct a translation or add a language, put a file named `relink_hook_lang_<code>.po` (for example `relink_hook_lang_de.po`) next to `dinput8.dll`. Start from `src/lang/template.pot` in the source code. Corrections are welcome on the mod page.
 
+## New in v22.0
+
+Updating from v20.3 or v20.4: only `dinput8.dll` has changed. Copying all 5 files again does no harm. Your settings are kept. (There was no public v21.)
+
+- **Menu with tabs:** Picture, Frame rate, Menu / Language and Help. Rarely needed settings are under **Advanced picture options** in the Picture tab.
+- **Menu languages:** see "Menu language" above.
+- **Frame generation** (experimental, optional download): see "Frame generation" below.
+- **Automatic resolution** (experimental, off by default; **Picture** tab): changes the render resolution by itself to hold a steady frame rate, with DLSS or FSR. The automatic target is your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.
+- **DLSS model "Automatic"** now uses preset K on RTX 20 and 30 series cards, and on every card while automatic resolution is on. Otherwise NVIDIA chooses, as before.
+- **XeSS levels fixed:** at some screen resolutions a level ran one of Intel's lower settings. At 4K, Quality ran Intel's Balanced setting. Each level now runs the setting it is named after.
+- **Sharpening while moving:** a separate sharpening strength for the parts of the picture that move, with DLSS, FSR and XeSS. By default it is the same as the normal sharpening.
+- **FSR "Reduce ghosting"** (off by default): makes FSR 3.1 react more strongly to changes in the picture. In my own game captures no clear difference could be seen.
+- **Frame-time graph** (**Frame rate** tab): the last 5 seconds with average fps, 1% low, longest frame and hitches. It can stay in a corner while you play (off by default).
+- **NVIDIA Smooth Motion:** the frame rate limit now counts the frames that are shown, and the graph shows the game's own frames.
+
 ## New in v20.4
 
 Updating from v20.3: only `dinput8.dll` has changed. Copying all 5 files again does no harm.
 
-- **DLSS model choice:** **Picture** tab, **Advanced picture options**: a **Model** box (Automatic, CNN, Transformer, Transformer 2) and a **Preset** box with that model's two presets (CNN: E, F; Transformer: K, J; Transformer 2: M, L). **Automatic** leaves the choice to NVIDIA: NVIDIA's DLSS guide names preset K for DLAA, Quality and Balanced, M for Performance and L for Ultra Performance, and NVIDIA can change these defaults in later updates. GPU time per frame measured on one RTX 5070 Ti at Quality (1440p to 4K): CNN about 0.8 ms, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Your old `dlss_preset` setting keeps working.
+- **DLSS model choice:** **Picture** tab, **Advanced picture options**: a **Model** box (Automatic, CNN, Transformer, Transformer 2) and a **Preset** box with that model's two presets (CNN: E, F; Transformer: K, J; Transformer 2: M, L). **Automatic** leaves the choice to NVIDIA (since v22.0 the mod uses preset K on RTX 20 / 30 cards and with automatic resolution): NVIDIA's DLSS guide names preset K for DLAA, Quality and Balanced, M for Performance and L for Ultra Performance, and NVIDIA can change these defaults in later updates. GPU time per frame measured on one RTX 5070 Ti at Quality (1440p to 4K): CNN about 0.8 ms, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Your old `dlss_preset` setting keeps working.
 - **NVIDIA app override warning:** a DLSS override in the NVIDIA app ("DLSS Override - Model presets") makes the driver ignore the model chosen in a game. The menu now says when that happens and which preset the driver uses instead. To choose the model in the mod, set that override back to its default in the NVIDIA app (Graphics, globally or for this game) and restart the game.
 - **Save a problem report:** a button on the menu's **Help** tab writes `relink_hook_report.txt` with everything a report needs (see "Reporting a problem").
 - **Ctrl+F8:** everything: the game's own TAA and upscaling, every DLSS quality level with each of the six model presets, and every FSR and XeSS level. 45 images, about 3 minutes; keep the camera still. Best: open the game's Photo Mode first (Esc, then Tab), which freezes characters and effects; the mod's images don't include the Photo Mode menu. The files are named `all__<upscaler>__<level>__<render %>__<preset>.png`.
@@ -78,9 +94,27 @@ All in the menu, all new options off by default, saved to `relink_hook.ini`. Opt
 - **Menu appearance** (Menu / Language tab): text size 75 to 200%, and Dark, Light, Classic or High contrast colours (`[menu] text_size`, `theme`). The menu always stays inside the screen, whatever its size or the screen resolution.
 - **Shift+F8:** like F8, plus DLSS sharpening 50% and 100%, mip bias off, and 16x anisotropic filtering, for comparing those too.
 
-## Frame generation
+## Frame generation (optional, EXPERIMENTAL)
 
-The mod has no frame generation of its own: NVIDIA's and AMD's frame generation only exist for DirectX 12 and Vulkan games, and this game uses DirectX 11. Tools that generate frames from outside the game work together with the mod:
+The mod can show one added picture for each one the game draws (Intel XeSS Frame Generation). It is off by default and is a separate download.
+
+- **Who it helps:** people whose PC does not reach 120 fps, the game's own limit. If your PC already holds 120 fps, leave it off.
+- **What to expect:** motion looks smoother, but controls do **not** get more responsive. Input delay goes up by about 10 ms (measured in a test program on an RTX 5070 Ti, compared with plain 59 fps). The HUD and damage numbers move at the real frame rate.
+
+**Install and turn on:**
+
+1. Install the mod as described at the top.
+2. Download `RelinkUpscaler_<version>_FrameGeneration`, quit the game, and copy `libxess_fg.dll` and `libxell.dll` next to the other files.
+3. Start the game, open the menu, go to the **Frame rate** tab and tick **Frame generation (experimental)**. Without the two files the checkbox is grey.
+4. Restart the game. Turning it off also needs a restart.
+
+The slider under the checkbox limits the frames the game really draws. **Automatic** is a little below half of your screen's refresh rate. While it runs, the menu shows the real and the shown frames per second. NVIDIA Reflex, AMD Anti-Lag 2 and the normal frame rate limit are not used then. If it cannot run, the menu says why and the game goes on without it. In `relink_hook.ini`: `[framegen]`, `mode=off` or `xefg`, `fps_limit=0` (automatic) or 20 to 500.
+
+**It needs:** DLSS, FSR or XeSS turned on; borderless or windowed mode (borderless is better); NVIDIA Smooth Motion off; the game's normal 8-bit picture output; Windows (it does not run under Proton / Steam Deck); a graphics card with Shader Model 6.4 and the Microsoft Visual C++ 2015-2022 Redistributable (x64), version 14.40 or newer (Intel's requirements).
+
+## Other frame generation tools
+
+NVIDIA's and AMD's own frame generation only exist for DirectX 12 and Vulkan games, and this game uses DirectX 11. Tools that add frames from outside the game work together with the mod. Use only one kind of frame generation at a time:
 
 - **Lossless Scaling** (paid app on Steam): tested, version 3.3 with LSFG 4.0 at 2x. With the game capped at 60 fps by this mod, Lossless Scaling showed 120 frames per second (counted from Windows' own present events), DLSS kept running on every frame, and the mod's menu could be used through it. Set Lossless Scaling's own scaling type to **Off** and let this mod do the upscaling.
 - **NVIDIA Smooth Motion** (NVIDIA app / driver): tested with v20.2.
@@ -88,7 +122,7 @@ The mod has no frame generation of its own: NVIDIA's and AMD's frame generation 
 
 ## Uninstall
 
-Delete the 5 files above, plus `relink_hook.ini`, `relink_hook.log` and `relink_hook.prev.log`.
+Delete the 5 files above (and `libxess_fg.dll` and `libxell.dll` if you added them), plus `relink_hook.ini`, `relink_hook.log` and `relink_hook.prev.log`.
 
 ## Game updates
 
@@ -135,11 +169,12 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 - **MSI Afterburner 4.6.6 with RivaTuner Statistics Server 7.3.5** (RTSS at its default settings, hooked into the game) for about 40 minutes in a town: no crash; the menu, switching upscalers, the F8 comparison screenshots, the frame rate limit and Reflex worked. RTSS's own frame rate limiter was not tested together with the mod's limit.
 - **Intel XeSS** on the NVIDIA card: Ultra Quality (1440p -> 4K), over 6,000 frames with no failures, about 1.7 ms of GPU time; all five levels in the v20.4 Ctrl+F8 capture.
 - **16x anisotropic filtering**, NVIDIA Reflex latency markers (the driver returned its latency report), the help popups, menu text size 150% and 200%, the High contrast colours, the menu staying inside the screen when dragged to its corners, and Shift+F8.
-- **Lossless Scaling 3.3** (LSFG 4.0, 2x): see "Frame generation" above.
+- **Lossless Scaling 3.3** (LSFG 4.0, 2x): see "Other frame generation tools" above.
+- **Frame generation** (experimental): at 4K with DLSS Performance, about 11 minutes with the title screen, a town and a boss fight, the Steam overlay, Alt+Tab, full screen, and a window at 2560x1440: 59 frames per second drawn, 118 shown, no fault in the log. Input delay was measured only in a test program, not in the game. Not tested: AMD and Intel cards, other NVIDIA cards, HDR, ReShade, long sessions.
 - **AMD Anti-Lag 2:** only on an AMD integrated GPU (Ryzen 7000, 2 compute units) whose driver does not offer it. The mod reported it as not available and used its own limiter. Anti-Lag 2 actually running has **not** been tested (no Radeon graphics card here).
 - **Ultimate ASI Loader 10.1.2**, both ways: the loader as `dinput8.dll` with this mod as `relink_upscaler.asi`, and the loader as `winmm.dll` with this mod as `dinput8.dll`.
 
-**Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, XeSS on AMD or Intel cards, FSR 4, AMD Fluid Motion Frames, Linux / Steam Deck, other ReShade versions or setups, and any other mod or tool.
+**Anything not listed here has not been tested, and there is no guarantee it works.** That includes other GPUs and PCs, XeSS or frame generation on AMD or Intel cards, FSR 4, AMD Fluid Motion Frames, Linux / Steam Deck, other ReShade versions or setups, and any other mod or tool.
 
 ## Known limits
 
@@ -147,6 +182,7 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 - **Another upscaler or anti-aliasing mod** conflicts with this one.
 - **The menu key is hidden from the game**, so a key the game uses stops working in game while it is the menu key.
 - **XeSS** is not available under Proton / Steam Deck, and needs the Microsoft Visual C++ 2015-2022 Redistributable (x64).
+- **Frame generation** does not run in exclusive full screen, with NVIDIA Smooth Motion on, or under Proton / Steam Deck.
 
 ## Support: please read before reporting
 
@@ -155,7 +191,7 @@ Tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, the current Steam 
 
 ## Online play
 
-The mod only changes how the image is rendered on your PC: it doesn't touch save data, game files or network traffic. It works in online co-op. Cygames has not published a policy on mods for this game, so use it online at your own risk.
+The mod only changes how the image is rendered on your PC: it doesn't touch save data, game files or network traffic. While the game runs, it redirects some of the game's graphics calls and changes some of its settings in memory (for example the render resolution). It works in online co-op. Cygames has not published a policy on mods for this game, so use it online at your own risk.
 
 ## Linux / Steam Deck (Proton)
 
@@ -179,7 +215,7 @@ Anyone may modify, fix, port or re-release this mod as they see fit. The mod's o
 
 ## Credits
 
-This is an unofficial mod, not made or endorsed by Cygames, NVIDIA or AMD. It uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) and Dear ImGui (Omar Cornut). Their licences are in `THIRD_PARTY_NOTICES.txt`. NVIDIA, GeForce RTX and DLSS are trademarks of NVIDIA Corporation; AMD, FidelityFX and FSR are trademarks of Advanced Micro Devices, Inc.
+This is an unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel. It uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices), Intel XeSS (Intel Corporation) and Dear ImGui (Omar Cornut). Their licences are in `THIRD_PARTY_NOTICES.txt`. NVIDIA, GeForce RTX and DLSS are trademarks of NVIDIA Corporation; AMD, FidelityFX and FSR are trademarks of Advanced Micro Devices, Inc.; Intel and XeSS are trademarks of Intel Corporation.
 
 ## Reporting a problem
 

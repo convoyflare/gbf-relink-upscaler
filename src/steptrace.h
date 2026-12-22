@@ -4,8 +4,10 @@
 #include <windows.h>
 #include <d3d11.h>
 
-enum StepBucket { kStPresent, kStExec, kStUpscaler, kStMap, kStFinish, kStCreateTex, kStCreateView, kStCreateBuf, kStBuckets };
+enum StepBucket { kStPresent, kStExec, kStUpscaler, kStMap, kStFinish, kStCreateTex, kStCreateView, kStCreateBuf, kStCreateShader, kStBuckets };
+struct StepFrame { float ms, sum[kStBuckets], mx[kStBuckets]; int cnt[kStBuckets]; };
 #ifdef RELINK_DEV
+void StepTrace_Last(StepFrame* f);           // the figures of the frame StepTrace_Frame() just closed
 void StepTrace_HookDevice(ID3D11Device* dev);
 void StepTrace_Mark(const char* what);         // a size change: log the frames that follow
 void StepTrace_Frame();                        // once per game Present, before it

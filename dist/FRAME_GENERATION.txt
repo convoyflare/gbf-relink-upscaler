@@ -1,0 +1,62 @@
+Relink Upscaler: frame generation (optional, EXPERIMENTAL)
+==========================================================
+
+What it is
+----------
+An add-on for the Relink Upscaler mod. It uses Intel XeSS Frame Generation: between two pictures drawn by the
+game, it shows one added picture. Motion looks smoother. It works only together with the mod itself.
+
+Who it helps
+------------
+- It can help if your PC does not reach 120 fps in this game (the game's own limit).
+- If your PC already holds 120 fps, leave it off.
+- Controls do NOT get more responsive. Input delay goes up by about 10 ms (measured in a test program on an
+  RTX 5070 Ti, compared with plain 59 fps).
+- The HUD and damage numbers still move at the game's real frame rate.
+
+Install
+-------
+1. Install the Relink Upscaler mod first (its main download) and check that it works.
+2. Quit the game. Copy libxess_fg.dll and libxell.dll into the game folder, next to dinput8.dll.
+3. Start the game.
+
+Turn it on or off
+-----------------
+1. Press Insert in the game and open the "Frame rate" tab.
+2. Tick or untick "Frame generation (experimental)".
+3. Restart the game. The change only works after a restart.
+
+The slider under it limits the frames the game really draws. "Automatic" is a good start: a little below half of
+your screen's refresh rate. The menu shows the real and the shown frames per second while it runs. If it cannot
+run, the menu says why, and the game goes on without it.
+In relink_hook.ini: [framegen] mode=off or xefg, fps_limit=0 (automatic) or 20 to 500.
+
+What it needs
+-------------
+- DLSS, FSR or XeSS turned on in the mod.
+- The game in borderless or windowed mode, not exclusive full screen. Borderless is better: in a window, Windows
+  can leave out many of the added pictures when the graphics card is fully busy.
+- NVIDIA Smooth Motion off.
+- Windows. It does not run under Proton / Steam Deck.
+- The game's normal 8-bit picture output.
+- A graphics card with Shader Model 6.4 and the Microsoft Visual C++ 2015-2022 Redistributable (x64), version
+  14.40 or newer (Intel's requirements).
+While it runs, NVIDIA Reflex, AMD Anti-Lag 2 and the mod's normal frame rate limit are not used.
+
+What is tested
+--------------
+Only one PC: NVIDIA RTX 5070 Ti, 4K, Windows 11, about 11 minutes in the game. There the game drew 59 frames per
+second and 118 were shown.
+Not tested: AMD and Intel cards, other NVIDIA cards, HDR, ReShade, long sessions, and other
+frame generation tools (such as Lossless Scaling) at the same time.
+
+Remove it
+---------
+Untick it in the menu, quit the game, and delete libxess_fg.dll and libxell.dll. The mod works without them.
+
+Licence
+-------
+libxess_fg.dll and libxell.dll are Intel's files from the XeSS SDK 3.0.2, unmodified and signed by Intel,
+(C) 2025 Intel Corporation. Intel's terms: libxess_fg_LICENSE.txt. Other software inside them:
+libxess_fg_third_party_programs.txt.
+This is an unofficial mod, not made or endorsed by Intel or Cygames.
