@@ -857,7 +857,8 @@ int main(int argc, char** argv)
         return m == me ? "HOOK" : m == d3d ? "d3d11" : "other";
     };
 #define PROBE(tag) printf("  %-28s vt=%p Draw[13]=%p(%s) DrawIndexed[12]=%p(%s)\n", tag, *(void**)ctx, vt[13], who(vt[13]), vt[12], who(vt[12]))
-    const int kFrames = sc ? 90 : 30;
+    int kFrames = sc ? 90 : 30;
+    if (sc) { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) kFrames = atoi(ev); } // longer overlay runs (frame-graph cost)
     for (int frame = 0; frame < kFrames; ++frame) {
         if (frame < 2) { printf("frame %d\n", frame); PROBE("start"); }
         rec->ClearState();               // runtime may toggle slots here too

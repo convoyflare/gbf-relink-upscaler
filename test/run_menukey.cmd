@@ -6,6 +6,8 @@ rem   two        menu_key=insert,home: both keys
 rem   bogus      menu_key=banana: logged, falls back to Insert
 rem   v20ini     an ini from v20 (no [menu] section): menu_key=insert is added, the other settings are kept
 rem   release    release build with menu_key=home (no test switches there; only the setting itself is checked)
+rem   graph      frame_graph=1: the frame-time graph is shown while playing (its CPU cost is logged), and the ini keeps it
+rem   graphbl    frame_graph_corner=bottom_left is used and kept; graphbad: an unknown corner falls back to top_right
 rem Developer build cases also run the key-filter self-test (RELINK_TEST_KEYFILTER: the menu key is removed from
 rem DirectInput keyboard state / buffered data, other keys untouched) and simulate two presses of the menu key at
 rem presents 20 and 40 (RELINK_TEST_PRESS), which must open and then close the menu.
@@ -24,6 +26,9 @@ findstr /c:"unknown key name 'banana'" %ROOT%\bogus\relink_hook.log >nul || (ech
 call :case v20ini dev "v20" "Insert (default)" "menu_key=insert"
 findstr /b /c:"mode=fsr" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: v20 setting mode=fsr not kept & set /a FAILS+=1)
 findstr /b /c:"dlss_custom_percent=55" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: v20 setting dlss_custom_percent=55 not kept & set /a FAILS+=1)
+findstr /b /c:"frame_graph=0" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: frame_graph=0 not added to a v20 ini & set /a FAILS+=1)
+findstr /b /c:"frame_graph_corner=top_right" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: frame_graph_corner=top_right not added to a v20 ini & set /a FAILS+=1)
+findstr /c:"frame-time graph shown" %ROOT%\v20ini\relink_hook.log >nul && (echo   FAIL: frame-time graph shown although off & set /a FAILS+=1)
 call :case release rel "menu_key=home" "Home" "menu_key=home"
 rem big: 200 %% menu text in high contrast on the 3840x2160 test window; the menu is then taller than the screen and
 rem must be kept whole on it (moved up, the rest scrolls)
@@ -31,6 +36,18 @@ call :case big dev "big" "Insert" "text_size=200"
 findstr /b /c:"theme=high_contrast" %ROOT%\big\relink_hook.ini >nul || (echo   FAIL: theme=high_contrast not kept & set /a FAILS+=1)
 findstr /c:"(menu text size 200%%)" %ROOT%\big\relink_hook.log >nul || (echo   FAIL: menu text size 200%% not applied & set /a FAILS+=1)
 findstr /c:"moved back inside the 3840x2160 screen" %ROOT%\big\relink_hook.log >nul || (echo   FAIL: menu not kept on the screen & set /a FAILS+=1)
+rem graph: [menu] frame_graph=1 shows the frame-time graph while playing (default corner top right) and is kept in the ini
+set RELINK_TEST_FRAMES=700
+call :case graph dev "frame_graph=1" "Insert (default)" "frame_graph=1"
+set RELINK_TEST_FRAMES=
+findstr /b /c:"frame_graph_corner=top_right" %ROOT%\graph\relink_hook.ini >nul || (echo   FAIL: frame_graph_corner=top_right not written & set /a FAILS+=1)
+findstr /c:"frame-time graph shown while playing (top_right)" %ROOT%\graph\relink_hook.log >nul || (echo   FAIL: frame-time graph not shown & set /a FAILS+=1)
+findstr /c:"frame-time graph shown: overlay CPU time" %ROOT%\graph\relink_hook.log >nul || (echo   FAIL: graph cost not logged & set /a FAILS+=1)
+rem graphbl: a chosen corner is used and kept; graphbad: an unknown corner name falls back to top right
+call :case graphbl dev "graphbl" "Insert (default)" "frame_graph_corner=bottom_left"
+findstr /c:"frame-time graph shown while playing (bottom_left)" %ROOT%\graphbl\relink_hook.log >nul || (echo   FAIL: graph not in the bottom-left corner & set /a FAILS+=1)
+call :case graphbad dev "graphbad" "Insert (default)" "frame_graph_corner=top_right"
+findstr /c:"frame-time graph shown while playing (top_right)" %ROOT%\graphbad\relink_hook.log >nul || (echo   FAIL: unknown corner did not fall back to top right & set /a FAILS+=1)
 echo.
 if %FAILS%==0 (echo MENU KEY TESTS: ALL PASSED) else (echo MENU KEY TESTS: %FAILS% FAILED)
 exit /b %FAILS%
@@ -60,6 +77,18 @@ if "%~3"=="v20" (
     echo menu_key=insert
     echo text_size=200
     echo theme=high_contrast
+  )
+) else if "%~3"=="graphbl" (
+  > %D%\relink_hook.ini (
+    echo [menu]
+    echo frame_graph=1
+    echo frame_graph_corner=bottom_left
+  )
+) else if "%~3"=="graphbad" (
+  > %D%\relink_hook.ini (
+    echo [menu]
+    echo frame_graph=1
+    echo frame_graph_corner=banana
   )
 ) else if not "%~3"=="" (
   > %D%\relink_hook.ini (

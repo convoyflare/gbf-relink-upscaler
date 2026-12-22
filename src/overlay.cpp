@@ -27,6 +27,7 @@
 #include "latency.h"
 #include "autores.h"
 #include <atomic>
+#include <algorithm>
 #include <intrin.h>
 #include <string>
 #include <share.h>
@@ -65,6 +66,8 @@ struct Settings {
     char menuKey[64] = "insert";    // [menu] menu_key, canonical form ("insert", "home", "insert,home", ...)
     int menuTextPct = 100;          // [menu] text_size: 75..200 % of the normal menu size
     int menuTheme = 0;              // [menu] theme: kThemeKeys index
+    int frameGraph = 0;             // [menu] frame_graph: 1 = frame-time graph on screen while playing
+    int frameGraphCorner = 1;       // [menu] frame_graph_corner: kCornerKeys index
 };
 static Settings g_set;          // edited by the menu
 static Settings g_applied;      // what the hooks use (copied from g_set when no slider is being dragged)
@@ -81,6 +84,7 @@ static const char* const kFsrModeKeys[] = { "native_aa", "quality", "balanced", 
 // XeSS uses FSR's render scales (100, 66.7, 58.8, 50, 33.3 %) under Intel's XeSS 2 names for those scales
 static const char* const kXessModeKeys[] = { "native_aa", "ultra_quality", "quality", "balanced", "ultra_performance", "custom" };
 static const char* const kThemeKeys[] = { "dark", "light", "classic", "high_contrast" };
+static const char* const kCornerKeys[] = { "top_left", "top_right", "bottom_left", "bottom_right" };
 static const char* const kPresetKeys[] = { "default", "K", "J", "L", "M", "F", "E" };
 static const int kPresetValues[] = { 0, 11, 10, 12, 13, 6, 5 }; // NVSDK_NGX_DLSS_Hint_Render_Preset_* (SDK 310.9.16)
 
@@ -217,6 +221,10 @@ static void SaveSettings()
         "; menu text size in percent (75..200) and colours: dark | light | classic | high_contrast\n"
         "text_size=%d\n"
         "theme=%s\n"
+        "; frame_graph: 1 = frame-time graph on screen while playing, 0 = only in the menu\n"
+        "; frame_graph_corner: top_left | top_right | bottom_left | bottom_right\n"
+        "frame_graph=%d\n"
+        "frame_graph_corner=%s\n"
         "[upscaler]\n"
         "; mode: auto | dlss | fsr | xess | taa | off   (auto = DLSS on NVIDIA RTX, otherwise FSR, otherwise the game's TAA)\n"
         "mode=%s\n"
@@ -243,7 +251,7 @@ static void SaveSettings()
         "; lowest and highest render scale automatic resolution may use, in percent (33..100)\n"
         "auto_min_percent=%d\n"
         "auto_max_percent=%d\n",
-        g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct,
+        g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct,
         g_set.mipBias, g_set.mipBiasOffset, g_set.af16, g_set.autoRes, g_set.autoTarget, g_set.autoMinPct, g_set.autoMaxPct);
     fprintf(f,
         "[fsr]\n"
@@ -314,6 +322,9 @@ void Overlay_Init()
         g_set.menuTextPct = Clamp((int)GetPrivateProfileIntA("menu", "text_size", 100, path), 75, 200);
         GetPrivateProfileStringA("menu", "theme", "dark", v, sizeof(v), path);
         g_set.menuTheme = KeyIndex(v, kThemeKeys, 4, 0);
+        g_set.frameGraph = GetPrivateProfileIntA("menu", "frame_graph", 0, path) != 0;
+        GetPrivateProfileStringA("menu", "frame_graph_corner", "top_right", v, sizeof(v), path);
+        g_set.frameGraphCorner = KeyIndex(v, kCornerKeys, 4, 1);
         if (!haveKey && GetPrivateProfileStringA("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // v20 ini: add [menu]
 #ifdef RELINK_DEV
         wchar_t ev[8];
@@ -1125,6 +1136,107 @@ static bool DrawCalibration(float s)
     return ch;
 }
 
+// ---------------------------------------------------------------- frame-time graph
+// Time from one Present of the swapchain the overlay draws on to the next, measured on the CPU (frame limiter included).
+// The screen may show frames with slightly different timing. Lossless Scaling's frames are not counted (another
+// process presents them); whether frames added by frame generation in the game's process (NVIDIA Smooth Motion) are
+// counted was not tested. Recorded every frame; drawn in the menu and, with [menu] frame_graph=1, in a screen corner while playing.
+static const int kFt = 4096;                 // over 8 s at 500 fps; the graph and its numbers use the last 5 s
+static const float kFtWindow = 5000.0f;
+static const float kFtBreak = 2000.0f;       // no frame for this long: start again (one pause must not distort the next 5 s)
+static float g_ft[kFt]; static int g_ftHead = 0, g_ftCount = 0;
+static LARGE_INTEGER g_ftLast{}, g_ftFreq{};
+
+static void RecordFrameTime()
+{
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (!g_ftFreq.QuadPart) QueryPerformanceFrequency(&g_ftFreq);
+    if (g_ftLast.QuadPart) {
+        const float ms = (float)((now.QuadPart - g_ftLast.QuadPart) * 1000.0 / g_ftFreq.QuadPart);
+        if (ms > kFtBreak) {
+            g_ftCount = 0;
+            static int logged = 0;
+            if (logged++ < 3) Log("overlay: frame-time graph: no frame for %.1f s, graph starts again", ms / 1000);
+        } else { g_ft[g_ftHead] = ms; g_ftHead = (g_ftHead + 1) % kFt; if (g_ftCount < kFt) ++g_ftCount; }
+    }
+    g_ftLast = now;
+}
+
+struct FtStats { int n; float avg, low1, longest, ymax; int hitches; };
+static FtStats g_ftStats{};                  // of the last graph drawn (the menu's Status line shows its average)
+// The frames of the last `windowMs` (plus the one that crosses it), oldest first, into out[]; returns how many.
+static int FrameWindow(float* out, float windowMs)
+{
+    int n = 0; float sum = 0;
+    while (n < g_ftCount && sum < windowMs) { sum += g_ft[(g_ftHead - 1 - n + kFt) % kFt]; ++n; }
+    for (int i = 0; i < n; ++i) out[i] = g_ft[(g_ftHead - n + i + kFt) % kFt];
+    return n;
+}
+static FtStats FrameStats(const float* f, int n)
+{
+    FtStats st{ n, 0, 0, 0, 0, 0 };
+    if (!n) return st;
+    static float tmp[kFt]; double sum = 0;
+    for (int i = 0; i < n; ++i) { tmp[i] = f[i]; sum += f[i]; if (f[i] > st.longest) st.longest = f[i]; }
+    st.avg = (float)(sum / n);
+    const int k = (int)((n - 1) * 0.99);       // as the benchmark (autores.cpp): 1% low = 1000 / the 99th-percentile frame time
+    std::nth_element(tmp, tmp + k, tmp + n);
+    st.low1 = tmp[k] > 0 ? 1000.0f / tmp[k] : 0;
+    for (int i = 0; i < n; ++i) if (f[i] > 2 * st.avg) ++st.hitches;
+    const float cap = st.avg * 6 > 50 ? st.avg * 6 : 50; // scale: up to the longest frame, at least 2x the average,
+    float y = st.longest * 1.15f;                         // at most 6x the average or 50 ms (a longer frame is cut off)
+    if (y < st.avg * 2) y = st.avg * 2;
+    st.ymax = y > cap ? cap : y;
+    return st;
+}
+
+// The graph: the last 5 s, newest frame at the right edge; frames over 2x the average in red; the frame rate that
+// automatic resolution aims for (else this mod's frame rate limit) as a yellow band with its own label.
+static FtStats DrawFrameGraph(float w, float h, bool numbers)
+{
+    static float f[kFt]; static ImVec2 pts[kFt];
+    const int n = FrameWindow(f, kFtWindow);
+    const FtStats st = FrameStats(f, n);
+    g_ftStats = st;
+    const float t = g_scale > 1 ? g_scale : 1.0f;            // line widths follow the menu's size (4K, text size)
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + w, p0.y + h);
+    ImGui::Dummy(ImVec2(w, h));
+    dl->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGuiCol_FrameBg));
+    dl->PushClipRect(p0, p1, true);
+    const ImU32 dim = ImGui::GetColorU32(ImGuiCol_Text, 0.65f);
+    if (n < 2 || st.ymax <= 0) dl->AddText(ImVec2(p0.x + 4 * t, p0.y + 2 * t), dim, "measuring...");
+    else {
+        const float sx = w / kFtWindow, sy = h / st.ymax;
+        auto Y = [&](float ms) { return p1.y - (ms > st.ymax ? st.ymax : ms) * sy; };
+        const float autoT = AutoRes_TargetFps();              // 0 while automatic resolution is off
+        const float target = autoT > 0 ? autoT : (float)Overlay_FpsLimit();
+        const ImU32 yel = g_themeApplied == 1 ? IM_COL32(170, 105, 0, 255) : IM_COL32(240, 200, 60, 255); // darker on the light theme
+        if (target > 0 && 1000.0f / target < st.ymax) {
+            const float ty = Y(1000.0f / target);
+            dl->AddLine(ImVec2(p0.x, ty), ImVec2(p1.x, ty), (yel & ~IM_COL32_A_MASK) | (110u << IM_COL32_A_SHIFT), 4 * t); // under the frame line, wide enough to show beside it
+            char tl[40]; snprintf(tl, sizeof(tl), autoT > 0 ? "target %.0f fps" : "limit %.0f fps", target);
+            const ImVec2 ts = ImGui::CalcTextSize(tl);
+            const float ly = ty - ts.y - 3 * t >= p0.y ? ty - ts.y - 3 * t : ty + 3 * t;
+            dl->AddText(ImVec2(p1.x - ts.x - 4 * t, ly), yel, tl);
+        }
+        float total = 0; for (int i = 0; i < n; ++i) total += f[i];
+        float x = p1.x - total * sx;
+        const ImU32 line = ImGui::GetColorU32(ImGuiCol_Text, 0.9f), red = IM_COL32(255, 80, 70, 255); // text colour: shows on every theme
+        for (int i = 0; i < n; ++i) {
+            x += f[i] * sx; pts[i] = ImVec2(x, Y(f[i]));
+            if (f[i] > 2 * st.avg) dl->AddLine(ImVec2(x, p1.y), pts[i], red, 2 * t);
+        }
+        dl->AddPolyline(pts, n, line, ImDrawFlags_None, 1.5f * t);
+        char lbl[32]; snprintf(lbl, sizeof(lbl), "%.0f ms", st.ymax);
+        dl->AddText(ImVec2(p0.x + 3 * t, p0.y + 1 * t), dim, lbl);
+    }
+    dl->PopClipRect();
+    if (numbers)
+        ImGui::Text("%.0f fps average   1%% low %.0f fps   longest %.1f ms   hitches %d", st.avg > 0 ? 1000 / st.avg : 0, st.low1, st.longest, st.hitches);
+    return st;
+}
+
 static void DrawMenu(const HookStatus& hs)
 {
     const float s = g_scale;
@@ -1378,6 +1490,28 @@ static void DrawMenu(const HookStatus& hs)
         char st[200]; Latency_GetStatus(st, sizeof(st));
         ImGui::TextDisabled("Now: %s", st);
         ImGui::TextDisabled("Lower input latency; a limit just below your monitor's refresh rate gives the smoothest pacing.");
+        ImGui::Text("Frame times, last 5 seconds"); Help(
+            "How long each frame took, newest on the right. Higher = slower. A flat line means the game sends out its frames at an even pace. "
+            "The number in the top-left corner is the top of the graph; the graph rescales itself.\n\n"
+            "Red: frames that took more than twice as long as the average (a hitch, often seen as a stutter). "
+            "Single hitches can happen when a scene loads or changes. Hitches: how many in the last 5 seconds.\n\n"
+            "1% low: 99 of every 100 frames came at least this fast. Longest: the slowest single frame. "
+            "ms = thousandths of a second.\n\n"
+            "Yellow line: shown only with this mod's frame rate limit or automatic resolution; it marks that frame rate.\n\n"
+            "Frames added by Lossless Scaling are not counted (it shows them from its own program), so other fps counters "
+            "may show a higher number. Frame generation inside the game (NVIDIA Smooth Motion) was not tested with the graph: "
+            "whether its frames are counted is not known.\n\n"
+            "A pause of more than 2 seconds without a new frame starts the graph again.");
+        DrawFrameGraph(560 * s, 90 * s, true);
+        bool fg = g_set.frameGraph != 0;
+        if (ImGui::Checkbox("Show the graph while playing", &fg)) { g_set.frameGraph = fg; changed = true; }
+        Help("Keeps a small copy of this graph in a corner of the screen while the menu is closed, to spot stutter while you play. "
+             "It is drawn every frame while it is shown, and it can show up in screenshots and video recordings.");
+        if (g_set.frameGraph) {
+            static const char* const corners[] = { "Top left", "Top right", "Bottom left", "Bottom right" };
+            ImGui::SameLine(); ImGui::SetNextItemWidth(160 * s);
+            changed |= ImGui::Combo("##corner", &g_set.frameGraphCorner, corners, 4);
+        }
     }
     if (ImGui::CollapsingHeader("Menu appearance")) {
         ImGui::SetNextItemWidth(320 * s);
@@ -1399,8 +1533,7 @@ static void DrawMenu(const HookStatus& hs)
     if (g_menuKeyNote[0]) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_menuKeyNote);
     if (!hs.buildOk && !hs.buildRejected && !hs.wrapped) ImGui::TextDisabled("Engine sizes not available yet.");
     if (hs.adapter[0]) ImGui::Text("GPU: %ls", hs.adapter);
-    float fps = ImGui::GetIO().Framerate;
-    ImGui::Text("%.0f FPS  (%.2f ms)", fps, fps > 0 ? 1000.0f / fps : 0.0f);
+    ImGui::Text("%.0f fps  (%.2f ms per frame, last 5 seconds)", g_ftStats.avg > 0 ? 1000 / g_ftStats.avg : 0.0f, g_ftStats.avg);
     { const float up = Hook_UpscalerGpuMs();
       if (up > 0 && (Overlay_Upscaler() == kUpDLSS || Overlay_Upscaler() == kUpFSR || Overlay_Upscaler() == kUpXeSS)) { ImGui::SameLine(); ImGui::TextDisabled("  upscaler: %.2f ms GPU", up); } }
     ImGui::TextDisabled("%s / Esc: close.  Settings are saved to relink_hook.ini (menu key: [menu] menu_key).", g_menuKeyLabel);
@@ -1449,6 +1582,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
     }
     if (sc != g_sc) return;
     ++g_presents;
+    RecordFrameTime();
     EnsureWndProc();
 
     // The menu key ([menu] menu_key, default Insert) toggles the menu (polled: works whatever the game does with its
@@ -1479,17 +1613,22 @@ static void RenderOverlay(IDXGISwapChain* sc)
     if (g_dirty && !g_menuOpen) SaveSettings();
     else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !ImGui::IsAnyItemActive()) SaveSettings();
 
-    if (!g_menuOpen && !toast && !g_snapshotAt) return; // nothing to draw: no ImGui work at all
+    const bool graph = g_applied.frameGraph != 0 && !g_menuOpen;
+    if (!g_menuOpen && !toast && !graph && !g_snapshotAt) return; // nothing to draw: no ImGui work at all
+    LARGE_INTEGER t0; QueryPerformanceCounter(&t0); // the overlay's own CPU time starts here (for the frame-graph cost line)
     if (!EnsureRtv()) return;
 
     if (g_baseScale > 0 && (g_themeApplied != Clamp(g_applied.menuTheme, 0, 3)
                             || g_scale != g_baseScale * Clamp(g_applied.menuTextPct, 75, 200) / 100.0f)) ApplyStyle(g_baseScale); // menu appearance changed
+    ImGuiIO& io = ImGui::GetIO();
+    io.MouseDrawCursor = g_menuOpen; // before the platform backend's NewFrame, which applies it
+    // Menu closed (start-up note, frame graph): ImGui must not set the Windows cursor, or an arrow could appear over the game
+    if (g_menuOpen) io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange; else io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
-    ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2((float)g_bbW, (float)g_bbH); // lay out in backbuffer pixels
-    io.MouseDrawCursor = g_menuOpen;
     ImGui::NewFrame();
+    float toastBottom = 0;
     if (g_menuOpen) DrawMenu(hs);
     else if (toast) {
         ImGui::SetNextWindowPos(ImVec2(24 * g_scale, 24 * g_scale));
@@ -1502,6 +1641,21 @@ static void RenderOverlay(IDXGISwapChain* sc)
         else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), "%ls detected: DLSS / FSR run underneath it", hs.under);
         if (g_menuKeyNote[0]) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_menuKeyNote);
         ImGui::PopTextWrapPos();
+        toastBottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
+        ImGui::End();
+    }
+    if (graph) {
+        const int c = Clamp(g_applied.frameGraphCorner, 0, 3);
+        const float m = 24 * g_scale;
+        const ImVec2 pos(c & 1 ? io.DisplaySize.x - m : m, c & 2 ? io.DisplaySize.y - m : (toastBottom > 0 ? toastBottom + 8 * g_scale : m)); // top: below the start-up note while it shows
+        ImGui::SetNextWindowPos(pos, ImGuiCond_Always, ImVec2(c & 1 ? 1.0f : 0.0f, c & 2 ? 1.0f : 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.55f);
+        ImGui::Begin("##framegraph", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                                              ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
+        static bool logged = false;
+        if (!logged) { logged = true; Log("overlay: frame-time graph shown while playing (%s)", kCornerKeys[c]); }
+        const FtStats st = DrawFrameGraph(300 * g_scale, 60 * g_scale, false);
+        ImGui::Text("%.0f fps   1%% low %.0f fps   longest %.0f ms", st.avg > 0 ? 1000 / st.avg : 0, st.low1, st.longest);
         ImGui::End();
     }
     ImGui::Render();
@@ -1516,8 +1670,24 @@ static void RenderOverlay(IDXGISwapChain* sc)
     if (oldDsv) oldDsv->Release();
     ReleaseRtv(); // hold no backbuffer reference between frames, so the game's ResizeBuffers never needs us
 
+    LARGE_INTEGER t1; QueryPerformanceCounter(&t1);
     if (g_snapshotAt && g_presents >= g_snapshotAt) { Snapshot(); g_snapshotAt = 0; }
     if (g_mt) g_mt->Leave();
+    if (graph) {
+        // What the corner graph costs the thread that calls Present: from just before the backbuffer view is made to just
+        // after it is released (ImGui frame, drawing, state save / restore, taking the context lock; its Leave() comes after t1). Frames that also draw the
+        // start-up note are counted apart, so the graph-only figure is the graph alone. Up to 3 reports of 500 frames each.
+        static double sum[2] = {}, mx[2] = {}; static int frames[2] = {}, reports[2] = {};
+        const int k = toast ? 1 : 0;
+        const double ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / g_ftFreq.QuadPart;
+        sum[k] += ms; if (ms > mx[k]) mx[k] = ms;
+        if (++frames[k] == 500 && reports[k] < 3) {
+            ++reports[k];
+            Log("overlay: frame-time graph shown: overlay CPU time %.3f ms per frame on average, longest %.3f ms (%d frames, %s)",
+                sum[k] / frames[k], mx[k], frames[k], k ? "graph and start-up note" : "graph only");
+            sum[k] = mx[k] = 0; frames[k] = 0;
+        }
+    }
 }
 
 // ---------------------------------------------------------------- swapchain hooks
