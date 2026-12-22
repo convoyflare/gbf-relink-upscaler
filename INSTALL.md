@@ -44,13 +44,21 @@ The menu opens and closes with **Insert**. **Esc** also closes it. To use anothe
 
 No mod manager is needed. The game's own files are not changed.
 
+## Menu language
+
+Open the menu, go to the **Menu / Language** tab and pick a language. The menu has the same languages as the game: English, French, German, Italian, Spanish, Portuguese (Brazil), Japanese, Korean, Simplified Chinese and Traditional Chinese. The word "Language" stays in the tab's name in every language, so you can always find the way back. The setting is saved as `language=` under `[menu]` in `relink_hook.ini`.
+
+**Everything except English is machine translated** and has not been checked by a native speaker, so some texts may be wrong or odd. The English text is the reference. The log and the problem report are always in English.
+
+To correct a translation or add a language, put a file named `relink_hook_lang_<code>.po` (for example `relink_hook_lang_de.po`) next to `dinput8.dll`. Start from `src/lang/template.pot` in the source code. Corrections are welcome on the mod page.
+
 ## New in v20.4
 
 Updating from v20.3: only `dinput8.dll` has changed. Copying all 5 files again does no harm.
 
-- **DLSS model choice:** the DLSS section of the menu has a **Model** box (Automatic, CNN, Transformer, Transformer 2) and a **Preset** box with that model's two presets (CNN: E, F; Transformer: K, J; Transformer 2: M, L). **Automatic** leaves the choice to NVIDIA: NVIDIA's DLSS guide names preset K for DLAA, Quality and Balanced, M for Performance and L for Ultra Performance, and NVIDIA can change these defaults in later updates. GPU time per frame measured on one RTX 5070 Ti at Quality (1440p to 4K): CNN about 0.8 ms, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Your old `dlss_preset` setting keeps working.
+- **DLSS model choice:** **Picture** tab, **Advanced picture options**: a **Model** box (Automatic, CNN, Transformer, Transformer 2) and a **Preset** box with that model's two presets (CNN: E, F; Transformer: K, J; Transformer 2: M, L). **Automatic** leaves the choice to NVIDIA: NVIDIA's DLSS guide names preset K for DLAA, Quality and Balanced, M for Performance and L for Ultra Performance, and NVIDIA can change these defaults in later updates. GPU time per frame measured on one RTX 5070 Ti at Quality (1440p to 4K): CNN about 0.8 ms, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Your old `dlss_preset` setting keeps working.
 - **NVIDIA app override warning:** a DLSS override in the NVIDIA app ("DLSS Override - Model presets") makes the driver ignore the model chosen in a game. The menu now says when that happens and which preset the driver uses instead. To choose the model in the mod, set that override back to its default in the NVIDIA app (Graphics, globally or for this game) and restart the game.
-- **Save a problem report:** a button in the menu's Status section writes `relink_hook_report.txt` with everything a report needs (see "Reporting a problem").
+- **Save a problem report:** a button on the menu's **Help** tab writes `relink_hook_report.txt` with everything a report needs (see "Reporting a problem").
 - **Ctrl+F8:** everything: the game's own TAA and upscaling, every DLSS quality level with each of the six model presets, and every FSR and XeSS level. 45 images, about 3 minutes; keep the camera still. Best: open the game's Photo Mode first (Esc, then Tab), which freezes characters and effects; the mod's images don't include the Photo Mode menu. The files are named `all__<upscaler>__<level>__<render %>__<preset>.png`.
 - **Image list:** F8, Shift+F8 and Ctrl+F8 now also write `relink_shots\index.txt` (Ctrl+F8: `all__index.txt`): for each image the size the game rendered and what the upscaler reported while it was taken (DLSS model and preset, FSR version, XeSS setting), then the camera check and whether the NVIDIA app overrode the DLSS preset.
 - **Comparison page:** `tools/compare_viewer.py` turns a Ctrl+F8 set into a web page with a draggable divider, and `tools/compare_anim.py` into an animated image. A finished set is online: [every mode compared](https://convoyflare.github.io/gbf-relink-upscaler-compare/).
@@ -61,13 +69,13 @@ All in the menu, all new options off by default, saved to `relink_hook.ini`. Opt
 
 - **Intel XeSS:** a third upscaler next to DLSS and FSR, using Intel's official XeSS 2 (`libxess.dll`, XeSS SDK 3.0.2). Modes Native AA, Ultra Quality, Quality, Balanced, Ultra Performance or a custom render scale. Intel names its modes differently: XeSS **Ultra Quality** draws as many pixels as DLSS / FSR **Quality**, and XeSS **Balanced** as many as DLSS / FSR **Performance**. Needs a DirectX 12 GPU with Shader Model 6.4 and DP4a (Intel's requirement) and the Microsoft Visual C++ 2015-2022 Redistributable (x64), which most PCs already have; if it is missing, the menu says so. Tested on an NVIDIA card; on AMD and Intel cards it is experimental. Not available under Proton / Steam Deck. XeSS has its own Sharpening slider.
 - **Sharpening (DLSS):** 0 to 100%. Current DLSS versions no longer sharpen by themselves; this applies AMD's RCAS filter (the same one FSR uses) to the DLSS image. FSR has its own Sharpening slider, as before.
-- **16x anisotropic filtering** (Texture detail): keeps textures sharp on surfaces seen at a shallow angle, such as floors and roads in the distance. The game uses 2x to 8x. Very small performance cost.
+- **16x anisotropic filtering** (Picture tab, "Sharper floors and walls"): keeps textures sharp on surfaces seen at a shallow angle, such as floors and roads in the distance. The game uses 2x to 8x. Very small performance cost.
 - **Frame rate limit:** caps the frame rate (20 to 500, or off). A limit a few frames below your monitor's refresh rate gives the smoothest pacing.
 - **NVIDIA Reflex** (NVIDIA GPUs only): Off, On, or On + Boost. Lowers input latency. While Reflex is on, the driver does the frame rate limit. The mod also sends Reflex latency markers, so tools that read the driver's latency report (for example RTSS / the NVIDIA overlay) can show it.
 - **AMD Anti-Lag 2** (AMD GPUs only): lowers input latency. While it is on, the driver does the frame rate limit. Needs a Radeon RX 5000 or newer and Adrenalin 24.6.1 or newer (AMD's SDK requirements); if the driver doesn't offer it, the menu says so and the mod's own limiter is used.
-- The menu's Status line shows the frame rate and how long the upscaler takes on the GPU each frame.
-- **Help popups:** every option has a **(?)**; hover it for a plain-language explanation.
-- **Menu appearance:** text size 75 to 200%, and Dark, Light, Classic or High contrast colours (`[menu] text_size`, `theme`). The menu always stays inside the screen, whatever its size or the screen resolution.
+- The top of the menu shows the frame rate and how long the upscaler takes on the GPU each frame.
+- **Help popups:** almost every option has a **(?)**; hover it for a plain-language explanation.
+- **Menu appearance** (Menu / Language tab): text size 75 to 200%, and Dark, Light, Classic or High contrast colours (`[menu] text_size`, `theme`). The menu always stays inside the screen, whatever its size or the screen resolution.
 - **Shift+F8:** like F8, plus DLSS sharpening 50% and 100%, mip bias off, and 16x anisotropic filtering, for comparing those too.
 
 ## Frame generation
@@ -99,7 +107,7 @@ The mod always writes `relink_hook.log` in the game folder, so a log exists when
 
 **DLSS / FSR now work together with ReShade.** Install ReShade as usual (as `dxgi.dll`, its default for this game). Nothing to set up:
 
-- The mod connects to ReShade as a ReShade add-on and runs DLSS / FSR underneath ReShade, so your ReShade effects are applied on top of the upscaled image. ReShade's **Add-ons** tab lists it as "Relink Upscaler (relink_hook)". The mod's menu shows a green line, "dxgi.dll (ReShade) detected: DLSS / FSR run underneath it".
+- The mod connects to ReShade as a ReShade add-on and runs DLSS / FSR underneath ReShade, so your ReShade effects are applied on top of the upscaled image. ReShade's **Add-ons** tab lists it as "Relink Upscaler (relink_hook)". The **Help** tab of the mod's menu shows a green line, "dxgi.dll (ReShade) detected: DLSS / FSR run underneath it".
 - **Depth effects** (ambient occlusion such as MXAO, depth of field, ...): the game renders at a lower resolution with DLSS / FSR, and ReShade's default depth detection rejects the game's depth buffer at some quality levels. The effects then draw shapes that stay fixed on screen. To prevent this, the mod changes one ReShade setting, "Aspect ratio heuristic", to **"Multiples of resolution"**, ReShade's own option for DLSS and resolution scaling. It only changes ReShade's default. If you set this option yourself to anything else, your choice is kept.
 - **Menu key:** see "Menu key" above. If both use the same key, this mod's menu moves to Insert while ReShade is installed.
 - If the mod cannot connect to ReShade (for example a very old ReShade without add-on support), the game still starts normally. DLSS / FSR then stay off, the game keeps its own anti-aliasing, and the menu names the file in the way. Removing ReShade's DLL brings DLSS / FSR back.
@@ -175,7 +183,7 @@ This is an unofficial mod, not made or endorsed by Cygames, NVIDIA or AMD. It us
 
 ## Reporting a problem
 
-**The easy way:** in the game, open the menu, scroll to **Status** and press **Save a problem report**. The mod writes `relink_hook_report.txt` into the game folder: the log of this session and of the previous one, your mod settings and your graphics card. Your Windows user name, user folder and computer name are removed from it. Attach that one file to your report. If the game crashed, start it again and save the report then: it includes the session that crashed.
+**The easy way:** in the game, open the menu, go to the **Help** tab and press **Save a problem report**. The mod writes `relink_hook_report.txt` into the game folder: the log of this session and of the previous one, your mod settings and your graphics card. Your Windows user name, user folder and computer name are removed from it. Attach that one file to your report. If the game crashed, start it again and save the report then: it includes the session that crashed.
 
 **If the game doesn't start far enough to open the menu**, attach the log files yourself:
 
@@ -198,5 +206,5 @@ The log contains: the mod version, your Windows/Proton version, GPU name, VRAM a
 
 - Windows 10/11 (tested: Windows 11 only), or Linux/Steam Deck through Proton (not tested).
 - DLSS: NVIDIA RTX 20-series or newer, recent driver.
-- FSR: on Windows, AMD's FSR runtime (DirectX 12 GPU). If it cannot run, and always under Proton, the built-in FSR is used instead; it needs a DirectX 11.0 GPU that can read 16-bit float textures from compute shaders (Steam Deck, and practically every desktop GPU since 2015). Menu → FSR → **Backend** picks one by hand. Tested on NVIDIA only.
+- FSR: on Windows, AMD's FSR runtime (DirectX 12 GPU). If it cannot run, and always under Proton, the built-in FSR is used instead; it needs a DirectX 11.0 GPU that can read 16-bit float textures from compute shaders (Steam Deck, and practically every desktop GPU since 2015). In the menu, **Picture** tab, **Advanced picture options**, **Backend** picks one by hand (shown while FSR is in use). Tested on NVIDIA only.
 - Game: the current Steam build (26700131). See "Game updates".

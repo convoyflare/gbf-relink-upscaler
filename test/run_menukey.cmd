@@ -30,9 +30,13 @@ findstr /b /c:"frame_graph=0" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL
 findstr /b /c:"frame_graph_corner=top_right" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: frame_graph_corner=top_right not added to a v20 ini & set /a FAILS+=1)
 findstr /c:"frame-time graph shown" %ROOT%\v20ini\relink_hook.log >nul && (echo   FAIL: frame-time graph shown although off & set /a FAILS+=1)
 call :case release rel "menu_key=home" "Home" "menu_key=home"
-rem big: 200 %% menu text in high contrast on the 3840x2160 test window; the menu is then taller than the screen and
-rem must be kept whole on it (moved up, the rest scrolls)
+rem big: 200 %% menu text in high contrast on the 3840x2160 test window, opened half off the screen: it must be moved
+rem back so that it is whole on the screen
+set RELINK_TEST_OFFSCREEN=1
+set RELINK_TEST_ADVANCED=1
 call :case big dev "big" "Insert" "text_size=200"
+set RELINK_TEST_OFFSCREEN=
+set RELINK_TEST_ADVANCED=
 findstr /b /c:"theme=high_contrast" %ROOT%\big\relink_hook.ini >nul || (echo   FAIL: theme=high_contrast not kept & set /a FAILS+=1)
 findstr /c:"(menu text size 200%%)" %ROOT%\big\relink_hook.log >nul || (echo   FAIL: menu text size 200%% not applied & set /a FAILS+=1)
 findstr /c:"moved back inside the 3840x2160 screen" %ROOT%\big\relink_hook.log >nul || (echo   FAIL: menu not kept on the screen & set /a FAILS+=1)

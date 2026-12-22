@@ -1,0 +1,1408 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh-CN\n"
+"X-Native-Name: 简体中文\n"
+"X-English-Name: Chinese (Simplified)\n"
+"X-Font: zh-CN\n"
+
+#. menu
+#, fuzzy
+msgid " or "
+msgstr " 或 "
+
+#. menu
+#, c-format, fuzzy
+msgid "%s is ReShade's menu key: this menu opens with %s while ReShade is installed."
+msgstr "%s 是 ReShade 的菜单键：安装了 ReShade 时，本菜单用 %s 打开。"
+
+#. menu
+#, fuzzy
+msgid "Language"
+msgstr "语言"
+
+#. menu
+#, fuzzy
+msgid "no font for this language found"
+msgstr "未找到该语言的字体"
+
+#. menu
+#, fuzzy
+msgid "machine translated"
+msgstr "机器翻译"
+
+#. menu
+#, fuzzy
+msgid "The language of this menu. Translations marked \"machine translated\" were not all checked by a person and can be wrong: the English text is the reference. A text without a translation is shown in English."
+msgstr "本菜单的语言。标有“机器翻译”的译文并未全部经过人工检查，可能有错。以英文原文为准。没有译文的文字会以英文显示。"
+
+#. menu
+#, c-format, fuzzy
+msgid "%d of %d texts are machine translated and not checked by a person. English is the reference."
+msgstr "%d 条文字（共 %d 条）为机器翻译，未经人工检查。以英文为准。"
+
+#. menu
+#, c-format, fuzzy
+msgid "same as Sharpening"
+msgstr "与锐化相同"
+
+#. menu
+#, c-format, fuzzy
+msgid "off"
+msgstr "关"
+
+#. menu
+#, fuzzy
+msgid "Sharpening while moving"
+msgstr "运动时的锐化"
+
+#. menu
+#, fuzzy
+msgid ""
+"Sharpening for the parts of the picture that move, for example while you turn the camera. The Sharpening slider then only counts for parts that stand still.\n\n"
+"Lower it if sharpening makes fine detail flicker while you move. Raise it if the picture looks too soft in motion.\n\n"
+"All the way to the left = same as Sharpening. Applies to DLSS, FSR and XeSS."
+msgstr ""
+"对画面中运动部分的锐化，例如转动镜头时。此时“锐化”滑块只对静止的部分起作用。\n\n"
+"如果移动时锐化让细节闪烁，请调低。如果运动中的画面太模糊，请调高。\n\n"
+"拉到最左 = 与锐化相同。适用于 DLSS、FSR 和 XeSS。"
+
+#. menu
+#, fuzzy
+msgid "Automatic resolution"
+msgstr "自动分辨率"
+
+#. menu
+#, fuzzy
+msgid ""
+"Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
+"The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
+"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+msgstr ""
+"自动改变渲染分辨率以保持稳定的帧率。战斗激烈时降低，显卡有余力时提高。画面仍以你的屏幕分辨率输出，改变的只是超分辨率的输入。开启后，上方的“质量等级”只作为起始值。\n\n"
+"每次改变时，游戏都会重建渲染缓冲区，可能出现短暂卡顿。因此它只分几档调整，最多每隔几秒调整一次。\n\n"
+"实验性：仅在一块 NVIDIA RTX 5070 Ti 上测试过。支持 DLSS 和 FSR，不支持 XeSS。"
+
+#. menu
+#, fuzzy
+msgid "Target frame rate"
+msgstr "目标帧率"
+
+#. menu
+#, c-format, fuzzy
+msgid "%d fps"
+msgstr "%d fps"
+
+#. menu
+#, c-format, fuzzy
+msgid "automatic"
+msgstr "自动"
+
+#. menu
+#, fuzzy
+msgid ""
+"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+"If the game's own frame rate setting is lower than this, set this to the same value."
+msgstr ""
+"要保持的帧率。自动（0）：如果你设置了帧率上限，就使用该上限，否则使用显示器的刷新率。\n\n"
+"如果游戏自带的帧率设置低于此值，请把此处设为与游戏相同的值。"
+
+#. menu
+#, fuzzy
+msgid "Lowest render scale"
+msgstr "最低渲染比例"
+
+#. menu
+#, fuzzy
+msgid ""
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
+msgstr ""
+"渲染分辨率不会低于屏幕分辨率的这个比例（按单边计算）。50% = DLSS / FSR 的“性能”。\n\n"
+"使用 DLSS 时最低为 50%：DLSS 不重新启动就无法切换到更小的尺寸。"
+
+#. menu
+#, fuzzy
+msgid "Highest render scale"
+msgstr "最高渲染比例"
+
+#. menu
+#, fuzzy
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
+msgstr "渲染分辨率不会高于这个比例。100% = DLAA / 原生 AA，67% = “质量”。"
+
+#. menu
+#, fuzzy
+msgid "EXPERIMENTAL - not tested"
+msgstr "实验性 - 未经测试"
+
+#. menu
+#, fuzzy
+msgid "Calibration (only if the image looks wrong)"
+msgstr "校准（仅在画面异常时使用）"
+
+#. menu
+#, fuzzy
+msgid ""
+"Shaky or crawling edges on a still image: try the jitter switches.\n"
+"Smearing or ghost trails when the camera moves: try the motion switches."
+msgstr ""
+"静止画面中边缘抖动或爬动：试试抖动（jitter）开关。\n"
+"镜头移动时出现拖影或鬼影：试试运动开关。"
+
+#. menu
+#, fuzzy
+msgid "Flip jitter X"
+msgstr "翻转抖动 X"
+
+#. menu
+#, fuzzy
+msgid "Flip jitter Y"
+msgstr "翻转抖动 Y"
+
+#. menu
+#, fuzzy
+msgid "No jitter (test)"
+msgstr "无抖动（测试）"
+
+#. menu
+#, fuzzy
+msgid "Flip motion X"
+msgstr "翻转运动 X"
+
+#. menu
+#, fuzzy
+msgid "Flip motion Y"
+msgstr "翻转运动 Y"
+
+#. menu
+#, fuzzy
+msgid "Auto-detect"
+msgstr "自动检测"
+
+#. menu
+#, fuzzy
+msgid "Standard"
+msgstr "标准"
+
+#. menu
+#, fuzzy
+msgid "Reversed"
+msgstr "反转"
+
+#. menu
+#, fuzzy
+msgid "Depth"
+msgstr "深度"
+
+#. menu
+#, fuzzy
+msgid "Jitter frame offset"
+msgstr "抖动帧偏移"
+
+#. menu
+#, fuzzy
+msgid "Reset calibration"
+msgstr "重置校准"
+
+#. menu
+#, fuzzy
+msgid "measuring..."
+msgstr "正在测量..."
+
+#. menu
+#, c-format, fuzzy
+msgid "target %.0f fps"
+msgstr "目标 %.0f fps"
+
+#. menu
+#, c-format, fuzzy
+msgid "limit %.0f fps"
+msgstr "上限 %.0f fps"
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f ms"
+msgstr "%.0f ms"
+
+#. menu
+#, c-format, fuzzy
+msgid "Smooth Motion is on: the game draws %.0f fps, about %.0f are shown. Below: the game's own frames."
+msgstr "Smooth Motion 已开启：游戏绘制 %.0f fps，实际显示约 %.0f。下方为游戏自身的帧。"
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f fps average   1%% low %.0f fps   longest %.1f ms   hitches %d"
+msgstr "平均 %.0f fps   1%% Low %.0f fps   最长 %.1f ms   卡顿 %d"
+
+#. menu
+#, fuzzy
+msgid "Automatic (recommended)"
+msgstr "自动（推荐）"
+
+#. menu
+#, fuzzy
+msgid "Picks the best choice for your PC: NVIDIA DLSS on NVIDIA RTX graphics cards, otherwise AMD FSR. Pick this if you are not sure."
+msgstr "为你的电脑选择最合适的选项：NVIDIA RTX 显卡使用 NVIDIA DLSS，其他情况使用 AMD FSR。不确定时就选这个。"
+
+#. menu
+#, fuzzy
+msgid "NVIDIA DLSS"
+msgstr "NVIDIA DLSS"
+
+#. menu
+#, fuzzy
+msgid "NVIDIA's AI upscaler. The game draws fewer pixels and DLSS rebuilds a sharp, stable picture, so you get more frames per second with little or no loss in quality. Needs an NVIDIA RTX graphics card."
+msgstr "NVIDIA 的 AI 超分辨率。游戏绘制较少的像素，再由 DLSS 重建出清晰稳定的画面。这样帧率更高，画质损失很小或没有损失。需要 NVIDIA RTX 显卡。"
+
+#. menu
+#, fuzzy
+msgid "AMD FSR"
+msgstr "AMD FSR"
+
+#. menu
+#, fuzzy
+msgid "AMD's upscaler. Works on almost any graphics card (AMD, NVIDIA or Intel). On recent AMD Radeon cards AMD's driver can switch to FSR 4, which looks better."
+msgstr "AMD 的超分辨率。几乎可在任何显卡上使用（AMD、NVIDIA 或 Intel）。在较新的 AMD Radeon 显卡上，AMD 驱动可以切换到画质更好的 FSR 4。"
+
+#. menu
+#, fuzzy
+msgid "Intel XeSS"
+msgstr "Intel XeSS"
+
+#. menu
+#, fuzzy
+msgid ""
+"Intel's AI upscaler. Works on most graphics cards from the last few years (Intel, NVIDIA or AMD). Another alternative to FSR: try both and keep the one you like.\n\n"
+"Tested on an NVIDIA card only. On AMD and Intel cards it is experimental and not tested. Not available on Steam Deck / Linux."
+msgstr ""
+"Intel 的 AI 超分辨率。可在近几年的大多数显卡上使用（Intel、NVIDIA 或 AMD）。它是 FSR 之外的另一种选择：两种都试试，保留你喜欢的。\n\n"
+"仅在 NVIDIA 显卡上测试过。在 AMD 和 Intel 显卡上属于实验性功能，未经测试。在 Steam Deck / Linux 上不可用。"
+
+#. menu
+#, fuzzy
+msgid "Game TAA (built in)"
+msgstr "游戏 TAA（自带）"
+
+#. menu
+#, fuzzy
+msgid "The game's own anti-aliasing, exactly as in the original game. Use it to compare, or if the other options give you problems."
+msgstr "游戏自带的抗锯齿，与原版游戏完全相同。可用于对比，或在其他选项出问题时使用。"
+
+#. menu
+#, fuzzy
+msgid "Off (no anti-aliasing)"
+msgstr "关闭（无抗锯齿）"
+
+#. menu
+#, fuzzy
+msgid "No anti-aliasing at all: the sharpest but most jagged and flickering picture. Mainly useful for comparisons."
+msgstr "完全没有抗锯齿：画面最锐利，但锯齿和闪烁也最严重。主要用于对比。"
+
+#. menu
+#, fuzzy
+msgid "Automatic: using NVIDIA DLSS"
+msgstr "自动：正在使用 NVIDIA DLSS"
+
+#. menu
+#, fuzzy
+msgid "Automatic: using AMD FSR"
+msgstr "自动：正在使用 AMD FSR"
+
+#. menu
+#, fuzzy
+msgid "Upscaler"
+msgstr "超分辨率"
+
+#. menu
+#, fuzzy
+msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
+msgstr "无法识别游戏版本（游戏更新了？）：DLSS / FSR 已禁用，保留游戏自带的抗锯齿。需要更新模组。"
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls wraps the game's DirectX 11: DLSS / FSR are off, the game's own anti-aliasing stays."
+msgstr "%ls 包装了游戏的 DirectX 11：DLSS / FSR 已关闭，保留游戏自带的抗锯齿。"
+
+#. menu
+#, fuzzy
+msgid "To use DLSS / FSR, remove it from the game folder (ReShade: dxgi.dll / d3d11.dll and ReShade.ini)."
+msgstr "要使用 DLSS / FSR，请将其从游戏文件夹中移除（ReShade：dxgi.dll / d3d11.dll 和 ReShade.ini）。"
+
+#. menu
+#, fuzzy
+msgid "The game's own anti-aliasing is used instead."
+msgstr "改用游戏自带的抗锯齿。"
+
+#. menu
+#, fuzzy
+msgid "What to do: on the Picture tab, set Upscaler to Automatic (recommended)."
+msgstr "解决办法：在“画面”选项卡中，将“超分辨率”设为“自动（推荐）”。"
+
+#. menu
+#, fuzzy
+msgid "No NVIDIA GPU detected: DLSS will not be available."
+msgstr "未检测到 NVIDIA GPU：DLSS 将不可用。"
+
+#. menu
+#, fuzzy
+msgid "Automatic: DLSS and FSR are not available here - game TAA at native resolution"
+msgstr "自动：DLSS 和 FSR 在此不可用 - 使用原生分辨率的游戏 TAA"
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f fps  (%.2f ms per frame, last 5 seconds)"
+msgstr "%.0f fps  （每帧 %.2f ms，最近 5 秒）"
+
+#. menu
+#, c-format, fuzzy
+msgid "  upscaler: %.2f ms GPU"
+msgstr "  超分辨率：%.2f ms GPU"
+
+#. menu
+#, c-format, fuzzy
+msgid "Smooth Motion: about %.0f fps shown"
+msgstr "Smooth Motion：实际显示约 %.0f fps"
+
+#. menu
+#, fuzzy
+msgid "Automatic (NVIDIA's choice)"
+msgstr "自动（由 NVIDIA 选择）"
+
+#. menu
+#, fuzzy
+msgid "CNN (older)"
+msgstr "CNN（较旧）"
+
+#. menu
+#, fuzzy
+msgid "Transformer (DLSS 4)"
+msgstr "Transformer (DLSS 4)"
+
+#. menu
+#, fuzzy
+msgid "Transformer 2 (DLSS 4.5)"
+msgstr "Transformer 2 (DLSS 4.5)"
+
+#. menu
+#, fuzzy
+msgid "F (NVIDIA plans to remove it)"
+msgstr "F（NVIDIA 计划移除）"
+
+#. menu
+#, fuzzy
+msgid "K (NVIDIA recommends it)"
+msgstr "K（NVIDIA 推荐）"
+
+#. menu
+#, fuzzy
+msgid "Model"
+msgstr "模型"
+
+#. menu
+#, fuzzy
+msgid ""
+"Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
+"Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
+"CNN: NVIDIA's older model. The lightest on the graphics card.\n"
+"Transformer: NVIDIA's DLSS 4 model.\n"
+"Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
+"Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
+"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
+msgstr ""
+"选择由 NVIDIA 的哪个 DLSS AI 模型来重建画面。\n\n"
+"自动：NVIDIA 为每个质量档位设定的默认值。NVIDIA 的 DLSS 指南为 DLAA、质量和平衡指定 Transformer（预设 K），为性能（预设 M）和超级性能（预设 L）指定 Transformer 2。NVIDIA 可能在以后的更新中更改默认值。\n"
+"CNN：NVIDIA 较旧的模型。对显卡的负担最轻。\n"
+"Transformer：NVIDIA 的 DLSS 4 模型。\n"
+"Transformer 2：NVIDIA 最新的模型 (DLSS 4.5)。占用显卡时间最多。\n\n"
+"在一块 RTX 5070 Ti 上测得，质量档 1440p -> 4K：CNN 每帧约 0.8 ms，Transformer 约 1.5 ms，Transformer 2 约 3 ms（预设 M）到 4 ms（预设 L）。较慢的显卡需要更长时间。\n\n"
+"想看它们在你屏幕上的效果，请在游戏中按 Ctrl+F8：它会为每个模型保存一张截图。\n\n"
+"如果你在 NVIDIA app 中设置了 DLSS 覆盖，驱动会使用该设置，而不是这里的选择。"
+
+#. menu
+#, fuzzy
+msgid "Preset"
+msgstr "预设"
+
+#. menu
+#, fuzzy
+msgid ""
+"A variant of the model above. Keep the first one unless you want to compare.\n\n"
+"NVIDIA's DLSS guide: J is similar to K, with slightly less ghosting but more flicker; NVIDIA recommends K. M and L are NVIDIA's defaults for Performance and Ultra Performance; L costs more. NVIDIA plans to remove preset F."
+msgstr ""
+"上方模型的变体。除非想做对比，否则请保留第一个。\n\n"
+"NVIDIA 的 DLSS 指南：J 与 K 相似，鬼影略少，但闪烁更多。NVIDIA 推荐 K。M 和 L 分别是 NVIDIA 为性能和超级性能设定的默认值，L 的开销更大。NVIDIA 计划移除预设 F。"
+
+#. menu
+#, fuzzy
+msgid "Automatic"
+msgstr "自动"
+
+#. menu
+#, fuzzy
+msgid "AMD runtime (DirectX 12)"
+msgstr "AMD 运行库 (DirectX 12)"
+
+#. menu
+#, fuzzy
+msgid "Built-in (DirectX 11, experimental)"
+msgstr "内置（DirectX 11，实验性）"
+
+#. menu
+#, fuzzy
+msgid "Backend"
+msgstr "后端"
+
+#. menu
+#, fuzzy
+msgid ""
+"Leave this on Automatic.\n\n"
+"AMD runtime: AMD's official FSR, including FSR 4 on Radeon cards that support it.\n"
+"Built-in: a copy of FSR 3.1.4 inside the mod, for Steam Deck / Linux, where AMD's runtime cannot run. Tested on Windows only: on Steam Deck / Linux it is experimental and not tested."
+msgstr ""
+"请保持为“自动”。\n\n"
+"AMD 运行库：AMD 官方的 FSR，在支持的 Radeon 显卡上包括 FSR 4。\n"
+"内置：模组内含的一份 FSR 3.1.4，用于 AMD 运行库无法运行的 Steam Deck / Linux。仅在 Windows 上测试过：在 Steam Deck / Linux 上属于实验性功能，未经测试。"
+
+#. menu
+#, fuzzy
+msgid "Auto (newest for this GPU)"
+msgstr "自动（此 GPU 可用的最新版）"
+
+#. menu
+#, fuzzy
+msgid "Version"
+msgstr "版本"
+
+#. menu
+#, fuzzy
+msgid "Which FSR version AMD's runtime uses. Auto picks the newest one your graphics card supports."
+msgstr "AMD 运行库使用哪个 FSR 版本。自动会选择你的显卡支持的最新版本。"
+
+#. menu
+#, fuzzy
+msgid "Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck."
+msgstr "内置：在 DirectX 11 中运行的 FSR 3.1.4，用于 Proton / Steam Deck。"
+
+#. menu
+#, fuzzy
+msgid "FSR 4 is used automatically on AMD GPUs whose driver offers it."
+msgstr "在驱动提供 FSR 4 的 AMD GPU 上，会自动使用 FSR 4。"
+
+#. menu
+#, fuzzy
+msgid "Off (AMD's default)"
+msgstr "关（AMD 默认）"
+
+#. menu
+#, fuzzy
+msgid "Low"
+msgstr "低"
+
+#. menu
+#, fuzzy
+msgid "Medium"
+msgstr "中"
+
+#. menu
+#, fuzzy
+msgid "High"
+msgstr "高"
+
+#. menu
+#, fuzzy
+msgid "Reduce ghosting"
+msgstr "减少鬼影"
+
+#. menu
+#, fuzzy
+msgid ""
+"Makes FSR 3.1 react more strongly where it sees colours change between frames, so it keeps less of older frames there (AMD's \"shading change scale\": Low 2x, Medium 4x, High 8x).\n\n"
+"Try it if you see trails behind moving things.\n\n"
+"Measured in a test scene, not in the game: High clearly shortened the trail behind a large bright block on a still background, helped less when the background moved too, and did not help behind a thin, slow, digit-sized shape (it left a little more trail). No extra shimmer was measured. In one fight no clear difference was visible. Damage numbers and name tags are drawn after upscaling, so this setting does not change them. Made for FSR 3.1; whether FSR 4 uses it is not tested."
+msgstr ""
+"让 FSR 3.1 在检测到帧间颜色变化的地方反应更强，从而在这些地方少保留旧帧的内容（AMD 的“shading change scale”：低 2x、中 4x、高 8x）。\n\n"
+"如果你看到移动物体后面有拖影，可以试试。\n\n"
+"以下是在测试场景中测得的，不是在游戏中：“高”明显缩短了静止背景上大块明亮方块后面的拖影。背景也在移动时，效果较小。对一个又细又慢、约有一个数字字符大小的形状，后面的拖影没有改善（反而略多一点）。未测得额外的闪烁。在一场战斗中看不出明显差别。伤害数字和名牌是在超分辨率之后绘制的，因此本设置不会改变它们。此选项是为 FSR 3.1 制作的。FSR 4 是否使用它未经测试。"
+
+#. menu
+#, fuzzy
+msgid "Colour input is gamma-encoded (default on)"
+msgstr "颜色输入为 gamma 编码（默认开启）"
+
+#. menu
+#, fuzzy
+msgid "Technical setting: leave it on. Only turn it off if colours look wrong with FSR."
+msgstr "技术性设置：请保持开启。仅当使用 FSR 时颜色异常才关闭。"
+
+#. menu
+#, fuzzy
+msgid "Keep native texture detail at lower render scales (mip bias)"
+msgstr "在较低渲染比例下保持原生纹理细节 (mip bias)"
+
+#. menu
+#, fuzzy
+msgid "When the game draws fewer pixels than your screen has, it would also use blurrier versions of its textures. This keeps textures as detailed as at full resolution. Recommended: on. It has no effect at 100% / DLAA / Native AA."
+msgstr "当游戏绘制的像素少于屏幕像素时，它原本还会改用更模糊的纹理版本。此选项让纹理保持与完整分辨率下相同的细节。推荐：开启。在 100% / DLAA / 原生 AA 下没有作用。"
+
+#. menu
+#, fuzzy
+msgid "Extra bias"
+msgstr "额外偏移"
+
+#. menu
+#, fuzzy
+msgid "Fine-tunes the option above. Negative: even sharper textures, but fine patterns may shimmer. Positive: softer. 0 is recommended."
+msgstr "微调上方的选项。负值：纹理更锐利，但细密图案可能闪烁。正值：更柔和。推荐 0。"
+
+#. menu
+#, c-format, fuzzy
+msgid "Texture LOD bias now: %.2f"
+msgstr "当前纹理 LOD 偏移：%.2f"
+
+#. menu
+#, c-format, fuzzy
+msgid "Texture LOD bias now: none (native render resolution)"
+msgstr "当前纹理 LOD 偏移：无（原生渲染分辨率）"
+
+#. menu
+#, fuzzy
+msgid ""
+"How many pixels the game draws before upscaling, as a share of your screen resolution. Lower = more frames per second but a softer picture.\n\n"
+"DLAA / Native AA draw at full resolution and only smooth jagged edges: the best picture, no speed gain. Quality is a good balance. At 4K, Performance still looks good."
+msgstr ""
+"超分辨率之前游戏绘制多少像素，以屏幕分辨率的比例表示。越低 = 帧率越高，但画面越柔和。\n\n"
+"DLAA / 原生 AA 以完整分辨率绘制，只平滑锯齿边缘：画面最好，但不提升速度。“质量”是不错的平衡点。在 4K 下，“性能”看起来仍然不错。"
+
+#. menu
+#, fuzzy
+msgid "Your own render resolution, in percent of your screen resolution per side (100% = native)."
+msgstr "自定义渲染分辨率，以屏幕分辨率单边的百分比表示（100% = 原生）。"
+
+#. menu
+#, fuzzy
+msgid "Makes the picture crisper. Too much looks grainy or puts bright outlines on edges. 0 = off; 20 to 50% is a good start."
+msgstr "让画面更清晰锐利。过高会显得有颗粒感，或在边缘产生亮边。0 = 关；从 20 到 50% 开始尝试比较合适。"
+
+#. menu
+#, fuzzy
+msgid "DLAA (100%)"
+msgstr "DLAA (100%)"
+
+#. menu
+#, fuzzy
+msgid "Quality (66.7%)"
+msgstr "质量 (66.7%)"
+
+#. menu
+#, fuzzy
+msgid "Balanced (58%)"
+msgstr "平衡 (58%)"
+
+#. menu
+#, fuzzy
+msgid "Performance (50%)"
+msgstr "性能 (50%)"
+
+#. menu
+#, fuzzy
+msgid "Ultra Performance (33.3%)"
+msgstr "超级性能 (33.3%)"
+
+#. menu
+#, fuzzy
+msgid "Custom"
+msgstr "自定义"
+
+#. menu
+#, fuzzy
+msgid "Quality level"
+msgstr "质量等级"
+
+#. menu
+#, fuzzy
+msgid "Render scale"
+msgstr "渲染比例"
+
+#. menu
+#, fuzzy
+msgid "Automatic resolution is choosing this now."
+msgstr "目前由“自动分辨率”选择。"
+
+#. menu
+#, fuzzy
+msgid "Sharpening"
+msgstr "锐化"
+
+#. menu
+#, fuzzy
+msgid "unknown model"
+msgstr "未知模型"
+
+#. menu
+#, c-format, fuzzy
+msgid "The NVIDIA app overrides the DLSS model: it forces %s, preset %c."
+msgstr "NVIDIA app 覆盖了 DLSS 模型：它强制使用 %s，预设 %c。"
+
+#. menu
+#, fuzzy
+msgid ""
+"A DLSS override is set in the NVIDIA app (\"DLSS Override - Model presets\"), so the driver uses its own model instead of the one chosen under Advanced picture options.\n\n"
+"To choose the model here, open the NVIDIA app, go to Graphics, and set that override back to its default, in the global settings or for this game. Then restart the game."
+msgstr ""
+"NVIDIA app 中设置了 DLSS 覆盖（“DLSS Override - Model presets”），因此驱动使用它自己的模型，而不是在“高级画面选项”中选择的模型。\n\n"
+"要在这里选择模型，请打开 NVIDIA app，进入“图形”，在全局设置或本游戏的设置中把该覆盖恢复为默认值。然后重启游戏。"
+
+#. menu
+#, fuzzy
+msgid "Native AA (100%)"
+msgstr "原生 AA (100%)"
+
+#. menu
+#, fuzzy
+msgid "Balanced (58.8%)"
+msgstr "平衡 (58.8%)"
+
+#. menu
+#, fuzzy
+msgid "Ultra Quality (66.7%)"
+msgstr "超高质量 (66.7%)"
+
+#. menu
+#, fuzzy
+msgid "Quality (58.8%)"
+msgstr "质量 (58.8%)"
+
+#. menu
+#, fuzzy
+msgid "Balanced (50%)"
+msgstr "平衡 (50%)"
+
+#. menu
+#, fuzzy
+msgid "XeSS on this graphics card:"
+msgstr "此显卡上的 XeSS："
+
+#. menu
+#, fuzzy
+msgid ""
+"How many pixels the game draws before upscaling, as a share of your screen resolution. Lower = more frames per second but a softer picture.\n\n"
+"Intel names its modes differently from NVIDIA and AMD: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality, and XeSS Balanced as many as DLSS / FSR Performance."
+msgstr ""
+"超分辨率之前游戏绘制多少像素，以屏幕分辨率的比例表示。越低 = 帧率越高，但画面越柔和。\n\n"
+"Intel 的模式名称与 NVIDIA 和 AMD 不同：XeSS 的“超高质量”绘制的像素与 DLSS / FSR 的“质量”一样多。XeSS 的“平衡”与 DLSS / FSR 的“性能”一样多。"
+
+#. menu
+#, fuzzy
+msgid "100% = native resolution. Lower draws fewer pixels and uses the game's own (simpler) upscaler: faster, but blurrier than DLSS / FSR / XeSS."
+msgstr "100% = 原生分辨率。调低后绘制的像素更少，并使用游戏自带的（较简单的）放大方式：更快，但比 DLSS / FSR / XeSS 模糊。"
+
+#. menu
+#, fuzzy
+msgid "Native resolution, the TAA pass is replaced by a plain copy (aliased image)."
+msgstr "原生分辨率，TAA 步骤被替换为直接复制（画面有锯齿）。"
+
+#. menu
+#, fuzzy
+msgid "(waiting for the render resolution to return to native)"
+msgstr "（正在等待渲染分辨率恢复为原生）"
+
+#. menu
+#, fuzzy
+msgid "Sharper floors and walls (16x anisotropic filtering)"
+msgstr "让地面和墙面更清晰（16x 各向异性过滤）"
+
+#. menu
+#, fuzzy
+msgid "Keeps textures sharp on surfaces seen at a shallow angle, such as floors, roads and walls in the distance. The game uses 2x to 8x; this raises it to 16x. Very small performance cost."
+msgstr "让以小角度看到的表面保持纹理清晰，例如远处的地面、道路和墙壁。游戏使用 2x 到 8x，此选项将其提高到 16x。性能开销非常小。"
+
+#. menu
+#, fuzzy
+msgid "Advanced picture options"
+msgstr "高级画面选项"
+
+#. menu
+#, fuzzy
+msgid "Frame rate limit"
+msgstr "帧率上限"
+
+#. menu
+#, fuzzy
+msgid ""
+"Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) gives smoother motion and less input delay. Off = no cap.\n\n"
+"With NVIDIA Smooth Motion the limit counts the frames that are shown, including the added ones."
+msgstr ""
+"限制最高帧率。把上限设为比显示器刷新率低几帧（例如 120 Hz 显示器设为 117），画面会更流畅，输入延迟更低。关 = 无上限。\n\n"
+"使用 NVIDIA Smooth Motion 时，上限按实际显示的帧计算，包括额外添加的帧。"
+
+#. menu
+#, fuzzy
+msgctxt "Reflex"
+msgid "Off"
+msgstr "关闭"
+
+#. menu
+#, fuzzy
+msgctxt "Reflex"
+msgid "On"
+msgstr "开启"
+
+#. menu
+#, fuzzy
+msgctxt "Reflex"
+msgid "On + Boost"
+msgstr "开启 + Boost"
+
+#. menu
+#, fuzzy
+msgid "NVIDIA Reflex"
+msgstr "NVIDIA Reflex"
+
+#. menu
+#, fuzzy
+msgid "Shortens the delay between pressing a button and seeing it happen on screen. On is recommended. On + Boost also keeps the graphics card's clock speed up: slightly lower delay, more power use."
+msgstr "缩短从按下按键到在屏幕上看到结果之间的延迟。推荐“开启”。“开启 + Boost”还会让显卡保持较高频率：延迟略低，耗电更多。"
+
+#. menu
+#, fuzzy
+msgid "Reflex is not available with this driver (see relink_hook.log)."
+msgstr "在此驱动下 Reflex 不可用（见 relink_hook.log）。"
+
+#. menu
+#, fuzzy
+msgid "AMD Anti-Lag 2"
+msgstr "AMD Anti-Lag 2"
+
+#. menu
+#, fuzzy
+msgid ""
+"AMD's version of NVIDIA Reflex: shortens the delay between pressing a button and seeing it on screen. Needs a Radeon RX 5000 or newer with a current driver.\n\n"
+"Experimental: not tested on such a card yet."
+msgstr ""
+"AMD 版的 NVIDIA Reflex：缩短从按下按键到在屏幕上看到结果之间的延迟。需要 Radeon RX 5000 或更新的显卡，以及最新的驱动。\n\n"
+"实验性：尚未在这类显卡上测试。"
+
+#. menu
+#, fuzzy
+msgid "Anti-Lag 2 is not available with this GPU or driver (see relink_hook.log)."
+msgstr "在此 GPU 或驱动下 Anti-Lag 2 不可用（见 relink_hook.log）。"
+
+#. menu
+#, c-format, fuzzy
+msgid "Now: %s"
+msgstr "当前：%s"
+
+#. menu
+#, fuzzy
+msgid "Frame times, last 5 seconds"
+msgstr "帧时间，最近 5 秒"
+
+#. menu
+#, fuzzy
+msgid ""
+"How long each frame took, newest on the right. Higher = slower. A flat line means the game sends out its frames at an even pace. The number in the top-left corner is the top of the graph; the graph rescales itself.\n\n"
+"Red: frames that took more than twice as long as the average (a hitch, often seen as a stutter). Single hitches can happen when a scene loads or changes. Hitches: how many in the last 5 seconds.\n\n"
+"1% low: 99 of every 100 frames came at least this fast. Longest: the slowest single frame. ms = thousandths of a second.\n\n"
+"Yellow line: shown only with this mod's frame rate limit or automatic resolution; it marks that frame rate.\n\n"
+"Frames added by Lossless Scaling are not counted (it shows them from its own program), so other fps counters may show a higher number. With NVIDIA Smooth Motion the graph shows the frames the game itself draws; the text below it says how many are shown.\n\n"
+"A pause of more than 2 seconds without a new frame starts the graph again."
+msgstr ""
+"每一帧花费的时间，最新的在右侧。越高 = 越慢。线条平直表示游戏以均匀的节奏输出帧。左上角的数字是图表顶端的值。图表会自动调整比例。\n\n"
+"红色：耗时超过平均值两倍的帧（即一次卡顿，常表现为画面一顿）。加载或切换场景时可能出现个别卡顿。卡顿：最近 5 秒内的次数。\n\n"
+"1% Low：每 100 帧中有 99 帧至少有这么快。最长：最慢的那一帧。ms = 千分之一秒。\n\n"
+"黄线：仅在使用本模组的帧率上限或自动分辨率时显示，标示该帧率。\n\n"
+"Lossless Scaling 添加的帧不计算在内（它通过自己的程序显示这些帧），因此其他 fps 计数器可能显示更高的数字。使用 NVIDIA Smooth Motion 时，图表显示游戏自身绘制的帧。图表下方的文字会说明实际显示多少帧。\n\n"
+"如果超过 2 秒没有新的帧，图表会重新开始。"
+
+#. menu
+#, fuzzy
+msgid "Show the graph while playing"
+msgstr "游玩时显示图表"
+
+#. menu
+#, fuzzy
+msgid "Keeps a small copy of this graph in a corner of the screen while the menu is closed, to spot stutter while you play. It is drawn every frame while it is shown, and it can show up in screenshots and video recordings."
+msgstr "菜单关闭时，在屏幕一角保留此图表的小型版本，方便在游玩时发现卡顿。显示期间每帧都会绘制，并且可能出现在截图和录像中。"
+
+#. menu
+#, fuzzy
+msgid "Top left"
+msgstr "左上"
+
+#. menu
+#, fuzzy
+msgid "Top right"
+msgstr "右上"
+
+#. menu
+#, fuzzy
+msgid "Bottom left"
+msgstr "左下"
+
+#. menu
+#, fuzzy
+msgid "Bottom right"
+msgstr "右下"
+
+#. menu
+#, fuzzy
+msgid "Text size"
+msgstr "文字大小"
+
+#. menu
+#, fuzzy
+msgid "Makes the menu's text (and the whole menu) bigger or smaller. 100% is the normal size. Applies when you let go of the slider."
+msgstr "放大或缩小菜单的文字（以及整个菜单）。100% 为正常大小。松开滑块后生效。"
+
+#. menu
+#, fuzzy
+msgid "Dark"
+msgstr "深色"
+
+#. menu
+#, fuzzy
+msgid "Light"
+msgstr "浅色"
+
+#. menu
+#, fuzzy
+msgid "Classic"
+msgstr "经典"
+
+#. menu
+#, fuzzy
+msgid "High contrast"
+msgstr "高对比度"
+
+#. menu
+#, fuzzy
+msgid "Colours"
+msgstr "配色"
+
+#. menu
+#, fuzzy
+msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
+msgstr "菜单的配色。高对比度使用黑底白字和黄色高亮，更易阅读。"
+
+#. menu
+#, c-format, fuzzy
+msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
+msgstr "菜单键：%s。如需更换按键，请修改 relink_hook.ini 中的 menu_key（见 INSTALL.md）。"
+
+#. menu
+#, fuzzy
+msgid "Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."
+msgstr "文字太小或看不清？请在“菜单 / Language”选项卡中更改“文字大小”和“配色”。"
+
+#. menu
+#, fuzzy
+msgid "Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report."
+msgstr "遇到问题？请按“保存问题报告”，并在报告问题时附上 relink_hook_report.txt。"
+
+#. menu
+#, fuzzy
+msgid "Save a problem report"
+msgstr "保存问题报告"
+
+#. menu
+#, fuzzy
+msgid ""
+"Writes relink_hook_report.txt into the game folder: the mod's log of this and the previous session, your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
+"Your Windows user name and computer name are removed from it.\n\n"
+"If the game crashed, start it again and save the report then: it includes the session that crashed."
+msgstr ""
+"将 relink_hook_report.txt 写入游戏文件夹。其中包含：模组本次和上一次运行的日志、你的模组设置和你的显卡。报告问题时请附上该文件。\n\n"
+"你的 Windows 用户名和计算机名会从中移除。\n\n"
+"如果游戏崩溃了，请重新启动游戏，然后保存报告：其中会包含崩溃的那次运行。"
+
+#. menu
+#, fuzzy
+msgid "Could not write the report (see relink_hook.log)."
+msgstr "无法写入报告（见 relink_hook.log）。"
+
+#. menu
+#, c-format, fuzzy
+msgid "Saved: %s"
+msgstr "已保存：%s"
+
+#. menu
+#, fuzzy
+msgid "Show in folder"
+msgstr "在文件夹中显示"
+
+#. menu
+#, fuzzy
+msgid "Status"
+msgstr "状态"
+
+#. menu
+#, c-format, fuzzy
+msgid "Render %d x %d  ->  output %d x %d"
+msgstr "渲染 %d x %d  ->  输出 %d x %d"
+
+#. menu
+#, fuzzy
+msgid "Engine sizes not available yet."
+msgstr "尚未获得引擎的尺寸信息。"
+
+#. menu
+#, c-format, fuzzy
+msgid "GPU: %ls"
+msgstr "GPU：%ls"
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls detected: DLSS / FSR run underneath it."
+msgstr "检测到 %ls：DLSS / FSR 在其下层运行。"
+
+#. menu
+#, fuzzy
+msgid "About"
+msgstr "关于"
+
+#. menu
+#, c-format, fuzzy
+msgid "relink_hook %s: unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel."
+msgstr "relink_hook %s：非官方模组，并非由 Cygames、NVIDIA、AMD 或 Intel 制作或认可。"
+
+#. menu
+#, fuzzy
+msgid "Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) and Intel XeSS (Intel Corporation)."
+msgstr "使用 NVIDIA DLSS (NVIDIA Corporation)、AMD FidelityFX Super Resolution (Advanced Micro Devices) 和 Intel XeSS (Intel Corporation)。"
+
+#. menu
+#, fuzzy
+msgid "Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download."
+msgstr "菜单：Dear ImGui (Omar Cornut)。许可证：见模组下载包中的 THIRD_PARTY_NOTICES.txt。"
+
+#. menu
+#, fuzzy
+msgid "Menu"
+msgstr "菜单"
+
+#. menu
+#, fuzzy
+msgid "Picture"
+msgstr "画面"
+
+#. menu
+#, fuzzy
+msgid "Frame rate"
+msgstr "帧率"
+
+#. menu
+#, fuzzy
+msgid "Help"
+msgstr "帮助"
+
+#. menu
+#, c-format, fuzzy
+msgid "%s or Esc closes this menu. Your changes are saved by themselves."
+msgstr "按 %s 或 Esc 关闭此菜单。更改会自动保存。"
+
+#. menu
+#, c-format, fuzzy
+msgid "relink_hook loaded  -  press %s for upscaler settings"
+msgstr "relink_hook 已加载  -  按 %s 打开超分辨率设置"
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls is active: DLSS / FSR are off (see the menu)"
+msgstr "%ls 正在运行：DLSS / FSR 已关闭（见菜单）"
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls detected: DLSS / FSR run underneath it"
+msgstr "检测到 %ls：DLSS / FSR 在其下层运行"
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f fps   1%% low %.0f fps   longest %.0f ms"
+msgstr "%.0f fps   1%% Low %.0f fps   最长 %.0f ms"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not initialised yet"
+msgstr "DLSS：尚未初始化"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: ready (waiting for the first frame)"
+msgstr "DLSS：就绪（等待第一帧）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: ready (idle)"
+msgstr "DLSS：就绪（空闲）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS active: {1} x {2} -> {3} x {4} ({5})"
+msgstr "DLSS 运行中：{1} x {2} -> {3} x {4} ({5})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not used because {1} - reinstall the mod's files"
+msgstr "DLSS：未使用，原因：{1} - 请重新安装模组文件"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: NGX init failed ({1}) - NVIDIA RTX GPU and driver required"
+msgstr "DLSS：NGX 初始化失败 ({1}) - 需要 NVIDIA RTX GPU 和驱动"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not available (init result {1}, driver update needed; {2})"
+msgstr "DLSS：不可用（初始化结果 {1}，需要更新驱动；{2}）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not available (init result {1}; {2})"
+msgstr "DLSS：不可用（初始化结果 {1}；{2}）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "under Proton DLSS needs an NVIDIA GPU and the launch option PROTON_ENABLE_NVAPI=1"
+msgstr "在 Proton 下，DLSS 需要 NVIDIA GPU 和启动选项 PROTON_ENABLE_NVAPI=1"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "is nvngx_dlss.dll in the game folder?"
+msgstr "nvngx_dlss.dll 在游戏文件夹中吗？"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: not initialised yet"
+msgstr "FSR：尚未初始化"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: ready (waiting for the first frame)"
+msgstr "FSR：就绪（等待第一帧）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: ready (idle)"
+msgstr "FSR：就绪（空闲）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR active: {1} x {2} -> {3} x {4} ({5})"
+msgstr "FSR 运行中：{1} x {2} -> {3} x {4} ({5})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: not used because {1} - reinstall the mod's files"
+msgstr "FSR：未使用，原因：{1} - 请重新安装模组文件"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: ID3D11Device5 not available (Windows 10 1703 or later needed)"
+msgstr "FSR：ID3D11Device5 不可用（需要 Windows 10 1703 或更高版本）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
+msgstr "FSR：创建 D3D12 设备失败 ({1}) - 需要支持 DirectX 12 的 GPU"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: amd_fidelityfx_loader_dx12.dll not found next to the mod's DLL (error {1})"
+msgstr "FSR：在模组 DLL 旁未找到 amd_fidelityfx_loader_dx12.dll（错误 {1}）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: no FSR upscaler available (query {1}; is amd_fidelityfx_upscaler_dx12.dll in the game folder?)"
+msgstr "FSR：没有可用的 FSR 超分辨率（查询 {1}；amd_fidelityfx_upscaler_dx12.dll 在游戏文件夹中吗？）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: shared input textures could not be created (Proton: D3D11/D3D12 resource sharing between DXVK and vkd3d-proton is not available on this setup)"
+msgstr "FSR：无法创建共享输入纹理（Proton：此配置下 DXVK 与 vkd3d-proton 之间的 D3D11/D3D12 资源共享不可用）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): not initialised yet"
+msgstr "FSR（内置）：尚未初始化"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): ready (waiting for the first frame)"
+msgstr "FSR（内置）：就绪（等待第一帧）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): ready (idle)"
+msgstr "FSR（内置）：就绪（空闲）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): needs Direct3D feature level 11_0"
+msgstr "FSR（内置）：需要 Direct3D 功能级别 11_0"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): this GPU/driver cannot read R16G16_FLOAT textures through UAVs (typed UAV loads: {1}, format: {2})"
+msgstr "FSR（内置）：此 GPU/驱动无法通过 UAV 读取 R16G16_FLOAT 纹理（typed UAV load：{1}，格式：{2}）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR 3.1.4 (built-in, experimental): {1} x {2} -> {3} x {4}, {5}"
+msgstr "FSR 3.1.4（内置，实验性）：{1} x {2} -> {3} x {4}, {5}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR 3.1.4 (built-in, experimental): {1} x {2} -> {3} x {4}"
+msgstr "FSR 3.1.4（内置，实验性）：{1} x {2} -> {3} x {4}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not initialised yet"
+msgstr "XeSS：尚未初始化"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: ready (waiting for the first frame)"
+msgstr "XeSS：就绪（等待第一帧）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: ready (idle)"
+msgstr "XeSS：就绪（空闲）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS active: {1} x {2} -> {3} x {4} (XeSS {5}, {6})"
+msgstr "XeSS 运行中：{1} x {2} -> {3} x {4} (XeSS {5}, {6})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not used because {1} - reinstall the mod's files"
+msgstr "XeSS：未使用，原因：{1} - 请重新安装模组文件"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available under Wine / Proton (it needs D3D11 / D3D12 resource sharing)"
+msgstr "XeSS：在 Wine / Proton 下不可用（需要 D3D11 / D3D12 资源共享）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available on {1}: GPU not supported (needs Shader Model 6.4 with DP4a) ({2})"
+msgstr "XeSS：在 {1} 上不可用：不支持此 GPU（需要带 DP4a 的 Shader Model 6.4） ({2})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available on {1}: driver not supported (update the GPU driver) ({2})"
+msgstr "XeSS：在 {1} 上不可用：不支持此驱动（请更新 GPU 驱动） ({2})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available on {1}: {2} ({3})"
+msgstr "XeSS：在 {1} 上不可用：{2} ({3})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: ID3D11Device5 not available (Windows 10 1703 or later needed)"
+msgstr "XeSS：ID3D11Device5 不可用（需要 Windows 10 1703 或更高版本）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: libxess.dll needs the Microsoft Visual C++ 2015-2022 Redistributable (x64) - install it from Microsoft"
+msgstr "XeSS：libxess.dll 需要 Microsoft Visual C++ 2015-2022 Redistributable (x64) - 请从 Microsoft 安装"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: libxess.dll could not be loaded (error {1})"
+msgstr "XeSS：无法加载 libxess.dll（错误 {1}）"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
+msgstr "XeSS：创建 D3D12 设备失败 ({1}) - 需要支持 DirectX 12 的 GPU"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: render scale not supported by XeSS at this resolution - pick another mode"
+msgstr "XeSS：在此分辨率下 XeSS 不支持该渲染比例 - 请选择其他模式"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Now {1}% of your resolution. Target {2} fps ({3} ms); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "当前为你的分辨率的 {1}%。目标 {2} fps ({3} ms)；最近：每帧 {4} ms，GPU {5} ms。{6}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Starting..."
+msgstr "正在启动..."
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "started at your quality level"
+msgstr "已从你的质量档位开始"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "lowest allowed render scale changed"
+msgstr "允许的最低渲染比例已更改"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "highest allowed render scale changed"
+msgstr "允许的最高渲染比例已更改"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "a lower resolution did not raise the frame rate: not lowering for {1} s"
+msgstr "降低分辨率未能提高帧率：{1} 秒内不再降低"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "below the target frame rate: lower resolution"
+msgstr "低于目标帧率：降低分辨率"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "headroom: higher resolution"
+msgstr "有余量：提高分辨率"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Frame rate / latency: idle"
+msgstr "帧率 / 延迟：空闲"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "limit {1} fps"
+msgstr "上限 {1} fps"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "no limit"
+msgstr "无上限"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex unavailable"
+msgstr "Reflex 不可用"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex on + boost"
+msgstr "Reflex 开启 + Boost"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex on"
+msgstr "Reflex 开启"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex off"
+msgstr "Reflex 关闭"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Anti-Lag 2 unavailable"
+msgstr "Anti-Lag 2 不可用"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Anti-Lag 2 on"
+msgstr "Anti-Lag 2 开启"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Anti-Lag 2 off"
+msgstr "Anti-Lag 2 关闭"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLAA"
+msgstr "DLAA"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Native AA"
+msgstr "原生 AA"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Ultra Quality Plus"
+msgstr "超高质量 Plus"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Ultra Quality"
+msgstr "超高质量"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Quality"
+msgstr "质量"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Balanced"
+msgstr "平衡"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Performance"
+msgstr "性能"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Ultra Performance"
+msgstr "超级性能"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "automatic model"
+msgstr "自动模型"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "unknown preset"
+msgstr "未知预设"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "CNN"
+msgstr "CNN"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Transformer"
+msgstr "Transformer"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Transformer 2"
+msgstr "Transformer 2"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "preset {1}"
+msgstr "预设 {1}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "reversed depth"
+msgstr "反转深度"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "sharpened"
+msgstr "已锐化"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "yes"
+msgstr "是"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "no"
+msgstr "否"

@@ -17,6 +17,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "fsr.h"
 #include "fsr11.h"
+#include "motionsharp.h"
 #include "overlay.h"
 #include "verify.h"
 #include <d3d11_4.h>
@@ -264,6 +265,7 @@ static void Amd_ReleaseFeature()
 {
     DestroyContext();
     WaitIdle();
+    MotionSharp_Release();
     SafeRelease(g_depthRtv);
     ReleaseShared(g_color); ReleaseShared(g_depth); ReleaseShared(g_mv); ReleaseShared(g_out); ReleaseShared(g_exposure);
     g_texRW = g_texRH = g_texOW = g_texOH = g_mvW = g_mvH = 0;
@@ -428,7 +430,7 @@ static void Barrier(D3D12_RESOURCE_BARRIER* b, ID3D12Resource* r, D3D12_RESOURCE
     b->Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; b->Transition.StateBefore = from; b->Transition.StateAfter = to;
 }
 
-static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool /*preserveState: no pipeline state is touched here*/)
+static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveState) // pipeline state is touched only by the motion-dependent sharpening
 {
     if (g_state != kReady || !g_cap.valid) return false;
     g_cap.valid = false;
@@ -512,7 +514,12 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool /*pre
     dd.motionVectorScale = { (cal.flipMvX ? 1.0f : -1.0f) * (float)g_cap.renderW, (cal.flipMvY ? 1.0f : -1.0f) * (float)g_cap.renderH };
     dd.renderSize = { g_cap.renderW, g_cap.renderH };
     dd.upscaleSize = { ow, oh };
-    dd.enableSharpening = fs.sharpenPct > 0;
+    // a separate strength for moving parts: FSR's own sharpening knows only one, so the mod's pass runs instead
+    const int movingPct = Overlay_MovingSharpenPct();
+    const bool wantMotion = movingPct >= 0 && movingPct != fs.sharpenPct;
+    if (!wantMotion) MotionSharp_Release(); // not in use: give its textures back
+    static bool motionBroken = false;                           // it could not be set up: FSR's own from the next frame on
+    dd.enableSharpening = fs.sharpenPct > 0 && (!wantMotion || motionBroken);
     dd.sharpness = fs.sharpenPct / 100.0f;
     dd.frameTimeDelta = dt;
     dd.preExposure = 1.0f;
@@ -543,12 +550,18 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool /*pre
     g_q->Signal(g_fence12, v2);
     g_allocFence[g_allocIdx] = v2;
     g_imm4->Wait(g_fence11, v2);
-    imm->CopySubresourceRegion(output, 0, 0, 0, 0, g_out.t11, 0, nullptr);
+    bool byMotion = false;
+    if (wantMotion && !motionBroken) {
+        byMotion = InPrivateState(imm, preserveState, [&]() -> bool {
+            return MotionSharp_Run(g_dev, imm, { g_out.t11, g_mv.t11, g_cap.renderW, g_cap.renderH, ow, oh, fs.sharpenPct, movingPct }, output); });
+        motionBroken = !byMotion;
+    }
+    if (!byMotion) imm->CopySubresourceRegion(output, 0, 0, 0, 0, g_out.t11, 0, nullptr);
 
     if (g_nEval++ < 3 || g_cap.reset)
         Log("FSR: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d dt %.1f ms", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)g_cap.reset, dt);
     snprintf(g_status, sizeof(g_status), "FSR active: %u x %u -> %u x %u (%s%s%s)", g_cap.renderW, g_cap.renderH, ow, oh, g_provider,
-             fs.sharpenPct > 0 ? ", sharpening" : "", reversed ? ", reversed depth" : "");
+             fs.sharpenPct > 0 || byMotion ? ", sharpened" : "", reversed ? ", reversed depth" : "");
     return true;
 }
 

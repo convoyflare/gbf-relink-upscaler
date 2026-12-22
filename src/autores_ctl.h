@@ -7,9 +7,11 @@
 //   down: the frame rate stays below the target and the GPU is busy for most of the frame (1.5 s);
 //         if the next frames are not faster, the step is undone and further steps down pause (CPU-limited, or the
 //         game's own frame cap): 30 s, doubling up to 10 minutes;
-//   up:   the predicted GPU time of the next step still fits in 95 % of the target (3 s). Prediction: the GPU time
+//   up:   the predicted GPU time of the next step still fits in 95 % of the target (3 s; 10 s for full size). Prediction: the GPU time
 //         grows by 75 % of the pixel ratio (part of a frame, e.g. the upscaler's output work, does not grow with the
 //         render size; the full ratio kept the size one step too low in test\autores_sim.cpp);
+//         with NVIDIA Smooth Motion the frame's GPU time also holds the wait for the screen, so it always looks full
+//         (measured in the game): then only the work up to the end of the upscaler counts, against 85 % of the target;
 //         a step up followed by a step down within 10 s pauses steps up: 30 s, doubling up to 10 minutes, back to
 //         30 s once a step up has held for a minute (no swinging back and forth).
 #pragma once
@@ -23,7 +25,7 @@ struct AutoResCtl {
     int cur = -1;                         // index into steps; -1 = not started
     double targetMs = 1000.0 / 60.0, minScale = 0.5, maxScale = 1.0;
     // half-second window
-    double winStart = -1, sumF = 0, sumG = 0; int nF = 0, nG = 0;
+    double winStart = -1, sumF = 0, sumG = 0, sumB = 0; int nF = 0, nG = 0, nB = 0;
     int slowWins = 0, fastWins = 0;
     double lastChange = -1e9, holdUntil = -1, noDownUntil = -1, noUpUntil = -1, lastUp = -1e9, downPause = 30, upPause = 30;
     bool checking = false; double checkBeforeMs = 0; int checkFrom = -1;
@@ -31,11 +33,11 @@ struct AutoResCtl {
     char why[128] = "starting";
 
     double Scale() const { return cur >= 0 ? steps[cur] : 1.0; }
-    int Lowest() const { int i = 0; while (i + 1 < kSteps && steps[i + 1] >= minScale - 1e-3) ++i; return i; }   // largest index allowed
+    int Lowest() const { int i = 0; while (i + 1 < kSteps && steps[i + 1] >= minScale - 0.005) ++i; return i; } // largest index allowed; the menu has whole percents: 67 % = 2/3
     int Highest() const { int i = kSteps - 1; while (i > 0 && steps[i - 1] <= maxScale + 1e-3) --i; return i; } // smallest index allowed
     int Nearest(double s) const { int b = 0; for (int i = 1; i < kSteps; ++i) if ((steps[i] - s) * (steps[i] - s) < (steps[b] - s) * (steps[b] - s)) b = i; return b; }
 
-    void ResetWindow(double now) { winStart = now; sumF = sumG = 0; nF = nG = 0; }
+    void ResetWindow(double now) { winStart = now; sumF = sumG = sumB = 0; nF = nG = nB = 0; }
     void Stop() { cur = -1; checking = false; slowWins = fastWins = 0; snprintf(why, sizeof(why), "off"); }
     void Change(int to, double now, const char* reason)
     {
@@ -46,11 +48,13 @@ struct AutoResCtl {
         snprintf(why, sizeof(why), "%s", reason);
     }
 
-    // Called once per frame. Returns true when the scale changed.
-    bool Frame(double now, double target, double minS, double maxS, double startScale, double frameMs, double gpuMs)
+    // Called once per frame. Returns true when the scale changed. busyMs: GPU work up to the end of the upscaler, given
+    // only when gpuMs also holds waiting (Smooth Motion); -1 = not needed.
+    bool Frame(double now, double target, double minS, double maxS, double startScale, double frameMs, double gpuMs, double busyMs = -1)
     {
         targetMs = target; minScale = minS < maxS ? minS : maxS; maxScale = maxS;
-        const int lo = Lowest(), hi = Highest();
+        const int hi = Highest(); int lo = Lowest();
+        if (lo < hi) lo = hi;   // no step between the two limits (e.g. 60 and 65 %): the next one below the highest, and stay there
         if (cur < 0) {
             int s = Nearest(startScale);
             cur = s > lo ? lo : s < hi ? hi : s; lastChange = now; holdUntil = now + kHold; ResetWindow(now);
@@ -62,9 +66,10 @@ struct AutoResCtl {
         if (now < holdUntil) { ResetWindow(now); return false; }            // the change itself and its long frames
         if (frameMs > 0 && frameMs < 250) { sumF += frameMs; ++nF; }        // loading screens and pauses are not counted
         if (gpuMs > 0 && gpuMs < 250) { sumG += gpuMs; ++nG; }
+        if (busyMs > 0 && busyMs < 250) { sumB += busyMs; ++nB; }
         if (now - winStart < kWin) return false;
         if (nF < 3) { ResetWindow(now); return false; }
-        const double f = sumF / nF, g = nG ? sumG / nG : -1;
+        const double f = sumF / nF, g = nG ? sumG / nG : -1, b = nB ? sumB / nB : -1;
         lastF = f; lastG = g;
         ResetWindow(now);
 
@@ -83,7 +88,7 @@ struct AutoResCtl {
         bool fast = false;
         if (cur > hi) {
             const double ratio = steps[cur - 1] / steps[cur], grow = 1 + 0.75 * (ratio * ratio - 1); // next step up
-            fast = g > 0 ? g * grow < targetMs * 0.95 && f <= targetMs * 1.05 : f * grow < targetMs * 0.88;
+            fast = b > 0 ? b * grow < targetMs * 0.85 && f <= targetMs * 1.05 : g > 0 ? g * grow < targetMs * 0.95 && f <= targetMs * 1.05 : f * grow < targetMs * 0.88;
         }
         if (lastUp > -1e8 && now - lastUp > 60) upPause = 30;   // the last step up held
         slowWins = slow ? slowWins + 1 : 0;
@@ -94,10 +99,27 @@ struct AutoResCtl {
             Change(cur + 1, now, "below the target frame rate: lower resolution");
             return true;
         }
-        if (fastWins >= 6 && cur > hi && now >= noUpUntil && now - lastChange >= kMinGap) {
+        // full size is by far the largest set of render targets (the longest frames when it comes and goes): 10 s
+        if (fastWins >= (steps[cur > 0 ? cur - 1 : 0] > 0.99 ? 20 : 6) && cur > hi && now >= noUpUntil && now - lastChange >= kMinGap) {
             Change(cur - 1, now, "headroom: higher resolution");
             return true;
         }
         return false;
     }
 };
+
+// The steps whose render size an upscaler accepts (DLSS: a range of sizes per feature). Compares the sizes the engine
+// really gets (rounded as in hook.cpp RenderScaleTick), so a step exactly at the end of the range counts as inside.
+// False: no step fits.
+inline bool AutoResRange(unsigned outW, unsigned outH, unsigned minW, unsigned minH, unsigned maxW, unsigned maxH, double* lo, double* hi)
+{
+    auto size = [](unsigned full, double s) { return s >= 0.999 ? full : (unsigned)(int)(full * s + 0.5) & ~1u; };
+    const AutoResCtl c; bool any = false;
+    for (double s : c.steps) { // from large to small
+        const unsigned w = size(outW, s), h = size(outH, s);
+        if (w < minW || w > maxW || h < minH || h > maxH) continue;
+        if (!any) *hi = s;
+        *lo = s; any = true;
+    }
+    return any;
+}

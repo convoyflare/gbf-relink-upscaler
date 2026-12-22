@@ -117,7 +117,7 @@ static bool NvApply(ID3D11Device* dev, int mode, int cap)
 {
     NvSleepParamsV1 p{}; p.version = NvVer(sizeof(p), 1);
     p.lowLatency = mode != kReflexOff; p.boost = mode == kReflexBoost;
-    p.minIntervalUs = cap > 0 ? (uint32_t)(1000000.0 / cap + 0.5) : 0;
+    p.minIntervalUs = cap > 0 ? (uint32_t)(1000000.0 / cap + 0.5) : 0; // also with Smooth Motion: the driver counts the added frames itself
     const int r = g_nvSetSleep(dev, &p);
     Log("Reflex: SetSleepMode(low-latency %d, boost %d, min interval %u us) -> %d", p.lowLatency, p.boost, p.minIntervalUs, r);
     if (r != 0) {
@@ -205,9 +205,9 @@ static void LogLatencyReport(IUnknown* dev)
 }
 
 // CPU frame limiter: sleep on a high-resolution timer to ~1 ms before the deadline, then spin.
-static void CpuLimit(int cap, long long now)
+static void CpuLimit(int cap, int shown, long long now)
 {
-    const long long interval = g_qpf.QuadPart / cap;
+    const long long interval = g_qpf.QuadPart * shown / cap;
     if (!g_target || now - g_target > interval) g_target = now;      // first frame or fell behind: restart pacing here
     else g_target += interval;
     if (!g_timer) {
@@ -235,7 +235,8 @@ void Latency_OnPresentDone()
         if (ms > 0 && ms < 1000) g_avgMs = g_avgMs ? g_avgMs * 0.95 + ms * 0.05 : ms;
     }
 
-    const int cap = Overlay_FpsLimit();
+    const int cap = Overlay_FpsLimit();             // frames shown per second...
+    const int shown = Overlay_FramesShown();        // ...of which the game draws every one, or every second one (Smooth Motion)
     const int reflex = Overlay_ReflexMode();
     const bool antiLag = Overlay_AntiLag2();
     ID3D11Device* dev = Hook_RealDevice();
@@ -275,14 +276,15 @@ void Latency_OnPresentDone()
             if (on && cap > 0) limiter = 3; // on an error the CPU limiter keeps the cap
         }
     }
-    if (limiter == 1) CpuLimit(cap, now.QuadPart); // frame time is measured start to start, so it includes this wait
+    if (limiter == 1) CpuLimit(cap, shown, now.QuadPart); // frame time is measured start to start, so it includes this wait
     else g_target = 0;
     g_lastPresent = now.QuadPart;
     // a pacing line in the log (frames 300 and 1200, then every 36000): lets a report show what the player got
     static unsigned long long frames = 0;
     if (++frames == 300 || frames == 1200 || frames % 36000 == 0)
-        Log("frame pacing: %.2f ms per frame (%.1f fps), upscaler %.2f ms GPU, limit %d (%s)", g_avgMs, g_avgMs > 0 ? 1000.0 / g_avgMs : 0.0,
-            Hook_UpscalerGpuMs(), cap, limiter == 1 ? "CPU timer" : limiter == 2 ? "Reflex" : limiter == 3 ? "Anti-Lag 2" : "off");
+        Log("frame pacing: %.2f ms per frame (%.1f fps), upscaler %.2f ms GPU, limit %d (%s)%s", g_avgMs, g_avgMs > 0 ? 1000.0 / g_avgMs : 0.0,
+            Hook_UpscalerGpuMs(), cap, limiter == 1 ? "CPU timer" : limiter == 2 ? "Reflex" : limiter == 3 ? "Anti-Lag 2" : "off",
+            shown > 1 ? ", Smooth Motion shows twice as many" : "");
 
     if (limiter != g_lastLimiter) {
         static const char* const kNames[] = { "off", "CPU timer", "Reflex (driver)", "Anti-Lag 2 (driver)" };

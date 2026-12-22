@@ -19,13 +19,16 @@
 #include <cstdint>
 #include <cmath>
 #include "imgui.h"
+#include "imgui_internal.h" // FindWindowByName
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
 #include "dlss.h"
 #include "fsr.h"
 #include "xess.h"
 #include "latency.h"
+#include "lang.h"
 #include "autores.h"
+#include "steptrace.h"
 #include <atomic>
 #include <algorithm>
 #include <intrin.h>
@@ -41,6 +44,7 @@ struct Settings {
     int customPct = 67;
     int preset = 0;
     int dlssSharpPct = 0;           // sharpening (RCAS) after DLSS: 0 = off .. 100
+    int movingSharpPct = -1;        // [upscaler] moving_sharpening: strength on moving parts (DLSS, FSR, XeSS); -1 = same as still
     int fpsLimit = 0;               // [latency] fps_limit: 0 = off, else 20..500
     int reflex = 0;                 // [latency] reflex: ReflexMode (NVIDIA)
     int antiLag2 = 0;               // [latency] antilag2: 1 = on (AMD)
@@ -66,6 +70,7 @@ struct Settings {
     char menuKey[64] = "insert";    // [menu] menu_key, canonical form ("insert", "home", "insert,home", ...)
     int menuTextPct = 100;          // [menu] text_size: 75..200 % of the normal menu size
     int menuTheme = 0;              // [menu] theme: kThemeKeys index
+    char language[12] = "en";       // [menu] language: "en" or a code from the menu's Language list
     int frameGraph = 0;             // [menu] frame_graph: 1 = frame-time graph on screen while playing
     int frameGraphCorner = 1;       // [menu] frame_graph_corner: kCornerKeys index
 };
@@ -145,11 +150,19 @@ static void SetMenuKeys(const char* spec, char* canon, size_t canonN)
     UseMenuKeys(keys, n, canon, canonN);
 }
 const char* Overlay_MenuKeyName() { return g_menuKeyLabel; }
+// The menu key(s) as shown in the menu. The log keeps g_menuKeyLabel; key names stay as printed on the keyboard.
+static std::string MenuKeyText()
+{
+    if (!Lang_On()) return g_menuKeyLabel;
+    std::string s; const int n = g_nMenuKeys;
+    for (int i = 0; i < n; ++i) if (g_menuKeys[i]) { if (!s.empty()) s += i == n - 1 ? T(" or ") : ", "; s += g_menuKeys[i]->label; }
+    return s;
+}
 
 // ReShade's menu key (no Ctrl / Shift / Alt; default Home). ReShade reads keys before the game and blocks them while its
 // menu is open, so a key shared by both menus does not work reliably. For this session only, the mod's menu drops that
 // key (or, when it is the only one, uses Insert, or End when ReShade uses Insert). relink_hook.ini is not changed.
-static char g_menuKeyNote[160] = "";
+static const MenuKeyDef* volatile g_menuKeyClash = nullptr; // ReShade's menu key, when it was one of ours
 void Overlay_AvoidMenuKey(int vk)
 {
     const MenuKeyDef* keys[kMaxMenuKeys] = {}; int n = 0; const MenuKeyDef* clash = nullptr;
@@ -160,8 +173,14 @@ void Overlay_AvoidMenuKey(int vk)
     if (!clash) return;
     if (!n) keys[n++] = vk == VK_INSERT ? &kMenuKeyDefs[2] : &kMenuKeyDefs[0];
     UseMenuKeys(keys, n, nullptr, 0);
-    sprintf_s(g_menuKeyNote, "%s is ReShade's menu key: this menu opens with %s while ReShade is installed.", clash->label, g_menuKeyLabel);
+    g_menuKeyClash = clash;
     Log("menu key: %s is also ReShade's menu key; this session the menu opens with %s ([menu] menu_key unchanged)", clash->label, g_menuKeyLabel);
+}
+static std::string MenuKeyNote() // "" when there is none. Made when it is drawn (the clash is found on another thread).
+{
+    const MenuKeyDef* c = g_menuKeyClash; if (!c) return "";
+    char b[600]; snprintf(b, sizeof(b), TF("%s is ReShade's menu key: this menu opens with %s while ReShade is installed."), c->label, MenuKeyText().c_str());
+    return b;
 }
 static bool IsMenuVk(int vk)
 {
@@ -221,6 +240,8 @@ static void SaveSettings()
         "; menu text size in percent (75..200) and colours: dark | light | classic | high_contrast\n"
         "text_size=%d\n"
         "theme=%s\n"
+        "; language of this menu: en, or a code from its Language list (translations may be machine made)\n"
+        "language=%s\n"
         "; frame_graph: 1 = frame-time graph on screen while playing, 0 = only in the menu\n"
         "; frame_graph_corner: top_left | top_right | bottom_left | bottom_right\n"
         "frame_graph=%d\n"
@@ -236,6 +257,8 @@ static void SaveSettings()
         "dlss_preset=%s\n"
         "; dlss_sharpening: 0 (off) .. 100   (AMD's RCAS sharpening applied after DLSS)\n"
         "dlss_sharpening=%d\n"
+        "; moving_sharpening: sharpening on moving parts of the picture, for DLSS, FSR and XeSS: -1 = same as above, else 0 .. 100\n"
+        "moving_sharpening=%d\n"
         "; internal render scale for the game's own TAA in percent (100 = native; lower uses the game's upscaler)\n"
         "taa_scale_percent=%d\n"
         "; texture detail below native resolution: 1 = texture LOD bias log2(render scale) (recommended), 0 = off\n"
@@ -251,7 +274,7 @@ static void SaveSettings()
         "; lowest and highest render scale automatic resolution may use, in percent (33..100)\n"
         "auto_min_percent=%d\n"
         "auto_max_percent=%d\n",
-        g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct,
+        g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.language, g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.movingSharpPct, g_set.taaPct,
         g_set.mipBias, g_set.mipBiasOffset, g_set.af16, g_set.autoRes, g_set.autoTarget, g_set.autoMinPct, g_set.autoMaxPct);
     fprintf(f,
         "[fsr]\n"
@@ -322,6 +345,9 @@ void Overlay_Init()
         g_set.menuTextPct = Clamp((int)GetPrivateProfileIntA("menu", "text_size", 100, path), 75, 200);
         GetPrivateProfileStringA("menu", "theme", "dark", v, sizeof(v), path);
         g_set.menuTheme = KeyIndex(v, kThemeKeys, 4, 0);
+        GetPrivateProfileStringA("menu", "language", "en", v, sizeof(v), path);
+        for (char& c : v) if (c == '_') c = '-'; // pt_BR = pt-BR
+        if (LangCodeOk(v)) strcpy_s(g_set.language, v); // at most 11 characters
         g_set.frameGraph = GetPrivateProfileIntA("menu", "frame_graph", 0, path) != 0;
         GetPrivateProfileStringA("menu", "frame_graph_corner", "top_right", v, sizeof(v), path);
         g_set.frameGraphCorner = KeyIndex(v, kCornerKeys, 4, 1);
@@ -354,6 +380,7 @@ void Overlay_Init()
         GetPrivateProfileStringA("upscaler", "dlss_preset", "default", v, sizeof(v), path);
         g_set.preset = KeyIndex(v, kPresetKeys, 7, 0);
         g_set.dlssSharpPct = Clamp((int)GetPrivateProfileIntA("upscaler", "dlss_sharpening", 0, path), 0, 100);
+        g_set.movingSharpPct = Clamp((int)GetPrivateProfileIntA("upscaler", "moving_sharpening", -1, path), -1, 100);
         g_set.taaPct = Clamp((int)GetPrivateProfileIntA("upscaler", "taa_scale_percent", 100, path), 33, 100);
         g_set.mipBias = GetPrivateProfileIntA("upscaler", "mip_bias", 1, path) != 0;
         g_set.af16 = GetPrivateProfileIntA("upscaler", "anisotropic_16x", 0, path) != 0;
@@ -478,6 +505,7 @@ static Settings Effective()
 }
 int Overlay_DlssMode() { return Effective().dlssMode; }
 int Overlay_DlssSharpenPct() { return Clamp(Effective().dlssSharpPct, 0, 100); }
+int Overlay_MovingSharpenPct() { return g_forceSharp >= 0 ? -1 : Clamp(g_applied.movingSharpPct, -1, 100); } // fixed-sharpness screenshots: same
 int Overlay_FpsLimit() { return g_applied.fpsLimit; }
 int Overlay_ReflexMode() { return Clamp(g_applied.reflex, 0, 2); }
 bool Overlay_AntiLag2() { return g_applied.antiLag2 != 0; }
@@ -769,6 +797,7 @@ static ID3D11Multithread* g_mt = nullptr;
 
 static float g_baseScale = 0.0f;  // from the backbuffer height (1 at 1080p, 2 at 4K)
 static int g_themeApplied = -1;
+static bool g_haveSegoe = false;             // the English font is Segoe UI (otherwise ImGui's own, e.g. under Proton)
 // High contrast: black background, white text, yellow for what is selected or under the mouse.
 static void StyleHighContrast(ImGuiStyle& st)
 {
@@ -778,12 +807,13 @@ static void StyleHighContrast(ImGuiStyle& st)
     c[ImGuiCol_Text] = white; c[ImGuiCol_TextDisabled] = grey;
     c[ImGuiCol_WindowBg] = c[ImGuiCol_PopupBg] = c[ImGuiCol_ChildBg] = black;
     c[ImGuiCol_Border] = white; c[ImGuiCol_Separator] = grey;
-    c[ImGuiCol_FrameBg] = ImVec4(0.12f, 0.12f, 0.12f, 1); c[ImGuiCol_FrameBgHovered] = dimYellow; c[ImGuiCol_FrameBgActive] = yellow;
+    c[ImGuiCol_FrameBg] = ImVec4(0.12f, 0.12f, 0.12f, 1); c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_FrameBgActive] = ImVec4(0.3f, 0.25f, 0, 1);
     c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.1f, 0.1f, 0.1f, 1);
     c[ImGuiCol_Button] = ImVec4(0.15f, 0.15f, 0.15f, 1); c[ImGuiCol_ButtonHovered] = dimYellow; c[ImGuiCol_ButtonActive] = yellow;
     c[ImGuiCol_Header] = ImVec4(0.2f, 0.2f, 0.2f, 1); c[ImGuiCol_HeaderHovered] = dimYellow; c[ImGuiCol_HeaderActive] = yellow;
-    c[ImGuiCol_CheckMark] = yellow; c[ImGuiCol_SliderGrab] = yellow; c[ImGuiCol_SliderGrabActive] = white;
-    st.WindowBorderSize = 2; st.FrameBorderSize = 1;
+    c[ImGuiCol_CheckMark] = yellow; c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = dimYellow; // the white number stays readable on them
+    c[ImGuiCol_Tab] = black; c[ImGuiCol_TabHovered] = dimYellow; c[ImGuiCol_TabSelected] = ImVec4(0.3f, 0.25f, 0, 1); c[ImGuiCol_TabSelectedOverline] = yellow;
+    st.WindowBorderSize = 2;
 }
 // Rebuilt from scratch on every change (ScaleAllSizes is multiplicative). base: the backbuffer scale; the menu's
 // text size setting multiplies it.
@@ -797,6 +827,10 @@ static void ApplyStyle(float base)
     else if (theme == 3) StyleHighContrast(st);
     else ImGui::StyleColorsDark(&st);
     st.WindowRounding = 6; st.FrameRounding = 4; st.GrabRounding = 4;
+    st.FrameBorderSize = 1;                       // an unticked box or an empty slider is easy to see
+    if (theme == 0) { st.Colors[ImGuiCol_TextDisabled] = ImVec4(0.70f, 0.70f, 0.72f, 1); st.Colors[ImGuiCol_Border] = ImVec4(0.50f, 0.55f, 0.65f, 0.65f); st.Colors[ImGuiCol_Tab] = ImVec4(0.13f, 0.17f, 0.24f, 1); st.Colors[ImGuiCol_TabSelectedOverline] = ImVec4(0.45f, 0.75f, 1.0f, 1); }
+    if (theme == 1) { st.Colors[ImGuiCol_Border] = ImVec4(0.35f, 0.35f, 0.40f, 0.80f); st.Colors[ImGuiCol_TextDisabled] = ImVec4(0.36f, 0.36f, 0.38f, 1); }
+    st.TabBarOverlineSize = 3;
     st.ScaleAllSizes(s);
     st.FontScaleDpi = s;
     ImGui::GetStyle() = st;
@@ -929,7 +963,7 @@ static bool InitImGui(IDXGISwapChain* sc)
     char font[MAX_PATH] = "";
     const UINT wl = GetWindowsDirectoryA(font, MAX_PATH);
     const bool haveFont = wl > 0 && wl < MAX_PATH - 32 && strcat_s(font, "\\Fonts\\segoeui.ttf") == 0;
-    if (haveFont && GetFileAttributesA(font) != INVALID_FILE_ATTRIBUTES) io.Fonts->AddFontFromFileTTF(font, 18.0f);
+    if (haveFont && GetFileAttributesA(font) != INVALID_FILE_ATTRIBUTES) g_haveSegoe = io.Fonts->AddFontFromFileTTF(font, 18.0f) != nullptr;
     else io.Fonts->AddFontDefault();
     if (!ImGui_ImplWin32_Init(g_hwnd) || !ImGui_ImplDX11_Init(g_dev, g_ctx)) { Log("overlay: ImGui backend init failed"); return false; }
     EnsureWndProc();
@@ -1023,6 +1057,7 @@ static bool SaveReport(char* shown, size_t shownSize)
     std::string r = "relink_hook problem report\n";
     char line[600]; SYSTEMTIME t; GetLocalTime(&t);
     snprintf(line, sizeof(line), "relink_hook %s, saved %04d-%02d-%02d %02d:%02d\n", RELINK_VERSION, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute); r += line;
+    snprintf(line, sizeof(line), "menu language: %s\n", Lang_On() ? Lang_Current()->code.c_str() : "en"); r += line;
     if (const char* wine = Hook_WineVersion()) { snprintf(line, sizeof(line), "Wine / Proton %s\n", wine); r += line; }
     HookStatus hs{}; Hook_GetStatus(&hs);
     snprintf(line, sizeof(line), "GPU: %ls\nengine: render %d x %d, output %d x %d%s%s\n", hs.adapter[0] ? hs.adapter : L"(not known yet)",
@@ -1063,34 +1098,192 @@ static void ShowInExplorer()
 }
 
 static void Help(const char* text);
+static void Tip(const char* text, bool show);
+
+// ================================================================ menu language
+// One ImFont per script. Merged fonts give a character to the first source that has it, so Japanese and Chinese in one
+// font would show the wrong shapes for one of them. The English font (Fonts[0]) is never touched. Font files are
+// mapped, not read (up to 21 MB each); ImGui 1.92+ loads single characters when they are first drawn, no glyph ranges.
+struct LangFontDef { const char* id; struct { const wchar_t* file; int no; } f[3]; };
+static const LangFontDef kLangFonts[] = { // Windows' files first, then the names Proton uses
+    { "latin", { { L"segoeui.ttf", 0 }, { L"arial.ttf", 0 }, { L"micross.ttf", 0 } } },
+    { "ja",    { { L"YuGothM.ttc", 1 }, { L"meiryo.ttc", 2 }, { L"msgothic.ttc", 1 } } }, // Meiryo is an optional Windows feature
+    { "zh-CN", { { L"msyh.ttc", 1 }, { L"msyh.ttf", 0 }, { L"simsun.ttc", 0 } } },
+    { "zh-TW", { { L"msjh.ttc", 1 }, { L"msyh.ttc", 1 }, { L"msyh.ttf", 0 } } },
+    { "ko",    { { L"malgun.ttf", 0 }, { L"gulim.ttc", 0 }, { nullptr, 0 } } },
+};
+static ImFont* g_langFont[5] = {}; static bool g_langFontTried[5] = {};
+static char g_langApplied[12] = "en";
+static bool g_wantAllFonts = false, g_allFonts = false;
+static bool g_langReload = false;            // the picker chose the active language again: read its file again
+
+static ImFont* AddMappedFont(const LangFontDef& d, ImFont* into)
+{
+    wchar_t win[MAX_PATH]; const UINT wl = GetWindowsDirectoryW(win, MAX_PATH);
+    if (!wl || wl > MAX_PATH - 40) return nullptr;
+    for (const auto& c : d.f) {
+        if (!c.file) continue;
+        wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\Fonts\\%s", win, c.file);
+        HANDLE f = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) continue;
+        LARGE_INTEGER sz{}; GetFileSizeEx(f, &sz);
+        HANDLE m = sz.QuadPart > 1000 && sz.QuadPart < 0x7FFFFFFF ? CreateFileMappingW(f, nullptr, PAGE_READONLY, 0, 0, nullptr) : nullptr;
+        void* data = m ? MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0) : nullptr; // stays mapped: ImGui reads it for the whole session
+        if (m) CloseHandle(m);
+        CloseHandle(f);
+        if (!data) continue;
+        ImFontConfig cfg; cfg.FontDataOwnedByAtlas = false; cfg.FontNo = (ImU32)c.no; cfg.MergeMode = into != nullptr; cfg.DstFont = into;
+        ImFont* r = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data, (int)sz.QuadPart, 18.0f, &cfg);
+        if (r) { Log("menu language: font %ls (%d) for %s", c.file, c.no, d.id); return r; }
+        UnmapViewOfFile(data);
+    }
+    return nullptr;
+}
+// The font for a language's X-Font. False: none on this PC. *out = nullptr means the English font. Between frames only.
+static int LangFontIndex(const std::string& id) { for (int i = 0; i < 5; ++i) if (id == kLangFonts[i].id) return i; return 0; }
+static bool LangFont(const std::string& id, ImFont** out)
+{
+    const int k = LangFontIndex(id);
+    *out = nullptr;
+    if (k == 0 && g_haveSegoe) return true;
+    if (!g_langFontTried[k]) {
+        g_langFontTried[k] = true;
+        bool nofont = false;
+        { wchar_t ev[4]; nofont = DevEnv(L"RELINK_TEST_NOFONT", ev, 4) && ev[0] == L'1'; }
+        if (!nofont) {
+            ImFont* base = AddMappedFont(kLangFonts[0], nullptr); // Latin letters and digits look as in the English menu
+            ImFont* full = k == 0 ? base : AddMappedFont(kLangFonts[k], base);
+            g_langFont[k] = full;
+        }
+    }
+    *out = g_langFont[k];
+    return *out != nullptr;
+}
+static bool FontHas(unsigned c, void* u) { return ((ImFont*)u)->IsGlyphInFont((ImWchar)c); }
+
+// Called before ImGui::NewFrame when the setting differs from what is active. Never runs for an English user.
+static void ApplyLanguage()
+{
+    strcpy_s(g_langApplied, g_set.language);
+    char code[16]; strcpy_s(code, g_set.language);
+    ImFont* f = nullptr;
+    if (!Lang_Load(code)) { Log("menu language: '%s' not found, using English", code); Lang_Load("en"); }
+    else if (const LangInfo* i = Lang_Current()) {
+        int total = 0, miss = -1;
+        if (LangFont(i->font, &f)) miss = Lang_CountMissing(FontHas, f ? f : ImGui::GetIO().Fonts->Fonts[0], &total);
+        if (miss < 0 || miss * 50 > total) { // no font, or over 2 % of the characters missing
+            Log("menu language: no usable font for %s (%d of %d characters missing), using English", i->code.c_str(), miss, total);
+            Lang_Load("en"); f = nullptr;
+        } else Log("menu language: %s (%d texts, %d machine translated, %d of %d characters missing in the font)", i->code.c_str(), i->total, i->machine, miss, total);
+    }
+    if (!Lang_On()) Log("menu language: English");
+    ImGui::GetIO().FontDefault = f;
+    if (g_baseScale > 0) ApplyStyle(g_baseScale); // also takes the base size from the new font
+}
+static void LanguageBeforeFrame()
+{
+    if (g_langReload || strcmp(g_langApplied, g_set.language) != 0) { g_langReload = false; ApplyLanguage(); }
+    ImFont* f;
+    if (g_wantAllFonts && !g_allFonts) { g_allFonts = true; for (const LangInfo& i : Lang_List()) LangFont(i.font, &f); }
+}
+
+// Text colours with a meaning; darker on the light theme, where the normal ones are hard to read.
+static ImVec4 Good() { return g_themeApplied == 1 ? ImVec4(0.0f, 0.42f, 0.12f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1); }
+static ImVec4 Bad() { return g_themeApplied == 1 ? ImVec4(0.72f, 0.05f, 0.05f, 1) : ImVec4(1, 0.4f, 0.4f, 1); }
+static ImVec4 Warn() { return g_themeApplied == 1 ? ImVec4(0.62f, 0.30f, 0.0f, 1) : ImVec4(1.0f, 0.65f, 0.2f, 1); }
+// Text helpers: a translation is never used as a format here.
+static void Dim(const char* en) { ImGui::TextDisabled("%s", T(en)); }
+static void Red(const char* en) { ImGui::TextColored(Bad(), "%s", T(en)); }
+// Combo with translated items; in other languages at least as wide as its longest item.
+static bool ComboT(const char* label, int* v, const char* const* items, int n, float w, const char* ctx = nullptr)
+{
+    const char* tr[8]; IM_ASSERT(n <= 8); if (n > 8) n = 8;
+    for (int i = 0; i < n; ++i) tr[i] = ctx ? Tc(ctx, items[i]) : T(items[i]);
+    if (Lang_On()) for (int i = 0; i < n; ++i) {
+        const float x = ImGui::CalcTextSize(tr[i]).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x;
+        if (x > w) w = x;
+    }
+    ImGui::SetNextItemWidth(w);
+    return ImGui::Combo(TL(label), v, tr, n);
+}
+
+// First row of the Menu / Language tab. The word "Language" and the English names are always there, so the way back is readable from
+// every language. The machine-translation tag follows the "fuzzy" flags of the file.
+static bool DrawLanguage(float s)
+{
+    const auto& list = Lang_List();
+    if (list.empty()) return false;
+    bool changed = false;
+    const LangInfo* cur = Lang_Current();
+    char label[160]; const char* word = T("Language");
+    snprintf(label, sizeof(label), strcmp(word, "Language") ? "Language / %s###Language" : "Language", word);
+    ImGui::SetNextItemWidth(220 * s);
+    if (ImGui::BeginCombo(label, cur ? cur->name.c_str() : "English", ImGuiComboFlags_HeightLarge)) {
+        g_wantAllFonts = true;
+        if (ImGui::Selectable("English", !cur) && _stricmp(g_set.language, "en") != 0) { strcpy_s(g_set.language, "en"); changed = true; }
+        for (const LangInfo& i : list) {
+            const int k = LangFontIndex(i.font);
+            const bool ok = !g_allFonts || (k == 0 && g_haveSegoe) || g_langFont[k];
+            ImGui::PushID(i.code.c_str());
+            ImGui::BeginDisabled(!ok);
+            if (ImGui::Selectable(i.english.c_str(), cur && cur->code == i.code, 0, ImVec2(520 * s, 0))) { strcpy_s(g_set.language, i.code.c_str()); g_langReload = changed = true; }
+            ImGui::EndDisabled();
+            if (g_allFonts && ok) { ImGui::SameLine(200 * s); ImGui::PushFont(g_langFont[k] ? g_langFont[k] : ImGui::GetIO().Fonts->Fonts[0], 0.0f); ImGui::TextUnformatted(i.name.c_str()); ImGui::PopFont(); }
+            if (!ok) { ImGui::SameLine(200 * s); Dim("no font for this language found"); }
+            else if (i.machine) { ImGui::SameLine(360 * s); Dim("machine translated"); }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    Help("The language of this menu. Translations marked \"machine translated\" were not all checked by a person and can be wrong: "
+         "the English text is the reference. A text without a translation is shown in English.");
+    if (!cur && _stricmp(g_set.language, "en") != 0 && strcmp(g_set.language, g_langApplied) == 0) // chosen, but not usable: English is shown
+        ImGui::TextColored(Warn(), "Language '%s' could not be used: no font for it on this PC, or no usable language file (see relink_hook.log).", g_set.language);
+    if (cur && cur->machine) ImGui::TextDisabled(TF("%d of %d texts are machine translated and not checked by a person. English is the reference."), cur->machine, cur->total);
+    return changed;
+}
+
+// Shared by DLSS, FSR and XeSS.
+static bool DrawMovingSharp(float s)
+{
+    ImGui::SetNextItemWidth(320 * s);
+    const char* fmt = g_set.movingSharpPct < 0 ? TF("same as Sharpening") : g_set.movingSharpPct == 0 ? TF("off") : "%d%%";
+    const bool changed = ImGui::SliderInt(TL("Sharpening while moving"), &g_set.movingSharpPct, -1, 100, fmt);
+    Help("Sharpening for the parts of the picture that move, for example while you turn the camera. The Sharpening slider then "
+         "only counts for parts that stand still.\n\n"
+         "Lower it if sharpening makes fine detail flicker while you move. Raise it if the picture looks too soft in motion.\n\n"
+         "All the way to the left = same as Sharpening. Applies to DLSS, FSR and XeSS.");
+    return changed;
+}
+
 // Automatic resolution controls, shown under DLSS and FSR. Returns true when a setting changed.
 static bool DrawAutoRes(float s)
 {
     bool changed = false, on = g_set.autoRes != 0;
-    if (ImGui::Checkbox("Automatic resolution", &on)) { g_set.autoRes = on ? 1 : 0; changed = true; }
+    if (ImGui::Checkbox(TL("Automatic resolution"), &on)) { g_set.autoRes = on ? 1 : 0; changed = true; }
     Help("Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when "
          "your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. "
-         "The Mode above is not used while this is on.\n\n"
+         "The quality level above is only the starting point while this is on.\n\n"
          "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few "
          "steps and at most every few seconds.\n\n"
          "Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS.");
     if (!on) return changed;
     ImGui::Indent();
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt("Target frame rate", &g_set.autoTarget, 0, 240, g_set.autoTarget ? "%d fps" : "automatic");
+    changed |= ImGui::SliderInt(TL("Target frame rate"), &g_set.autoTarget, 0, 240, g_set.autoTarget ? TF("%d fps") : TF("automatic"));
     Help("The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
          "If the game's own frame rate setting is lower than this, set this to the same value.");
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt("Lowest render scale", &g_set.autoMinPct, 33, 100, "%d%%");
+    changed |= ImGui::SliderInt(TL("Lowest render scale"), &g_set.autoMinPct, 33, 100, "%d%%");
     Help("It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
          "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted.");
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt("Highest render scale", &g_set.autoMaxPct, 33, 100, "%d%%");
+    changed |= ImGui::SliderInt(TL("Highest render scale"), &g_set.autoMaxPct, 33, 100, "%d%%");
     Help("It never goes above this. 100% = DLAA / Native AA, 67% = Quality.");
     if (g_set.autoMaxPct < g_set.autoMinPct) g_set.autoMaxPct = g_set.autoMinPct;
     char st[200]; AutoRes_Status(st, sizeof(st));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 520 * s);
-    ImGui::TextDisabled("%s", st);
+    ImGui::TextDisabled("%s", TStatus(st).c_str());
     ImGui::PopTextWrapPos();
     ImGui::Unindent();
     return changed;
@@ -1101,46 +1294,102 @@ static void Help(const char* text)
     const bool itemHover = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
-    if (itemHover || ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+    Tip(text, itemHover || ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip));
+}
+static void Tip(const char* text, bool show)
+{
+    if (show) {
         ImGui::BeginTooltip();
         // about 32 characters per em, but never wider than the screen (large text on a small screen)
         const float wrap = ImGui::GetFontSize() * 32.0f, room = ImGui::GetIO().DisplaySize.x * 0.9f;
         ImGui::PushTextWrapPos(wrap < room ? wrap : room);
-        ImGui::TextUnformatted(text);
+        ImGui::TextUnformatted(T(text));
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
     }
 }
 // Label for features that could not be tested on the developer's PC.
-static void Experimental() { ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1), "EXPERIMENTAL - not tested"); }
+static void Experimental() { ImGui::TextColored(Warn(), "%s", T("EXPERIMENTAL - not tested")); }
+
+// Columns of the calibration switches: fixed in English, one after the other in other languages (longer words).
+static void Col(float x) { if (Lang_On()) ImGui::SameLine(0, 24 * g_scale); else ImGui::SameLine(x); }
 
 static bool DrawCalibration(float s)
 {
     bool ch = false;
-    if (ImGui::CollapsingHeader("Calibration (only if the image looks wrong)")) {
+    if (ImGui::CollapsingHeader(TL("Calibration (only if the image looks wrong)"))) {
         DlssCalib& c = g_set.cal;
-        ImGui::TextDisabled("Shaky or crawling edges on a still image: try the jitter switches.\n"
+        Dim("Shaky or crawling edges on a still image: try the jitter switches.\n"
                             "Smearing or ghost trails when the camera moves: try the motion switches.");
-        ch |= ImGui::Checkbox("Flip jitter X", &c.flipJitX); ImGui::SameLine(200 * s);
-        ch |= ImGui::Checkbox("Flip jitter Y", &c.flipJitY); ImGui::SameLine(400 * s);
-        ch |= ImGui::Checkbox("No jitter (test)", &c.noJitter);
-        ch |= ImGui::Checkbox("Flip motion X", &c.flipMvX); ImGui::SameLine(200 * s);
-        ch |= ImGui::Checkbox("Flip motion Y", &c.flipMvY);
-        static const char* const depthModes[] = { "Auto-detect", "Standard", "Reversed" };
+        ch |= ImGui::Checkbox(TL("Flip jitter X"), &c.flipJitX); Col(200 * s);
+        ch |= ImGui::Checkbox(TL("Flip jitter Y"), &c.flipJitY); Col(400 * s);
+        ch |= ImGui::Checkbox(TL("No jitter (test)"), &c.noJitter);
+        ch |= ImGui::Checkbox(TL("Flip motion X"), &c.flipMvX); Col(200 * s);
+        ch |= ImGui::Checkbox(TL("Flip motion Y"), &c.flipMvY);
+        static const char* const depthModes[] = { N_("Auto-detect"), N_("Standard"), N_("Reversed") };
+        ch |= ComboT("Depth", &c.depthMode, depthModes, 3, 200 * s);
         ImGui::SetNextItemWidth(200 * s);
-        ch |= ImGui::Combo("Depth", &c.depthMode, depthModes, 3);
-        ImGui::SetNextItemWidth(200 * s);
-        ch |= ImGui::SliderInt("Jitter frame offset", &c.jitterFrameOffset, -1, 1);
-        if (ImGui::Button("Reset calibration")) { c = DlssCalib{}; ch = true; }
+        ch |= ImGui::SliderInt(TL("Jitter frame offset"), &c.jitterFrameOffset, -1, 1);
+        if (ImGui::Button(TL("Reset calibration"))) { c = DlssCalib{}; ch = true; }
     }
     return ch;
 }
 
+// ---------------------------------------------------------------- frames added by NVIDIA Smooth Motion
+// Measured in the game (docs/DEVELOPMENT.md): NvPresent64.dll presents two frames per game frame on the swapchain the
+// menu draws on, 0.3 ms apart, then nothing until the next game frame; the driver spaces them out on the screen. Taken
+// as two frames they make the graph a zigzag, and a wait between them (frame rate limit) breaks their spacing. So while
+// that layer runs, a present after which the game has started no new frame belongs to the one before it: the first of
+// such a group is the game's frame, and the limiter and automatic resolution go on after the last. Without the layer
+// every present is one frame, as before.
+static bool g_fgLayer = false;               // NvPresent64.dll made a swapchain (or the test switch)
+static std::atomic<int> g_fgShown{ 1 };      // frames shown per game frame: 1 or 2
+static bool g_fgFirst = true, g_fgLast = true; // of the present being handled (outermost, on g_sc)
+static LARGE_INTEGER g_fgDone{};                // when the mod was done with the previous one
+int Overlay_FramesShown() { return g_fgShown.load(std::memory_order_relaxed); }
+
+static void FgOnPresent()
+{
+    g_fgFirst = g_fgLast = true;
+    if (!g_fgLayer) return;
+    static unsigned long long last = 0; static uint64_t added = 0; static int seen = 0;
+    const unsigned long long e = Hook_EngineFrames();
+    const bool isNew = e != last; last = e;
+    added = (added << 1) | (isNew ? 0 : 1);
+    if (seen < 64) { ++seen; return; }
+    int n = 0; for (uint64_t b = added; b; b &= b - 1) ++n;  // of the last 64 presents
+    // about half = one added frame per game frame; (almost) none or all (the game draws no 3D frames, e.g. loading) = 1
+    const int was = g_fgShown.load(), k = n >= 26 && n <= 38 ? 2 : n <= 10 || n >= 54 ? 1 : was;
+    if (k != was) {
+        g_fgShown = k;
+        static int logs = 0;
+        if (logs++ < 20) Log("overlay: NVIDIA Smooth Motion: %d frame%s shown per game frame", k, k > 1 ? "s" : "");
+    }
+    // Which one of the pair this is: they simply alternate. The engine counter only gives the starting guess: it runs on
+    // another thread and may tick between the two. The added frame follows the real one at once (measured in the game:
+    // about 0.3 ms), so the turn whose presents come sooner after the previous one is the added one.
+    static int turn = 0, addedTurn = 1; static float gap[2] = {};
+    LARGE_INTEGER now, f; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&f);
+    const float ms = g_fgDone.QuadPart ? (float)((now.QuadPart - g_fgDone.QuadPart) * 1000.0 / f.QuadPart) : 0; // without the mod's own waiting
+    turn ^= 1;
+    if (k != 2) { gap[0] = gap[1] = 0; return; }
+    if (k != was) {
+        addedTurn = isNew ? turn ^ 1 : turn;
+        wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_FGFLIP", ev, 4)) addedTurn ^= 1; // test: start with the wrong one
+    }
+    gap[turn] = gap[turn] > 0 ? gap[turn] * 0.8f + (ms < 50 ? ms : 50) * 0.2f : ms < 50 ? ms : 50;
+    if (gap[0] > 0 && gap[1] > 0 && gap[addedTurn] > 2 * gap[addedTurn ^ 1]) {
+        addedTurn ^= 1;
+        static int logs = 0;
+        if (logs++ < 20) Log("overlay: NVIDIA Smooth Motion: order of the two frames corrected (%.2f ms before the added one, %.2f ms before the real one)", gap[addedTurn], gap[addedTurn ^ 1]);
+    }
+    g_fgLast = turn == addedTurn; g_fgFirst = !g_fgLast;
+}
+
 // ---------------------------------------------------------------- frame-time graph
 // Time from one Present of the swapchain the overlay draws on to the next, measured on the CPU (frame limiter included).
-// The screen may show frames with slightly different timing. Lossless Scaling's frames are not counted (another
-// process presents them); whether frames added by frame generation in the game's process (NVIDIA Smooth Motion) are
-// counted was not tested. Recorded every frame; drawn in the menu and, with [menu] frame_graph=1, in a screen corner while playing.
+// The screen may show frames with slightly different timing. Added frames are not counted: Lossless Scaling's are
+// presented by another process, NVIDIA Smooth Motion's are left out (above). Recorded every frame; drawn in the menu and, with [menu] frame_graph=1, in a screen corner while playing.
 static const int kFt = 4096;                 // over 8 s at 500 fps; the graph and its numbers use the last 5 s
 static const float kFtWindow = 5000.0f;
 static const float kFtBreak = 2000.0f;       // no frame for this long: start again (one pause must not distort the next 5 s)
@@ -1163,7 +1412,7 @@ static void RecordFrameTime()
 }
 
 struct FtStats { int n; float avg, low1, longest, ymax; int hitches; };
-static FtStats g_ftStats{};                  // of the last graph drawn (the menu's Status line shows its average)
+static FtStats g_ftStats{};                  // the frame rate on top of the menu and below the graph
 // The frames of the last `windowMs` (plus the one that crosses it), oldest first, into out[]; returns how many.
 static int FrameWindow(float* out, float windowMs)
 {
@@ -1205,17 +1454,18 @@ static FtStats DrawFrameGraph(float w, float h, bool numbers)
     dl->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGuiCol_FrameBg));
     dl->PushClipRect(p0, p1, true);
     const ImU32 dim = ImGui::GetColorU32(ImGuiCol_Text, 0.65f);
-    if (n < 2 || st.ymax <= 0) dl->AddText(ImVec2(p0.x + 4 * t, p0.y + 2 * t), dim, "measuring...");
+    if (n < 2 || st.ymax <= 0) dl->AddText(ImVec2(p0.x + 4 * t, p0.y + 2 * t), dim, T("measuring..."));
     else {
         const float sx = w / kFtWindow, sy = h / st.ymax;
         auto Y = [&](float ms) { return p1.y - (ms > st.ymax ? st.ymax : ms) * sy; };
         const float autoT = AutoRes_TargetFps();              // 0 while automatic resolution is off
         const float target = autoT > 0 ? autoT : (float)Overlay_FpsLimit();
         const ImU32 yel = g_themeApplied == 1 ? IM_COL32(170, 105, 0, 255) : IM_COL32(240, 200, 60, 255); // darker on the light theme
-        if (target > 0 && 1000.0f / target < st.ymax) {
-            const float ty = Y(1000.0f / target);
+        const float drawn = target / Overlay_FramesShown();  // Smooth Motion: the target is for the frames shown
+        if (target > 0 && 1000.0f / drawn < st.ymax) {
+            const float ty = Y(1000.0f / drawn);
             dl->AddLine(ImVec2(p0.x, ty), ImVec2(p1.x, ty), (yel & ~IM_COL32_A_MASK) | (110u << IM_COL32_A_SHIFT), 4 * t); // under the frame line, wide enough to show beside it
-            char tl[40]; snprintf(tl, sizeof(tl), autoT > 0 ? "target %.0f fps" : "limit %.0f fps", target);
+            char tl[160]; snprintf(tl, sizeof(tl), autoT > 0 ? TF("target %.0f fps") : TF("limit %.0f fps"), target);
             const ImVec2 ts = ImGui::CalcTextSize(tl);
             const float ly = ty - ts.y - 3 * t >= p0.y ? ty - ts.y - 3 * t : ty + 3 * t;
             dl->AddText(ImVec2(p1.x - ts.x - 4 * t, ly), yel, tl);
@@ -1228,99 +1478,121 @@ static FtStats DrawFrameGraph(float w, float h, bool numbers)
             if (f[i] > 2 * st.avg) dl->AddLine(ImVec2(x, p1.y), pts[i], red, 2 * t);
         }
         dl->AddPolyline(pts, n, line, ImDrawFlags_None, 1.5f * t);
-        char lbl[32]; snprintf(lbl, sizeof(lbl), "%.0f ms", st.ymax);
+        char lbl[64]; snprintf(lbl, sizeof(lbl), TF("%.0f ms"), st.ymax);
         dl->AddText(ImVec2(p0.x + 3 * t, p0.y + 1 * t), dim, lbl);
     }
     dl->PopClipRect();
+    if (numbers && Overlay_FramesShown() > 1)
+        ImGui::Text(TF("Smooth Motion is on: the game draws %.0f fps, about %.0f are shown. Below: the game's own frames."), st.avg > 0 ? 1000 / st.avg : 0,
+                    st.avg > 0 ? 1000 / st.avg * Overlay_FramesShown() : 0);
     if (numbers)
-        ImGui::Text("%.0f fps average   1%% low %.0f fps   longest %.1f ms   hitches %d", st.avg > 0 ? 1000 / st.avg : 0, st.low1, st.longest, st.hitches);
+        ImGui::Text(TF("%.0f fps average   1%% low %.0f fps   longest %.1f ms   hitches %d"), st.avg > 0 ? 1000 / st.avg : 0, st.low1, st.longest, st.hitches);
     return st;
 }
 
-static void DrawMenu(const HookStatus& hs)
-{
-    const float s = g_scale;
-    ImGui::SetNextWindowPos(ImVec2(40 * s, 40 * s), ImGuiCond_Appearing);
-    // The menu always stays whole on the screen, on any display and at any text size: never larger than the screen
-    // (what does not fit scrolls, both ways), and moved back inside it every frame (dragged off, resolution changed).
-    const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    const float edge = 8 * g_baseScale;
-    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(disp.x - 2 * edge > 1 ? disp.x - 2 * edge : 1, disp.y - 2 * edge > 1 ? disp.y - 2 * edge : 1));
-    ImGui::SetNextWindowBgAlpha(g_themeApplied == 3 ? 1.0f : 0.92f); // high contrast: nothing of the game shows through
-    bool open = true;
-    ImGui::Begin("relink_hook  -  upscaling", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-                                                     ImGuiWindowFlags_HorizontalScrollbar);
-    {
-        const ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
-        const float maxX = disp.x - sz.x - edge, maxY = disp.y - sz.y - edge;
-        ImVec2 q(p.x > maxX ? maxX : p.x, p.y > maxY ? maxY : p.y);
-        if (q.x < edge) q.x = edge;
-        if (q.y < edge) q.y = edge;
-        if (q.x != p.x || q.y != p.y) {
-            ImGui::SetWindowPos(q);
-            static int n = 0;
-            if (n++ < 5) Log("overlay: menu %.0fx%.0f at (%.0f, %.0f) moved back inside the %.0fx%.0f screen to (%.0f, %.0f)",
-                             sz.x, sz.y, p.x, p.y, disp.x, disp.y, q.x, q.y);
-        }
-    }
-    bool changed = false;
-    const bool nvidia = wcsstr(hs.adapter, L"NVIDIA") != nullptr;
-
-    ImGui::SeparatorText("Anti-aliasing / upscaler");
-    const unsigned vendor = Hook_AdapterVendor();
-    changed |= ImGui::RadioButton("Automatic (recommended)", &g_set.upscaler, kUpAuto);
-    Help("Picks the best choice for your PC: NVIDIA DLSS on NVIDIA RTX graphics cards, otherwise AMD FSR. "
-         "Pick this if you are not sure.");
-    changed |= ImGui::RadioButton("NVIDIA DLSS", &g_set.upscaler, kUpDLSS);
-    Help("NVIDIA's AI upscaler. The game draws fewer pixels and DLSS rebuilds a sharp, stable picture, "
-         "so you get more frames per second with little or no loss in quality. Needs an NVIDIA RTX graphics card.");
-    changed |= ImGui::RadioButton("AMD FSR", &g_set.upscaler, kUpFSR);
-    Help("AMD's upscaler. Works on almost any graphics card (AMD, NVIDIA or Intel). "
-         "On recent AMD Radeon cards AMD's driver can switch to FSR 4, which looks better.");
-    changed |= ImGui::RadioButton("Intel XeSS", &g_set.upscaler, kUpXeSS);
-    Help("Intel's AI upscaler. Works on most graphics cards from the last few years (Intel, NVIDIA or AMD). "
+// ================================================================ the menu
+// What is running, the frame rate and any warning stay on top; everything else is on four tabs. The Picture tab shows the
+// few settings most people need, the rest of the picture settings are under "Advanced picture options".
+struct UpChoice { int value; const char* name; const char* help; };
+static const UpChoice kUpChoices[] = {
+    { kUpAuto, N_("Automatic (recommended)"),
+      N_("Picks the best choice for your PC: NVIDIA DLSS on NVIDIA RTX graphics cards, otherwise AMD FSR. "
+         "Pick this if you are not sure.") },
+    { kUpDLSS, N_("NVIDIA DLSS"),
+      N_("NVIDIA's AI upscaler. The game draws fewer pixels and DLSS rebuilds a sharp, stable picture, "
+         "so you get more frames per second with little or no loss in quality. Needs an NVIDIA RTX graphics card.") },
+    { kUpFSR, N_("AMD FSR"),
+      N_("AMD's upscaler. Works on almost any graphics card (AMD, NVIDIA or Intel). "
+         "On recent AMD Radeon cards AMD's driver can switch to FSR 4, which looks better.") },
+    { kUpXeSS, N_("Intel XeSS"),
+      N_("Intel's AI upscaler. Works on most graphics cards from the last few years (Intel, NVIDIA or AMD). "
          "Another alternative to FSR: try both and keep the one you like.\n\n"
          "Tested on an NVIDIA card only. On AMD and Intel cards it is experimental and not tested. "
-         "Not available on Steam Deck / Linux.");
-    if (vendor && vendor != 0x10DE) { ImGui::SameLine(); Experimental(); }
-    changed |= ImGui::RadioButton("Game TAA (built in)", &g_set.upscaler, kUpGameTAA);
-    Help("The game's own anti-aliasing, exactly as in the original game. "
-         "Use it to compare, or if the other options give you problems.");
-    changed |= ImGui::RadioButton("Off (no anti-aliasing)", &g_set.upscaler, kUpOff);
-    Help("No anti-aliasing at all: the sharpest but most jagged and flickering picture. Mainly useful for comparisons.");
-    const bool autoSel = g_set.upscaler == kUpAuto;
-    const int shown = autoSel ? AutoPick() : g_set.upscaler; // Automatic shows the settings of what it picked
-    if (autoSel) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", shown == kUpDLSS ? "Automatic: using NVIDIA DLSS"
-        : shown == kUpFSR ? "Automatic: using AMD FSR" : "Automatic: DLSS and FSR are not available here - game TAA at native resolution");
+         "Not available on Steam Deck / Linux.") },
+    { kUpGameTAA, N_("Game TAA (built in)"),
+      N_("The game's own anti-aliasing, exactly as in the original game. "
+         "Use it to compare, or if the other options give you problems.") },
+    { kUpOff, N_("Off (no anti-aliasing)"),
+      N_("No anti-aliasing at all: the sharpest but most jagged and flickering picture. Mainly useful for comparisons.") },
+};
 
-    static const char* const kModeHelp =
-        "How many pixels the game draws before upscaling, as a share of your screen resolution. "
-        "Lower = more frames per second but a softer picture.\n\n"
-        "DLAA / Native AA draw at full resolution and only smooth jagged edges: the best picture, no speed gain. "
-        "Quality is a good balance. At 4K, Performance still looks good.";
-    static const char* const kScaleHelp = "Your own render resolution, in percent of your screen resolution per side (100% = native).";
-    static const char* const kSharpHelp =
-        "Makes the picture crisper. Too much looks grainy or puts bright outlines on edges. 0 = off; 20 to 50% is a good start.";
+// One list instead of six rows; pointing at an entry explains it.
+static bool DrawUpscalerChoice(float s, int shown, unsigned vendor)
+{
+    bool changed = false;
+    const UpChoice* cur = &kUpChoices[0];
+    float w = 320 * s;
+    for (const UpChoice& c : kUpChoices) {
+        if (c.value == g_set.upscaler) cur = &c;
+        const float x = ImGui::CalcTextSize(T(c.name)).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x;
+        if (x > w) w = x;
+    }
+    const char* preview = T(cur->name);
+    if (cur->value == kUpAuto && shown == kUpDLSS) preview = T("Automatic: using NVIDIA DLSS");
+    if (cur->value == kUpAuto && shown == kUpFSR) preview = T("Automatic: using AMD FSR");
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::BeginCombo(TL("Upscaler"), preview, ImGuiComboFlags_HeightLarge)) {
+        for (const UpChoice& c : kUpChoices) {
+            const bool sel = c.value == g_set.upscaler;
+            if (ImGui::Selectable(TL(c.name), sel) && !sel) { g_set.upscaler = c.value; changed = true; }
+            if (sel) ImGui::SetItemDefaultFocus();
+            Tip(c.help, ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip));
+            if (c.value == kUpXeSS && vendor && vendor != 0x10DE) { ImGui::SameLine(); Experimental(); }
+        }
+        ImGui::EndCombo();
+    }
+    Help(cur->help);
+    return changed;
+}
+
+// Top of the menu, on every tab: the running upscaler's own status line, the frame rate, and what is wrong with the
+// upscaling, if anything. Notes about the menu key and the language are on the Menu / Language tab.
+static void DrawNow(const HookStatus& hs, int shown, unsigned vendor)
+{
+    if (hs.buildRejected) Red("Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update.");
+    if (hs.wrapped) {
+        ImGui::TextColored(Bad(), TF("%ls wraps the game's DirectX 11: DLSS / FSR are off, the game's own anti-aliasing stays."), hs.wrapper);
+        Dim("To use DLSS / FSR, remove it from the game folder (ReShade: dxgi.dll / d3d11.dll and ReShade.ini).");
+    }
+    char st[220] = ""; bool bad = false;
+    if (shown == kUpDLSS) { Dlss_GetStatus(st, 200); bad = Dlss_Failed(); }
+    else if (shown == kUpFSR) { Fsr_GetStatus(st, sizeof(st)); bad = Fsr_Failed(); }
+    else if (shown == kUpXeSS) { Xess_GetStatus(st, sizeof(st)); bad = Xess_Failed() || strstr(st, "not supported"); } // a refused render scale is no failed state
+#ifdef RELINK_DEV
+    { static int was = -1; const int now = hs.buildRejected || hs.wrapped ? 2 : bad; // for test/run_lang.ps1
+      if (now != was) { Log("menu status: %s", now == 2 ? "off" : now ? "failure" : "fine"); was = now; } }
+#endif
+    if (hs.buildRejected || hs.wrapped) {} // no upscaler runs, and the red line above says why
+    else if (st[0]) {
+        ImGui::TextColored(bad ? Bad() : Good(), "%s", TStatus(st).c_str());
+        if (bad) {
+            ImGui::TextUnformatted(T("The game's own anti-aliasing is used instead."));
+            if (g_set.upscaler != kUpAuto) ImGui::TextUnformatted(T("What to do: on the Picture tab, set Upscaler to Automatic (recommended)."));
+        }
+        if (shown == kUpDLSS && vendor && vendor != 0x10DE) Red("No NVIDIA GPU detected: DLSS will not be available.");
+    }
+    else if (g_set.upscaler == kUpAuto) ImGui::TextColored(Good(), "%s", T("Automatic: DLSS and FSR are not available here - game TAA at native resolution"));
+    else ImGui::TextColored(Good(), "%s", T(shown == kUpGameTAA ? "Game TAA (built in)" : "Off (no anti-aliasing)"));
+    {   static float f[kFt]; g_ftStats = FrameStats(f, FrameWindow(f, kFtWindow)); }
+    ImGui::Text(TF("%.0f fps  (%.2f ms per frame, last 5 seconds)"), g_ftStats.avg > 0 ? 1000 / g_ftStats.avg : 0.0f, g_ftStats.avg);
+    const float up = Hook_UpscalerGpuMs();
+    if (up > 0 && (Overlay_Upscaler() == kUpDLSS || Overlay_Upscaler() == kUpFSR || Overlay_Upscaler() == kUpXeSS)) { ImGui::SameLine(); ImGui::TextDisabled(TF("  upscaler: %.2f ms GPU"), up); }
+    if (Overlay_FramesShown() > 1) ImGui::Text(TF("Smooth Motion: about %.0f fps shown"), g_ftStats.avg > 0 ? 1000 / g_ftStats.avg * Overlay_FramesShown() : 0);
+}
+
+static bool DrawAdvancedPicture(float s, int shown, unsigned vendor)
+{
+    bool changed = false;
     if (shown == kUpDLSS) {
-        ImGui::SeparatorText("DLSS");
-        static const char* const modes[] = { "DLAA (100%)", "Quality (66.7%)", "Balanced (58%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
-        ImGui::BeginDisabled(g_set.autoRes != 0);
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::Combo("Mode", &g_set.dlssMode, modes, kDlssModeCount);
-        Help(kModeHelp);
-        if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.customPct, 33, 100, "%d%%"); Help(kScaleHelp); }
-        ImGui::EndDisabled();
-        changed |= DrawAutoRes(s);
         // DLSS model families (DLSS SDK 310.9.16, nvsdk_ngx_defs.h): CNN = presets E/F, Transformer = K/J,
         // Transformer 2 = M/L. g_set.preset indexes kPresetKeys { default, K, J, L, M, F, E } (ini unchanged).
         static const int kModelOf[7] = { 0, 2, 2, 3, 3, 1, 1 };
         static const int kVariant[4][2] = { { 0, 0 }, { 6, 5 }, { 1, 2 }, { 4, 3 } }; // [model][0] = recommended preset
-        static const char* const models[] = { "Automatic (NVIDIA's choice)", "CNN (older)", "Transformer (DLSS 4)", "Transformer 2 (DLSS 4.5)" };
-        static const char* const variants[4][2] = { { "", "" }, { "E", "F (NVIDIA plans to remove it)" },
-            { "K (NVIDIA recommends it)", "J" }, { "M", "L" } };
+        static const char* const models[] = { N_("Automatic (NVIDIA's choice)"), N_("CNN (older)"), N_("Transformer (DLSS 4)"), N_("Transformer 2 (DLSS 4.5)") };
+        static const char* const variants[4][2] = { { "", "" }, { "E", N_("F (NVIDIA plans to remove it)") },
+            { N_("K (NVIDIA recommends it)"), "J" }, { "M", "L" } };
         int model = kModelOf[Clamp(g_set.preset, 0, 6)];
-        ImGui::SetNextItemWidth(320 * s);
-        if (ImGui::Combo("Model", &model, models, 4)) { g_set.preset = kVariant[model][0]; changed = true; }
+        if (ComboT("Model", &model, models, 4, 320 * s)) { g_set.preset = kVariant[model][0]; changed = true; }
         // Model facts from NVIDIA's DLSS Programming Guide (SDK, revision 310.6.0, section on presets); costs measured
         // on the test PC (docs/DEVELOPMENT.md). Image quality between the models was not judged: no claims about it here.
         Help("Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
@@ -1336,63 +1608,35 @@ static void DrawMenu(const HookStatus& hs)
              "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice.");
         if (model) {
             int v = g_set.preset == kVariant[model][1] ? 1 : 0;
-            ImGui::SetNextItemWidth(320 * s);
-            if (ImGui::Combo("Preset", &v, variants[model], 2)) { g_set.preset = kVariant[model][v]; changed = true; }
+            if (ComboT("Preset", &v, variants[model], 2, 320 * s)) { g_set.preset = kVariant[model][v]; changed = true; }
             Help("A variant of the model above. Keep the first one unless you want to compare.\n\n"
                  "NVIDIA's DLSS guide: J is similar to K, with slightly less ghosting but more flicker; NVIDIA recommends K. "
                  "M and L are NVIDIA's defaults for Performance and Ultra Performance; L costs more. "
                  "NVIDIA plans to remove preset F.");
         }
-        if (const int drv = Dlss_DriverOverridePreset()) {
-            const char* fam = drv == 5 || drv == 6 ? "CNN" : drv == 10 || drv == 11 ? "Transformer" : drv == 12 || drv == 13 ? "Transformer 2" : "unknown model";
-            ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1), "The NVIDIA app overrides this: it forces %s, preset %c.", fam, drv >= 1 && drv <= 26 ? 'A' + drv - 1 : '?');
-            Help("A DLSS override is set in the NVIDIA app (\"DLSS Override - Model presets\"), so the driver uses its own "
-                 "model instead of the one chosen here.\n\n"
-                 "To choose the model here, open the NVIDIA app, go to Graphics, and set that override back to its default, "
-                 "in the global settings or for this game. Then restart the game.");
-        }
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt("Sharpening##dlss", &g_set.dlssSharpPct, 0, 100, g_set.dlssSharpPct ? "%d%%" : "off");
-        Help(kSharpHelp);
-        char st[200]; Dlss_GetStatus(st, sizeof(st));
-        const bool bad = strstr(st, "failed") || strstr(st, "not available") || strstr(st, "required");
-        ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
-        if (bad) ImGui::TextDisabled("Falling back to the game's TAA upscaler at this render resolution.");
-        changed |= DrawCalibration(s);
-        if (!nvidia) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "No NVIDIA GPU detected: DLSS will not be available.");
+        changed |= DrawMovingSharp(s);
     } else if (shown == kUpFSR) {
-        ImGui::SeparatorText("FSR");
-        static const char* const modes[] = { "Native AA (100%)", "Quality (66.7%)", "Balanced (58.8%)", "Performance (50%)", "Ultra Performance (33.3%)", "Custom" };
-        ImGui::BeginDisabled(g_set.autoRes != 0);
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::Combo("Mode", &g_set.fsrMode, modes, kDlssModeCount);
-        Help(kModeHelp);
-        if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.fsrCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
-        ImGui::EndDisabled();
-        changed |= DrawAutoRes(s);
-        static const char* const backends[] = { "Automatic", "AMD runtime (DirectX 12)", "Built-in (DirectX 11, experimental)" };
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::Combo("Backend", &g_set.fsrBackend, backends, 3);
+        static const char* const backends[] = { N_("Automatic"), N_("AMD runtime (DirectX 12)"), N_("Built-in (DirectX 11, experimental)") };
+        changed |= ComboT("Backend", &g_set.fsrBackend, backends, 3, 320 * s);
         Help("Leave this on Automatic.\n\n"
              "AMD runtime: AMD's official FSR, including FSR 4 on Radeon cards that support it.\n"
              "Built-in: a copy of FSR 3.1.4 inside the mod, for Steam Deck / Linux, where AMD's runtime cannot run. "
              "Tested on Windows only: on Steam Deck / Linux it is experimental and not tested.");
-        const char* names[17]; names[0] = "Auto (newest for this GPU)";
+        const char* names[17]; names[0] = T("Auto (newest for this GPU)");
         int n = 1 + Fsr_GetVersions(names + 1, 16), cur = 0;
         if (n > 1) { // versions exist only for the AMD runtime
             for (int i = 1; i < n; ++i) if (!_stricmp(names[i], g_set.fsrVersion)) cur = i;
             ImGui::SetNextItemWidth(320 * s);
-            if (ImGui::Combo("Version", &cur, names, n)) {
+            if (ImGui::Combo(TL("Version"), &cur, names, n)) {
                 strncpy_s(g_set.fsrVersion, cur ? names[cur] : "auto", _TRUNCATE); changed = true;
             }
             Help("Which FSR version AMD's runtime uses. Auto picks the newest one your graphics card supports.");
         }
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt("Sharpening", &g_set.fsrSharpPct, 0, 100, g_set.fsrSharpPct ? "%d%%" : "off");
-        Help(kSharpHelp);
-        {   static const char* const ghost[] = { "Off (AMD's default)", "Low", "Medium", "High" };
-            ImGui::SetNextItemWidth(320 * s);
-            changed |= ImGui::Combo("Reduce ghosting", &g_set.fsrGhost, ghost, 4);
+        if (Fsr_BuiltinActive()) { Experimental(); Dim("Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck."); }
+        else if (n > 1 && vendor != 0x1002) { Experimental(); Dim("FSR 4 is used automatically on AMD GPUs whose driver offers it."); } // AMD: on the Picture tab
+        changed |= DrawMovingSharp(s);
+        {   static const char* const ghost[] = { N_("Off (AMD's default)"), N_("Low"), N_("Medium"), N_("High") };
+            changed |= ComboT("Reduce ghosting", &g_set.fsrGhost, ghost, 4, 320 * s);
             Help("Makes FSR 3.1 react more strongly where it sees colours change between frames, so it keeps less of "
                  "older frames there (AMD's \"shading change scale\": Low 2x, Medium 4x, High 8x).\n\n"
                  "Try it if you see trails behind moving things.\n\n"
@@ -1403,159 +1647,281 @@ static void DrawMenu(const HookStatus& hs)
                  "this setting does not change them. Made for FSR 3.1; whether FSR 4 uses it is not tested.");
         }
         bool srgb = g_set.fsrSrgb != 0;
-        if (ImGui::Checkbox("Colour input is gamma-encoded (default on)", &srgb)) { g_set.fsrSrgb = srgb; changed = true; }
+        if (ImGui::Checkbox(TL("Colour input is gamma-encoded (default on)"), &srgb)) { g_set.fsrSrgb = srgb; changed = true; }
         Help("Technical setting: leave it on. Only turn it off if colours look wrong with FSR.");
-        char st[220]; Fsr_GetStatus(st, sizeof(st));
-        const bool bad = strstr(st, "failed") || strstr(st, "not ") || strstr(st, "needed") || strstr(st, "no FSR");
-        ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
-        if (bad) ImGui::TextDisabled("Falling back to the game's TAA upscaler at this render resolution.");
-        if (n > 1) { ImGui::TextDisabled("FSR 4 is used automatically on AMD GPUs whose driver offers it."); ImGui::SameLine(); Experimental(); }
-        else { ImGui::TextDisabled("Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck."); ImGui::SameLine(); Experimental(); }
-        changed |= DrawCalibration(s);
-    } else if (shown == kUpXeSS) {
-        ImGui::SeparatorText("XeSS");
-        static const char* const modes[] = { "Native AA (100%)", "Ultra Quality (66.7%)", "Quality (58.8%)", "Balanced (50%)", "Ultra Performance (33.3%)", "Custom" };
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::Combo("Mode", &g_set.xessMode, modes, kDlssModeCount);
-        Help("How many pixels the game draws before upscaling, as a share of your screen resolution. "
-             "Lower = more frames per second but a softer picture.\n\n"
-             "Intel names its modes differently from NVIDIA and AMD: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality, "
-             "and XeSS Balanced as many as DLSS / FSR Performance.");
-        if (g_set.xessMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt("Render scale", &g_set.xessCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt("Sharpening##xess", &g_set.xessSharpPct, 0, 100, g_set.xessSharpPct ? "%d%%" : "off");
-        Help(kSharpHelp);
-        char st[220]; Xess_GetStatus(st, sizeof(st));
-        const bool bad = strstr(st, "failed") || strstr(st, "not ") || strstr(st, "needs") || strstr(st, "could not");
-        ImGui::TextColored(bad ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.5f, 0.9f, 0.5f, 1), "%s", st);
-        if (bad) ImGui::TextDisabled("Falling back to the game's TAA upscaler at this render resolution.");
-        if (vendor && vendor != 0x10DE) { ImGui::TextDisabled("XeSS on this graphics card:"); ImGui::SameLine(); Experimental(); }
-        changed |= DrawCalibration(s);
-    } else if (autoSel) {
-        // Automatic fell back to the game's TAA at native resolution: nothing to set
-    } else if (g_set.upscaler == kUpGameTAA) {
-        ImGui::SeparatorText("Game TAA");
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt("Render scale", &g_set.taaPct, 33, 100, "%d%%");
-        Help("100% = native resolution. Lower draws fewer pixels and uses the game's own (simpler) upscaler: faster, but blurrier than DLSS / FSR / XeSS.");
-        ImGui::TextDisabled("100%% = native. Lower renders fewer pixels and uses the game's own upscaler.");
-    } else {
-        ImGui::SeparatorText("Off");
-        ImGui::TextDisabled("Native resolution, the TAA pass is replaced by a plain copy (aliased image).");
-        if (hs.taaDraws && !hs.offActive) ImGui::TextDisabled("(waiting for the render resolution to return to native)");
-    }
-
-    ImGui::SeparatorText("Texture detail");
+    } else if (shown == kUpXeSS) changed |= DrawMovingSharp(s);
     if (g_set.upscaler != kUpOff) {
         bool mb = g_set.mipBias != 0;
-        if (ImGui::Checkbox("Keep native texture detail at lower render scales (mip bias)", &mb)) { g_set.mipBias = mb; changed = true; }
+        if (ImGui::Checkbox(TL("Keep native texture detail at lower render scales (mip bias)"), &mb)) { g_set.mipBias = mb; changed = true; }
         Help("When the game draws fewer pixels than your screen has, it would also use blurrier versions of its textures. "
              "This keeps textures as detailed as at full resolution. Recommended: on. It has no effect at 100% / DLAA / Native AA.");
         if (mb) {
             ImGui::SetNextItemWidth(320 * s);
-            changed |= ImGui::SliderFloat("Extra bias", &g_set.mipBiasOffset, -1.0f, 1.0f, "%+.2f");
+            changed |= ImGui::SliderFloat(TL("Extra bias"), &g_set.mipBiasOffset, -1.0f, 1.0f, "%+.2f");
             Help("Fine-tunes the option above. Negative: even sharper textures, but fine patterns may shimmer. Positive: softer. 0 is recommended.");
-            ImGui::TextDisabled("0 = recommended. Negative: sharper textures, more shimmer. Positive: softer.");
             const float cur = Overlay_MipBias();
-            ImGui::TextDisabled(cur != 0.0f ? "Texture LOD bias now: %.2f" : "Texture LOD bias now: none (native render resolution)", cur);
+            ImGui::TextDisabled(cur != 0.0f ? TF("Texture LOD bias now: %.2f") : TF("Texture LOD bias now: none (native render resolution)"), cur);
         }
+    }
+    if (shown == kUpDLSS || shown == kUpFSR || shown == kUpXeSS) changed |= DrawCalibration(s);
+    return changed;
+}
+
+static bool DrawPictureTab(float s, const HookStatus& hs, int shown, unsigned vendor)
+{
+    static const char* const kModeHelp =
+        N_("How many pixels the game draws before upscaling, as a share of your screen resolution. "
+        "Lower = more frames per second but a softer picture.\n\n"
+        "DLAA / Native AA draw at full resolution and only smooth jagged edges: the best picture, no speed gain. "
+        "Quality is a good balance. At 4K, Performance still looks good.");
+    static const char* const kScaleHelp =
+        N_("Your own render resolution, in percent of your screen resolution per side (100% = native).");
+    static const char* const kSharpHelp =
+        N_("Makes the picture crisper. Too much looks grainy or puts bright outlines on edges. 0 = off; 20 to 50% is a good start.");
+    bool changed = DrawUpscalerChoice(s, shown, vendor);
+    if (shown == kUpDLSS) {
+        static const char* const modes[] = { N_("DLAA (100%)"), N_("Quality (66.7%)"), N_("Balanced (58%)"), N_("Performance (50%)"), N_("Ultra Performance (33.3%)"), N_("Custom") };
+        ImGui::BeginDisabled(g_set.autoRes != 0);
+        changed |= ComboT("Quality level", &g_set.dlssMode, modes, kDlssModeCount, 320 * s);
+        Help(kModeHelp);
+        if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt(TL("Render scale"), &g_set.customPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        ImGui::EndDisabled();
+        if (g_set.autoRes) Dim("Automatic resolution is choosing this now.");
+        changed |= DrawAutoRes(s);
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt(TL("Sharpening##dlss"), &g_set.dlssSharpPct, 0, 100, g_set.dlssSharpPct ? "%d%%" : TF("off"));
+        Help(kSharpHelp);
+        if (const int drv = Dlss_DriverOverridePreset()) {
+            const char* fam = drv == 5 || drv == 6 ? "CNN" : drv == 10 || drv == 11 ? "Transformer" : drv == 12 || drv == 13 ? "Transformer 2" : T("unknown model");
+            ImGui::TextColored(Warn(), TF("The NVIDIA app overrides the DLSS model: it forces %s, preset %c."), fam, drv >= 1 && drv <= 26 ? 'A' + drv - 1 : '?');
+            Help("A DLSS override is set in the NVIDIA app (\"DLSS Override - Model presets\"), so the driver uses its own "
+                 "model instead of the one chosen under Advanced picture options.\n\n"
+                 "To choose the model here, open the NVIDIA app, go to Graphics, and set that override back to its default, "
+                 "in the global settings or for this game. Then restart the game.");
+        }
+    } else if (shown == kUpFSR) {
+        const char* ver[16];
+        if (vendor == 0x1002 && Fsr_GetVersions(ver, 16) > 0) { Experimental(); Dim("FSR 4 is used automatically on AMD GPUs whose driver offers it."); }
+        static const char* const modes[] = { N_("Native AA (100%)"), N_("Quality (66.7%)"), N_("Balanced (58.8%)"), N_("Performance (50%)"), N_("Ultra Performance (33.3%)"), N_("Custom") };
+        ImGui::BeginDisabled(g_set.autoRes != 0);
+        changed |= ComboT("Quality level", &g_set.fsrMode, modes, kDlssModeCount, 320 * s);
+        Help(kModeHelp);
+        if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt(TL("Render scale"), &g_set.fsrCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        ImGui::EndDisabled();
+        if (g_set.autoRes) Dim("Automatic resolution is choosing this now.");
+        changed |= DrawAutoRes(s);
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt(TL("Sharpening"), &g_set.fsrSharpPct, 0, 100, g_set.fsrSharpPct ? "%d%%" : TF("off"));
+        Help(kSharpHelp);
+    } else if (shown == kUpXeSS) {
+        static const char* const modes[] = { N_("Native AA (100%)"), N_("Ultra Quality (66.7%)"), N_("Quality (58.8%)"), N_("Balanced (50%)"), N_("Ultra Performance (33.3%)"), N_("Custom") };
+        if (vendor && vendor != 0x10DE) { Dim("XeSS on this graphics card:"); Experimental(); }
+        changed |= ComboT("Quality level", &g_set.xessMode, modes, kDlssModeCount, 320 * s);
+        Help("How many pixels the game draws before upscaling, as a share of your screen resolution. "
+             "Lower = more frames per second but a softer picture.\n\n"
+             "Intel names its modes differently from NVIDIA and AMD: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality, "
+             "and XeSS Balanced as many as DLSS / FSR Performance.");
+        if (g_set.xessMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt(TL("Render scale"), &g_set.xessCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt(TL("Sharpening##xess"), &g_set.xessSharpPct, 0, 100, g_set.xessSharpPct ? "%d%%" : TF("off"));
+        Help(kSharpHelp);
+    } else if (g_set.upscaler == kUpGameTAA) {
+        ImGui::SetNextItemWidth(320 * s);
+        changed |= ImGui::SliderInt(TL("Render scale"), &g_set.taaPct, 33, 100, "%d%%");
+        Help("100% = native resolution. Lower draws fewer pixels and uses the game's own (simpler) upscaler: faster, but blurrier than DLSS / FSR / XeSS.");
+    } else if (g_set.upscaler == kUpOff) {
+        Dim("Native resolution, the TAA pass is replaced by a plain copy (aliased image).");
+        if (hs.taaDraws && !hs.offActive) Dim("(waiting for the render resolution to return to native)");
     }
     {
         bool af = g_set.af16 != 0;
-        if (ImGui::Checkbox("16x anisotropic filtering", &af)) { g_set.af16 = af; changed = true; }
+        if (ImGui::Checkbox(TL("Sharper floors and walls (16x anisotropic filtering)"), &af)) { g_set.af16 = af; changed = true; }
         Help("Keeps textures sharp on surfaces seen at a shallow angle, such as floors, roads and walls in the distance. "
              "The game uses 2x to 8x; this raises it to 16x. Very small performance cost.");
     }
-    ImGui::SeparatorText("Frame rate and latency");
-    {
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt("Frame rate limit", &g_set.fpsLimit, 0, 500, g_set.fpsLimit ? "%d fps" : "off");
-        Help("Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) "
-             "gives smoother motion and less input delay. Off = no cap.");
-        if (vendor == 0x10DE) {
-            static const char* const modes[] = { "Off", "On", "On + Boost" };
-            ImGui::SetNextItemWidth(320 * s);
-            changed |= ImGui::Combo("NVIDIA Reflex", &g_set.reflex, modes, 3);
-            Help("Shortens the delay between pressing a button and seeing it happen on screen. On is recommended. "
-                 "On + Boost also keeps the graphics card's clock speed up: slightly lower delay, more power use.");
-            if (!Latency_ReflexAvailable()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Reflex is not available with this driver (see relink_hook.log).");
-        } else if (vendor == 0x1002) {
-            bool al = g_set.antiLag2 != 0;
-            if (ImGui::Checkbox("AMD Anti-Lag 2", &al)) { g_set.antiLag2 = al; changed = true; }
-            Help("AMD's version of NVIDIA Reflex: shortens the delay between pressing a button and seeing it on screen. "
-                 "Needs a Radeon RX 5000 or newer with a current driver.\n\nExperimental: not tested on such a card yet.");
-            ImGui::SameLine(); Experimental();
-            if (!Latency_AntiLag2Available()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Anti-Lag 2 is not available with this GPU or driver (see relink_hook.log).");
-        }
-        char st[200]; Latency_GetStatus(st, sizeof(st));
-        ImGui::TextDisabled("Now: %s", st);
-        ImGui::TextDisabled("Lower input latency; a limit just below your monitor's refresh rate gives the smoothest pacing.");
-        ImGui::Text("Frame times, last 5 seconds"); Help(
-            "How long each frame took, newest on the right. Higher = slower. A flat line means the game sends out its frames at an even pace. "
-            "The number in the top-left corner is the top of the graph; the graph rescales itself.\n\n"
-            "Red: frames that took more than twice as long as the average (a hitch, often seen as a stutter). "
-            "Single hitches can happen when a scene loads or changes. Hitches: how many in the last 5 seconds.\n\n"
-            "1% low: 99 of every 100 frames came at least this fast. Longest: the slowest single frame. "
-            "ms = thousandths of a second.\n\n"
-            "Yellow line: shown only with this mod's frame rate limit or automatic resolution; it marks that frame rate.\n\n"
-            "Frames added by Lossless Scaling are not counted (it shows them from its own program), so other fps counters "
-            "may show a higher number. Frame generation inside the game (NVIDIA Smooth Motion) was not tested with the graph: "
-            "whether its frames are counted is not known.\n\n"
-            "A pause of more than 2 seconds without a new frame starts the graph again.");
-        DrawFrameGraph(560 * s, 90 * s, true);
-        bool fg = g_set.frameGraph != 0;
-        if (ImGui::Checkbox("Show the graph while playing", &fg)) { g_set.frameGraph = fg; changed = true; }
-        Help("Keeps a small copy of this graph in a corner of the screen while the menu is closed, to spot stutter while you play. "
-             "It is drawn every frame while it is shown, and it can show up in screenshots and video recordings.");
-        if (g_set.frameGraph) {
-            static const char* const corners[] = { "Top left", "Top right", "Bottom left", "Bottom right" };
-            ImGui::SameLine(); ImGui::SetNextItemWidth(160 * s);
-            changed |= ImGui::Combo("##corner", &g_set.frameGraphCorner, corners, 4);
+    if (g_set.upscaler != kUpOff) {
+        ImGui::Spacing();
+#ifdef RELINK_DEV
+        { static int adv = -1; wchar_t ev[4]; if (adv < 0) adv = DevEnv(L"RELINK_TEST_ADVANCED", ev, 4) && ev[0] == L'1'; if (adv) ImGui::SetNextItemOpen(true, ImGuiCond_Once); }
+#endif
+        if (ImGui::CollapsingHeader(TL("Advanced picture options"))) {
+            ImGui::Indent(12 * s);
+            changed |= DrawAdvancedPicture(s, shown, vendor);
+            ImGui::Unindent(12 * s);
         }
     }
-    if (ImGui::CollapsingHeader("Menu appearance")) {
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt("Text size", &g_set.menuTextPct, 75, 200, "%d%%");
-        Help("Makes the menu's text (and the whole menu) bigger or smaller. 100% is the normal size. Applies when you let go of the slider.");
-        static const char* const themes[] = { "Dark", "Light", "Classic", "High contrast" };
-        ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::Combo("Colours", &g_set.menuTheme, themes, 4);
-        Help("The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading.");
+    return changed;
+}
+
+static bool DrawPerformanceTab(float s, unsigned vendor)
+{
+    bool changed = false;
+    ImGui::SetNextItemWidth(320 * s);
+    changed |= ImGui::SliderInt(TL("Frame rate limit"), &g_set.fpsLimit, 0, 500, g_set.fpsLimit ? TF("%d fps") : TF("off"));
+    Help("Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) "
+         "gives smoother motion and less input delay. Off = no cap.\n\n"
+         "With NVIDIA Smooth Motion the limit counts the frames that are shown, including the added ones.");
+    if (vendor == 0x10DE) {
+        static const char* const modes[] = { N_("Off"), N_("On"), N_("On + Boost") };
+        changed |= ComboT("NVIDIA Reflex", &g_set.reflex, modes, 3, 320 * s, "Reflex");
+        Help("Shortens the delay between pressing a button and seeing it happen on screen. On is recommended. "
+             "On + Boost also keeps the graphics card's clock speed up: slightly lower delay, more power use.");
+        if (!Latency_ReflexAvailable()) Red("Reflex is not available with this driver (see relink_hook.log).");
+    } else if (vendor == 0x1002) {
+        bool al = g_set.antiLag2 != 0;
+        if (ImGui::Checkbox(TL("AMD Anti-Lag 2"), &al)) { g_set.antiLag2 = al; changed = true; }
+        Help("AMD's version of NVIDIA Reflex: shortens the delay between pressing a button and seeing it on screen. "
+             "Needs a Radeon RX 5000 or newer with a current driver.\n\nExperimental: not tested on such a card yet.");
+        ImGui::SameLine(); Experimental();
+        if (!Latency_AntiLag2Available()) Red("Anti-Lag 2 is not available with this GPU or driver (see relink_hook.log).");
     }
-    ImGui::SeparatorText("Status");
-    if (hs.buildOk) ImGui::Text("Render %d x %d  ->  output %d x %d", hs.renderW, hs.renderH, hs.outputW, hs.outputH);
-    else if (hs.buildRejected) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update.");
-    if (hs.wrapped) {
-        ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%ls wraps the game's DirectX 11: DLSS / FSR are off, the game's own anti-aliasing stays.", hs.wrapper);
-        ImGui::TextDisabled("To use DLSS / FSR, remove it from the game folder (ReShade: dxgi.dll / d3d11.dll and ReShade.ini).");
+    char st[200]; Latency_GetStatus(st, sizeof(st));
+    ImGui::TextDisabled(TF("Now: %s"), TStatus(st).c_str());
+    ImGui::Spacing();
+    ImGui::TextUnformatted(T("Frame times, last 5 seconds")); Help(
+        "How long each frame took, newest on the right. Higher = slower. A flat line means the game sends out its frames at an even pace. "
+        "The number in the top-left corner is the top of the graph; the graph rescales itself.\n\n"
+        "Red: frames that took more than twice as long as the average (a hitch, often seen as a stutter). "
+        "Single hitches can happen when a scene loads or changes. Hitches: how many in the last 5 seconds.\n\n"
+        "1% low: 99 of every 100 frames came at least this fast. Longest: the slowest single frame. "
+        "ms = thousandths of a second.\n\n"
+        "Yellow line: shown only with this mod's frame rate limit or automatic resolution; it marks that frame rate.\n\n"
+        "Frames added by Lossless Scaling are not counted (it shows them from its own program), so other fps counters "
+        "may show a higher number. With NVIDIA Smooth Motion the graph shows the frames the game itself draws; the text "
+        "below it says how many are shown.\n\n"
+        "A pause of more than 2 seconds without a new frame starts the graph again.");
+    DrawFrameGraph(560 * s, 90 * s, true);
+    bool fg = g_set.frameGraph != 0;
+    if (ImGui::Checkbox(TL("Show the graph while playing"), &fg)) { g_set.frameGraph = fg; changed = true; }
+    Help("Keeps a small copy of this graph in a corner of the screen while the menu is closed, to spot stutter while you play. "
+         "It is drawn every frame while it is shown, and it can show up in screenshots and video recordings.");
+    if (g_set.frameGraph) {
+        static const char* const corners[] = { N_("Top left"), N_("Top right"), N_("Bottom left"), N_("Bottom right") };
+        ImGui::SameLine(); changed |= ComboT("##corner", &g_set.frameGraphCorner, corners, 4, 160 * s);
     }
-    else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), "%ls detected: DLSS / FSR run underneath it.", hs.under);
-    if (g_menuKeyNote[0]) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_menuKeyNote);
-    if (!hs.buildOk && !hs.buildRejected && !hs.wrapped) ImGui::TextDisabled("Engine sizes not available yet.");
-    if (hs.adapter[0]) ImGui::Text("GPU: %ls", hs.adapter);
-    ImGui::Text("%.0f fps  (%.2f ms per frame, last 5 seconds)", g_ftStats.avg > 0 ? 1000 / g_ftStats.avg : 0.0f, g_ftStats.avg);
-    { const float up = Hook_UpscalerGpuMs();
-      if (up > 0 && (Overlay_Upscaler() == kUpDLSS || Overlay_Upscaler() == kUpFSR || Overlay_Upscaler() == kUpXeSS)) { ImGui::SameLine(); ImGui::TextDisabled("  upscaler: %.2f ms GPU", up); } }
-    ImGui::TextDisabled("%s / Esc: close.  Settings are saved to relink_hook.ini (menu key: [menu] menu_key).", g_menuKeyLabel);
+    return changed;
+}
+
+static bool DrawMenuTab(float s)
+{
+    bool changed = DrawLanguage(s);
+    ImGui::SetNextItemWidth(320 * s);
+    changed |= ImGui::SliderInt(TL("Text size"), &g_set.menuTextPct, 75, 200, "%d%%");
+    Help("Makes the menu's text (and the whole menu) bigger or smaller. 100% is the normal size. Applies when you let go of the slider.");
+    static const char* const themes[] = { N_("Dark"), N_("Light"), N_("Classic"), N_("High contrast") };
+    changed |= ComboT("Colours", &g_set.menuTheme, themes, 4, 320 * s);
+    Help("The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading.");
+    ImGui::Spacing();
+    ImGui::TextDisabled(TF("Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."), MenuKeyText().c_str());
+    { const std::string note = MenuKeyNote(); if (!note.empty()) ImGui::TextColored(Warn(), "%s", note.c_str()); }
+    return changed;
+}
+
+static void DrawHelpTab(const HookStatus& hs)
+{
+    ImGui::TextUnformatted(T("Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."));
+    ImGui::Spacing();
+    Dim("Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report.");
     {   static char saved[MAX_PATH * 2] = ""; static bool failed = false;
-        if (ImGui::Button("Save a problem report")) { failed = !SaveReport(saved, sizeof(saved)); }
+        if (ImGui::Button(TL("Save a problem report"))) { failed = !SaveReport(saved, sizeof(saved)); }
         Help("Writes relink_hook_report.txt into the game folder: the mod's log of this and the previous session, "
              "your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
              "Your Windows user name and computer name are removed from it.\n\n"
              "If the game crashed, start it again and save the report then: it includes the session that crashed.");
-        if (failed) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Could not write the report (see relink_hook.log).");
+        if (failed) Red("Could not write the report (see relink_hook.log).");
         else if (saved[0]) {
-            ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "Saved: %s", saved);
-            if (!Hook_WineVersion()) { ImGui::SameLine(); if (ImGui::SmallButton("Show in folder")) ShowInExplorer(); }
+            ImGui::TextColored(Good(), TF("Saved: %s"), saved);
+            if (!Hook_WineVersion()) { ImGui::SameLine(); if (ImGui::SmallButton(TL("Show in folder"))) ShowInExplorer(); }
         }
     }
-    ImGui::TextDisabled("Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report.");
-    if (ImGui::CollapsingHeader("About")) {
-        ImGui::TextDisabled("relink_hook " RELINK_VERSION ": unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel.");
-        ImGui::TextDisabled("Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices)");
-        ImGui::TextDisabled("and Intel XeSS (Intel Corporation).");
-        ImGui::TextDisabled("Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download.");
+    ImGui::SeparatorText(T("Status"));
+    if (hs.buildOk) ImGui::Text(TF("Render %d x %d  ->  output %d x %d"), hs.renderW, hs.renderH, hs.outputW, hs.outputH);
+    else if (!hs.buildRejected && !hs.wrapped) Dim("Engine sizes not available yet.");
+    if (hs.adapter[0]) ImGui::Text(TF("GPU: %ls"), hs.adapter);
+    if (!hs.wrapped && hs.under[0]) ImGui::TextColored(Good(), TF("%ls detected: DLSS / FSR run underneath it."), hs.under);
+    ImGui::SeparatorText(T("About"));
+    ImGui::TextDisabled(TF("relink_hook %s: unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel."), RELINK_VERSION);
+    Dim("Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) and Intel XeSS (Intel Corporation).");
+    Dim("Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download.");
+}
+
+static void DrawMenu(const HookStatus& hs)
+{
+    const float s = g_scale;
+    // The menu always stays whole on the screen, on any display and at any text size: never larger than the screen
+    // (what does not fit scrolls, both ways), and moved back inside it every frame (dragged off, resolution changed).
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    ImVec2 at(40 * s, 40 * s);
+#ifdef RELINK_DEV
+    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_OFFSCREEN", ev, 4) && ev[0] == L'1') at = ImVec2(disp.x * 0.8f, disp.y * 0.8f); } // must be moved back
+#endif
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
+    const float edge = 8 * g_baseScale;
+    auto Inside = [&](ImVec2 p, ImVec2 sz) { // nearest place where the whole window is on the screen
+        const float maxX = disp.x - sz.x - edge, maxY = disp.y - sz.y - edge;
+        if (p.x > maxX) p.x = maxX;
+        if (p.y > maxY) p.y = maxY;
+        if (p.x < edge) p.x = edge;
+        if (p.y < edge) p.y = edge;
+        return p;
+    };
+    // Dragged past an edge: hold it there before Begin draws the frame (moving it afterwards tears frame and contents apart).
+    if (const ImGuiWindow* w = ImGui::FindWindowByName("Relink Upscaler")) {
+        const ImVec2 q = Inside(w->Pos, w->Size);
+        if (w->WasActive && (q.x != w->Pos.x || q.y != w->Pos.y)) ImGui::SetNextWindowPos(q);
     }
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(disp.x - 2 * edge > 1 ? disp.x - 2 * edge : 1, disp.y - 2 * edge > 1 ? disp.y - 2 * edge : 1));
+    ImGui::SetNextWindowBgAlpha(g_themeApplied == 3 ? 1.0f : 0.92f); // high contrast: nothing of the game shows through
+    bool open = true;
+    ImGui::Begin("Relink Upscaler", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+                                                     ImGuiWindowFlags_HorizontalScrollbar);
+    {   // first frame, or the menu has grown
+        const ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize(), q = Inside(p, sz);
+        if (q.x != p.x || q.y != p.y) {
+            ImGui::SetWindowPos(q);
+            static int n = 0;
+            if (n++ < 5) Log("overlay: menu %.0fx%.0f at (%.0f, %.0f) moved back inside the %.0fx%.0f screen to (%.0f, %.0f)",
+                             sz.x, sz.y, p.x, p.y, disp.x, disp.y, q.x, q.y);
+        }
+    }
+    const unsigned vendor = Hook_AdapterVendor();
+    const int shown = g_set.upscaler == kUpAuto ? AutoPick() : g_set.upscaler; // Automatic shows the settings of what it picked
+    // The same width on every tab; longer texts wrap instead of widening the menu.
+    const float width = 600 * s;
+    ImGui::Dummy(ImVec2(width, 0));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * s, 7 * s));
+    DrawNow(hs, shown, vendor);
+    ImGui::Spacing();
+    bool changed = false;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * s, 6 * s)); // larger tabs: easier to hit
+    const bool tabs = ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_DrawSelectedOverline);
+    ImGui::PopStyleVar();
+    if (tabs) {
+        int want = -1;
+#ifdef RELINK_DEV
+        { static int t = -2; wchar_t ev[4]; if (t == -2) t = DevEnv(L"RELINK_TEST_TAB", ev, 4) ? _wtoi(ev) : -1; want = t; t = -1; } // 0..3, once
+#endif
+        // The Menu tab always has the English word "Language" in its name: the way back from every language.
+        char menuTab[96]; snprintf(menuTab, sizeof(menuTab), "%s / Language###Menu", T("Menu"));
+        auto Tab = [&](int i, const char* label) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * s, 6 * s));
+            const bool on = ImGui::BeginTabItem(label, nullptr, want == i ? ImGuiTabItemFlags_SetSelected : 0);
+            ImGui::PopStyleVar();
+            if (on) ImGui::Spacing();
+            return on;
+        };
+        if (Tab(0, TL("Picture"))) { changed |= DrawPictureTab(s, hs, shown, vendor); ImGui::EndTabItem(); }
+        if (Tab(1, TL("Frame rate"))) { changed |= DrawPerformanceTab(s, vendor); ImGui::EndTabItem(); }
+        if (Tab(2, menuTab)) { changed |= DrawMenuTab(s); ImGui::EndTabItem(); }
+        if (Tab(3, TL("Help"))) { DrawHelpTab(hs); ImGui::EndTabItem(); }
+        ImGui::EndTabBar();
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled(TF("%s or Esc closes this menu. Your changes are saved by themselves."), MenuKeyText().c_str());
+    ImGui::PopStyleVar();
+    ImGui::PopTextWrapPos();
+    const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     ImGui::End();
 
     if (changed) {
@@ -1570,7 +1936,10 @@ static void DrawMenu(const HookStatus& hs)
         g_set.autoMinPct = Clamp(g_set.autoMinPct, 33, 100); g_set.autoMaxPct = Clamp(g_set.autoMaxPct, g_set.autoMinPct, 100);
         g_dirty = true; g_dirtyTick = GetTickCount64();
     }
-    if (!open || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) SetMenuOpen(false);
+    static bool busy = false; // last frame: a list was open, or a number was being typed
+    const bool wasBusy = busy;
+    if (!open || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !wasBusy)) SetMenuOpen(false);
+    busy = g_menuOpen && (popup || ImGui::GetIO().WantTextInput);
 }
 
 static void RenderOverlay(IDXGISwapChain* sc)
@@ -1582,7 +1951,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
     }
     if (sc != g_sc) return;
     ++g_presents;
-    RecordFrameTime();
+    if (g_fgFirst) RecordFrameTime();
     EnsureWndProc();
 
     // The menu key ([menu] menu_key, default Insert) toggles the menu (polled: works whatever the game does with its
@@ -1599,6 +1968,17 @@ static void RenderOverlay(IDXGISwapChain* sc)
             if (DevEnv(L"RELINK_TEST_PRESS", ev, 64))
                 for (wchar_t *ctx = nullptr, *t = wcstok_s(ev, L",", &ctx); t && nPresses < 8; t = wcstok_s(nullptr, L",", &ctx)) presses[nPresses++] = _wtoi(t);
         }
+        // RELINK_TEST_LANGSEQ=<present>:<code>[,...]: picks a language in the menu's list at those Present numbers;
+        // RELINK_TEST_REPORT=<present>: saves a problem report then
+        static wchar_t seq[256] = L""; static int reportAt = -1;
+        if (reportAt < 0) { wchar_t ev[16]; reportAt = DevEnv(L"RELINK_TEST_REPORT", ev, 16) ? _wtoi(ev) : 0; if (!DevEnv(L"RELINK_TEST_LANGSEQ", seq, 256)) seq[0] = 0; }
+        for (const wchar_t* p = seq; *p;) {
+            const int at = _wtoi(p); const wchar_t* c = wcschr(p, L':'); if (!c) break;
+            const size_t len = wcscspn(++c, L",");
+            if (at == g_presents && len < 12) { char code[12]; for (size_t k = 0; k <= len; ++k) code[k] = k < len ? (char)c[k] : 0; Log("test: language '%s' picked at present %d", code, g_presents); strcpy_s(g_set.language, code); g_langReload = g_dirty = true; g_dirtyTick = 0; }
+            p = c + len; if (*p) ++p;
+        }
+        if (reportAt && reportAt == g_presents) { static char shown[MAX_PATH * 2]; Log("test: problem report %s", SaveReport(shown, sizeof(shown)) ? "saved" : "NOT saved"); }
         for (int i = 0; i < nPresses; ++i) if (presses[i] == g_presents) { ins = true; Log("test: menu key (%s) pressed at present %d", g_menuKeyLabel, g_presents); }
     }
 #endif
@@ -1609,7 +1989,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
     if (!g_toastEnd && (hs.taaDraws || (hs.wrapped && g_presents > 30))) g_toastEnd = GetTickCount64() + 12000;
     bool toast = g_toastEnd && GetTickCount64() < g_toastEnd;
 
-    if (!ImGui::IsAnyItemActive()) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
+    if (!g_menuOpen || !ImGui::IsAnyItemActive()) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
     if (g_dirty && !g_menuOpen) SaveSettings();
     else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !ImGui::IsAnyItemActive()) SaveSettings();
 
@@ -1624,6 +2004,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
     io.MouseDrawCursor = g_menuOpen; // before the platform backend's NewFrame, which applies it
     // Menu closed (start-up note, frame graph): ImGui must not set the Windows cursor, or an arrow could appear over the game
     if (g_menuOpen) io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange; else io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+    LanguageBeforeFrame();
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     io.DisplaySize = ImVec2((float)g_bbW, (float)g_bbH); // lay out in backbuffer pixels
@@ -1636,10 +2017,10 @@ static void RenderOverlay(IDXGISwapChain* sc)
         ImGui::Begin("##toast", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
         ImGui::PushTextWrapPos(io.DisplaySize.x - 72 * g_scale); // wraps instead of running off a small screen
-        ImGui::Text("relink_hook loaded  -  press %s for upscaler settings", g_menuKeyLabel);
-        if (hs.wrapped) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), "%ls is active: DLSS / FSR are off (see the menu)", hs.wrapper);
-        else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), "%ls detected: DLSS / FSR run underneath it", hs.under);
-        if (g_menuKeyNote[0]) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_menuKeyNote);
+        ImGui::Text(TF("relink_hook loaded  -  press %s for upscaler settings"), MenuKeyText().c_str());
+        if (hs.wrapped) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), TF("%ls is active: DLSS / FSR are off (see the menu)"), hs.wrapper);
+        else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), TF("%ls detected: DLSS / FSR run underneath it"), hs.under);
+        { const std::string note = MenuKeyNote(); if (!note.empty()) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", note.c_str()); }
         ImGui::PopTextWrapPos();
         toastBottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
         ImGui::End();
@@ -1655,7 +2036,8 @@ static void RenderOverlay(IDXGISwapChain* sc)
         static bool logged = false;
         if (!logged) { logged = true; Log("overlay: frame-time graph shown while playing (%s)", kCornerKeys[c]); }
         const FtStats st = DrawFrameGraph(300 * g_scale, 60 * g_scale, false);
-        ImGui::Text("%.0f fps   1%% low %.0f fps   longest %.0f ms", st.avg > 0 ? 1000 / st.avg : 0, st.low1, st.longest);
+        ImGui::Text(TF("%.0f fps   1%% low %.0f fps   longest %.0f ms"), st.avg > 0 ? 1000 / st.avg : 0, st.low1, st.longest);
+        if (Overlay_FramesShown() > 1) ImGui::Text(TF("Smooth Motion: about %.0f fps shown"), st.avg > 0 ? 1000 / st.avg * Overlay_FramesShown() : 0);
         ImGui::End();
     }
     ImGui::Render();
@@ -1738,20 +2120,34 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT f
 {
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))ScOrig(sc, 8);
     if (!orig || t_present >= kMaxNest) return CycleStop("Present");
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { if (!g_sc || sc == g_sc) AutoResFrame(true); Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); } // nested: pass through only
-    ++t_present; HRESULT r = orig(sc, sync, flags); --t_present;
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) {
+        const bool ours = !g_sc || sc == g_sc;
+        if (ours) FgOnPresent();
+        if (ours && g_fgFirst) { StepTrace_Frame(); AutoResFrame(true); }
+        Hook_OnPresent(); RenderOverlay(sc);
+        if (ours && g_fgFirst) Latency_OnPresentStart();
+    } // nested: pass through only
+    HRESULT r; { STEP_TIME(kStPresent); ++t_present; r = orig(sc, sync, flags); --t_present; }
     // start of the game's next frame: only for the swapchain the menu draws on (another layer's own swapchain, or an
     // old one still presenting, must not be paced too) and only when the Present went through (a retried one is not a new frame)
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) { Latency_OnPresentDone(); AutoResFrame(false); }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); AutoResFrame(false); }
+    if (t_present == 0 && g_fgLayer && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc)) QueryPerformanceCounter(&g_fgDone);
     return r;
 }
 static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* pp)
 {
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*))ScOrig(sc, 22);
     if (!orig || t_present >= kMaxNest) return CycleStop("Present1");
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) { if (!g_sc || sc == g_sc) AutoResFrame(true); Hook_OnPresent(); RenderOverlay(sc); if (!g_sc || sc == g_sc) Latency_OnPresentStart(); }
-    ++t_present; HRESULT r = orig(sc, sync, flags, pp); --t_present;
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc)) { Latency_OnPresentDone(); AutoResFrame(false); }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) {
+        const bool ours = !g_sc || sc == g_sc;
+        if (ours) FgOnPresent();
+        if (ours && g_fgFirst) { StepTrace_Frame(); AutoResFrame(true); }
+        Hook_OnPresent(); RenderOverlay(sc);
+        if (ours && g_fgFirst) Latency_OnPresentStart();
+    }
+    HRESULT r; { STEP_TIME(kStPresent); ++t_present; r = orig(sc, sync, flags, pp); --t_present; }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); AutoResFrame(false); }
+    if (t_present == 0 && g_fgLayer && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc)) QueryPerformanceCounter(&g_fgDone);
     return r;
 }
 
@@ -1801,6 +2197,8 @@ static void HookSwapChain(IUnknown* sc, const char* how, const void* caller)
 {
     char who[160]; DescribeCode(caller, who, sizeof who);
     Log("overlay: swapchain %p created via %s, called from %s", sc, how, who);
+    if (!_strnicmp(who, "NvPresent64.dll", 15)) g_fgLayer = true;
+    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_FRAMEGEN", ev, 4) && ev[0] == L'1') g_fgLayer = true; } // fake game, FAKE_FRAMEGEN=1
     IDXGISwapChain1* s1 = nullptr;
     sc->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1);
     EnterCriticalSection(&g_vtpLock);

@@ -1,0 +1,11 @@
+// Menu translations built into the DLL (src/lang/*.po, read by lang.cpp). One line per language.
+#include <winresrc.h>
+LANG_DE    RCDATA "lang\\de.po"
+LANG_ES    RCDATA "lang\\es.po"
+LANG_FR    RCDATA "lang\\fr.po"
+LANG_IT    RCDATA "lang\\it.po"
+LANG_JA    RCDATA "lang\\ja.po"
+LANG_KO    RCDATA "lang\\ko.po"
+LANG_PT_BR RCDATA "lang\\pt-BR.po"
+LANG_ZH_CN RCDATA "lang\\zh-CN.po"
+LANG_ZH_TW RCDATA "lang\\zh-TW.po"

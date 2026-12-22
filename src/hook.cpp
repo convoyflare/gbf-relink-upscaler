@@ -28,6 +28,7 @@
 #include "latency.h"
 #include "autores.h"
 #include "fsr11.h"
+#include "steptrace.h"
 #include <d3d11_4.h>
 
 #pragma comment(lib, "d3d11.lib")
@@ -719,6 +720,8 @@ static bool HistoryReset(const Jit& j, float jx, float jy, bool recordFlag)
 // not be kept, and a timestamp query begun before that ClearState read back as ~0.01 ms (measured on an RTX 5070 Ti).
 namespace { struct GpuQ { ID3D11Query* dj = nullptr; ID3D11Query* t0 = nullptr; ID3D11Query* t1 = nullptr; bool pending = false; };
             GpuQ g_gq[4]; ID3D11Device* g_gqDev = nullptr; bool g_gqFailed = false; std::atomic<float> g_upGpuMs{ 0.0f }; }
+// The engine's own per-frame call; the anti-aliasing passes seen where that is not hooked (test program).
+unsigned long long Hook_EngineFrames() { const unsigned long long n = g_nTrans.load(std::memory_order_relaxed); return n ? n : g_nSplit.load(std::memory_order_relaxed); }
 float Hook_UpscalerGpuMs()
 {
     if (Overlay_Upscaler() == kUpFSR && Fsr_BuiltinActive()) { const float ms = Fsr11_GpuMs(nullptr); return ms > 0 ? ms : 0.0f; }
@@ -800,6 +803,7 @@ static void DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
         static const UpBackend* timedBe = nullptr;
         if (be != timedBe) { timedBe = be; g_upGpuMs.store(0.0f, std::memory_order_relaxed); } // a new upscaler: a new average
         const bool ownTimer = be == &kFsrBackend && Fsr_BuiltinActive();
+        AutoRes_OnUpscaler(imm);
         GpuQ* gq = ownTimer ? nullptr : GpuTimeBegin(imm);
         const bool ran = be->run(imm, m.output, preserveState);
         GpuTimeEnd(imm, gq);
@@ -1618,7 +1622,7 @@ static void STDMETHODCALLTYPE HookClearState(ID3D11DeviceContext* ctx)
 
 static HRESULT STDMETHODCALLTYPE HookFinishCL(ID3D11DeviceContext* ctx, BOOL restore, ID3D11CommandList** out)
 {
-    HRESULT hr = OrigFinish(ctx)(ctx, restore, out);
+    HRESULT hr; { STEP_TIME(kStFinish); hr = OrigFinish(ctx)(ctx, restore, out); }
     EndMarks(ctx, hr, SUCCEEDED(hr) && out ? *out : nullptr);
     if (SUCCEEDED(hr) && out && *out) if (HookedCtx* me = FindCtx(ctx)) MapEndList(me, *out);
     if (HookedCtx* e = FindCtx(ctx)) { ++e->nFin; if (!restore) ClearReq(e); } // state resets unless restored
@@ -1642,6 +1646,7 @@ static void STDMETHODCALLTYPE HookExecCL(ID3D11DeviceContext* ctx, ID3D11Command
         return;
     }
     struct Depth { Depth() { ++depth; } ~Depth() { --depth; } } guard;
+    STEP_TIME(kStExec);
     if (HookedCtx* ie = FindCtx(ctx)) FlushViewBind(ie);
     DlssHousekeeping(ctx);
     Latency_OnRenderSubmit();
@@ -1655,7 +1660,7 @@ static void STDMETHODCALLTYPE HookExecCL(ID3D11DeviceContext* ctx, ID3D11Command
             MapExec(ctx, rc.s[i].list);
             exec(ctx, rc.s[i].list, restore);
             if (rc.s[i].jit.valid) SetExecJit(rc.s[i].jit);
-            DoMarker(ctx, rc.s[i].m, restore != FALSE); // restore FALSE: the state is cleared after each list anyway
+            { STEP_TIME(kStUpscaler); DoMarker(ctx, rc.s[i].m, restore != FALSE); } // restore FALSE: the state is cleared after each list anyway
             rc.s[i].list->Release(); ReleaseMarker(rc.s[i].m);
         }
         MapExec(ctx, cl);
@@ -1832,7 +1837,7 @@ static HRESULT STDMETHODCALLTYPE HookMap(ID3D11DeviceContext* ctx, ID3D11Resourc
     if (g_perfOff & 2) return ((MapFn)g_orig[K][kMapSlot])(ctx, r, sub, type, flags, out);
     HookedCtx* e = FindCtx(ctx);
     MapFn f = (MapFn)(depth == 0 && e && e->map ? e->map : g_orig[K][kMapSlot]);
-    ++depth; HRESULT hr = f(ctx, r, sub, type, flags, out); --depth;
+    HRESULT hr; { STEP_TIME(kStMap); ++depth; hr = f(ctx, r, sub, type, flags, out); --depth; }
     if (depth == 0 && e && !t_inDlss && SUCCEEDED(hr) && out && out->pData && r) {
         if (type == D3D11_MAP_WRITE_DISCARD || type == D3D11_MAP_WRITE_NO_OVERWRITE) {
             UINT size = 0;
@@ -2423,6 +2428,7 @@ static HRESULT WINAPI HookCreateDevice(IDXGIAdapter* ad, D3D_DRIVER_TYPE dt, HMO
     HookContext(imm, "immediate");
     if (imm) imm->Release();
     HookDeviceVtable(dev);
+    StepTrace_HookDevice(dev); // developer build only
     if (g_realDev != dev) { dev->AddRef(); if (g_realDev) g_realDev->Release(); g_realDev = dev; } // kept alive for Reflex / Anti-Lag 2
     Overlay_OnDevice(*ppDev); // the game's device (ReShade's proxy when present): menu hooks as without the add-on path
     g_deviceHooked = true;
@@ -2526,6 +2532,9 @@ static void RenderScaleTick()
     else if (e[0x24 / 4] == w && e[0x28 / 4] == h && *GameI32(kRvaInternalW) == w && *GameI32(kRvaInternalH) == h) { touched = false; return; }
     if (e[0x24 / 4] != w || e[0x28 / 4] != h) {
         if (logs++ < 20) Log("render scale: config entry %u internal %dx%d -> %dx%d (output %dx%d)", idx, e[0x24 / 4], e[0x28 / 4], w, h, outW, outH);
+#ifdef RELINK_DEV
+        { char sz[64]; snprintf(sz, sizeof(sz), "%dx%d -> %dx%d", e[0x24 / 4], e[0x28 / 4], w, h); StepTrace_Mark(sz); }
+#endif
         e[0x24 / 4] = w; e[0x28 / 4] = h;
     }
     if (*GameI32(kRvaOutputW) == outW && *GameI32(kRvaOutputH) == outH && (*GameI32(kRvaInternalW) != w || *GameI32(kRvaInternalH) != h)) {

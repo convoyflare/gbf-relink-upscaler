@@ -6,6 +6,7 @@
 
 void   AutoRes_OnFrameEnd(ID3D11DeviceContext* imm);    // start of Present: the frame's GPU work is all submitted
 void   AutoRes_OnFrameStart(ID3D11DeviceContext* imm);  // after Present and the frame limiter: the next frame begins
+void   AutoRes_OnUpscaler(ID3D11DeviceContext* imm);          // right before the upscaler's work
 double AutoRes_Scale();                                 // render scale picked (1.0 until started)
 float  AutoRes_GpuFrameMs();                            // GPU time of a whole frame, ms, smoothed (0 until measured)
 float  AutoRes_TargetFps();                             // the frame rate it aims for (0 while off)

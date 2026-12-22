@@ -1,0 +1,1129 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: \n"
+"X-Native-Name: \n"
+"X-English-Name: \n"
+"X-Font: latin | ja | zh-CN | zh-TW | ko\n"
+
+#. menu
+msgid " or "
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%s is ReShade's menu key: this menu opens with %s while ReShade is installed."
+msgstr ""
+
+#. menu
+msgid "Language"
+msgstr ""
+
+#. menu
+msgid "no font for this language found"
+msgstr ""
+
+#. menu
+msgid "machine translated"
+msgstr ""
+
+#. menu
+msgid "The language of this menu. Translations marked \"machine translated\" were not all checked by a person and can be wrong: the English text is the reference. A text without a translation is shown in English."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%d of %d texts are machine translated and not checked by a person. English is the reference."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "same as Sharpening"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "off"
+msgstr ""
+
+#. menu
+msgid "Sharpening while moving"
+msgstr ""
+
+#. menu
+msgid ""
+"Sharpening for the parts of the picture that move, for example while you turn the camera. The Sharpening slider then only counts for parts that stand still.\n\n"
+"Lower it if sharpening makes fine detail flicker while you move. Raise it if the picture looks too soft in motion.\n\n"
+"All the way to the left = same as Sharpening. Applies to DLSS, FSR and XeSS."
+msgstr ""
+
+#. menu
+msgid "Automatic resolution"
+msgstr ""
+
+#. menu
+msgid ""
+"Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
+"The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
+"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+msgstr ""
+
+#. menu
+msgid "Target frame rate"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%d fps"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "automatic"
+msgstr ""
+
+#. menu
+msgid ""
+"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+"If the game's own frame rate setting is lower than this, set this to the same value."
+msgstr ""
+
+#. menu
+msgid "Lowest render scale"
+msgstr ""
+
+#. menu
+msgid ""
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
+msgstr ""
+
+#. menu
+msgid "Highest render scale"
+msgstr ""
+
+#. menu
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
+msgstr ""
+
+#. menu
+msgid "EXPERIMENTAL - not tested"
+msgstr ""
+
+#. menu
+msgid "Calibration (only if the image looks wrong)"
+msgstr ""
+
+#. menu
+msgid ""
+"Shaky or crawling edges on a still image: try the jitter switches.\n"
+"Smearing or ghost trails when the camera moves: try the motion switches."
+msgstr ""
+
+#. menu
+msgid "Flip jitter X"
+msgstr ""
+
+#. menu
+msgid "Flip jitter Y"
+msgstr ""
+
+#. menu
+msgid "No jitter (test)"
+msgstr ""
+
+#. menu
+msgid "Flip motion X"
+msgstr ""
+
+#. menu
+msgid "Flip motion Y"
+msgstr ""
+
+#. menu
+msgid "Auto-detect"
+msgstr ""
+
+#. menu
+msgid "Standard"
+msgstr ""
+
+#. menu
+msgid "Reversed"
+msgstr ""
+
+#. menu
+msgid "Depth"
+msgstr ""
+
+#. menu
+msgid "Jitter frame offset"
+msgstr ""
+
+#. menu
+msgid "Reset calibration"
+msgstr ""
+
+#. menu
+msgid "measuring..."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "target %.0f fps"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "limit %.0f fps"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%.0f ms"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Smooth Motion is on: the game draws %.0f fps, about %.0f are shown. Below: the game's own frames."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%.0f fps average   1%% low %.0f fps   longest %.1f ms   hitches %d"
+msgstr ""
+
+#. menu
+msgid "Automatic (recommended)"
+msgstr ""
+
+#. menu
+msgid "Picks the best choice for your PC: NVIDIA DLSS on NVIDIA RTX graphics cards, otherwise AMD FSR. Pick this if you are not sure."
+msgstr ""
+
+#. menu
+msgid "NVIDIA DLSS"
+msgstr ""
+
+#. menu
+msgid "NVIDIA's AI upscaler. The game draws fewer pixels and DLSS rebuilds a sharp, stable picture, so you get more frames per second with little or no loss in quality. Needs an NVIDIA RTX graphics card."
+msgstr ""
+
+#. menu
+msgid "AMD FSR"
+msgstr ""
+
+#. menu
+msgid "AMD's upscaler. Works on almost any graphics card (AMD, NVIDIA or Intel). On recent AMD Radeon cards AMD's driver can switch to FSR 4, which looks better."
+msgstr ""
+
+#. menu
+msgid "Intel XeSS"
+msgstr ""
+
+#. menu
+msgid ""
+"Intel's AI upscaler. Works on most graphics cards from the last few years (Intel, NVIDIA or AMD). Another alternative to FSR: try both and keep the one you like.\n\n"
+"Tested on an NVIDIA card only. On AMD and Intel cards it is experimental and not tested. Not available on Steam Deck / Linux."
+msgstr ""
+
+#. menu
+msgid "Game TAA (built in)"
+msgstr ""
+
+#. menu
+msgid "The game's own anti-aliasing, exactly as in the original game. Use it to compare, or if the other options give you problems."
+msgstr ""
+
+#. menu
+msgid "Off (no anti-aliasing)"
+msgstr ""
+
+#. menu
+msgid "No anti-aliasing at all: the sharpest but most jagged and flickering picture. Mainly useful for comparisons."
+msgstr ""
+
+#. menu
+msgid "Automatic: using NVIDIA DLSS"
+msgstr ""
+
+#. menu
+msgid "Automatic: using AMD FSR"
+msgstr ""
+
+#. menu
+msgid "Upscaler"
+msgstr ""
+
+#. menu
+msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%ls wraps the game's DirectX 11: DLSS / FSR are off, the game's own anti-aliasing stays."
+msgstr ""
+
+#. menu
+msgid "To use DLSS / FSR, remove it from the game folder (ReShade: dxgi.dll / d3d11.dll and ReShade.ini)."
+msgstr ""
+
+#. menu
+msgid "The game's own anti-aliasing is used instead."
+msgstr ""
+
+#. menu
+msgid "What to do: on the Picture tab, set Upscaler to Automatic (recommended)."
+msgstr ""
+
+#. menu
+msgid "No NVIDIA GPU detected: DLSS will not be available."
+msgstr ""
+
+#. menu
+msgid "Automatic: DLSS and FSR are not available here - game TAA at native resolution"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%.0f fps  (%.2f ms per frame, last 5 seconds)"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "  upscaler: %.2f ms GPU"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Smooth Motion: about %.0f fps shown"
+msgstr ""
+
+#. menu
+msgid "Automatic (NVIDIA's choice)"
+msgstr ""
+
+#. menu
+msgid "CNN (older)"
+msgstr ""
+
+#. menu
+msgid "Transformer (DLSS 4)"
+msgstr ""
+
+#. menu
+msgid "Transformer 2 (DLSS 4.5)"
+msgstr ""
+
+#. menu
+msgid "F (NVIDIA plans to remove it)"
+msgstr ""
+
+#. menu
+msgid "K (NVIDIA recommends it)"
+msgstr ""
+
+#. menu
+msgid "Model"
+msgstr ""
+
+#. menu
+msgid ""
+"Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
+"Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
+"CNN: NVIDIA's older model. The lightest on the graphics card.\n"
+"Transformer: NVIDIA's DLSS 4 model.\n"
+"Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
+"Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
+"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
+msgstr ""
+
+#. menu
+msgid "Preset"
+msgstr ""
+
+#. menu
+msgid ""
+"A variant of the model above. Keep the first one unless you want to compare.\n\n"
+"NVIDIA's DLSS guide: J is similar to K, with slightly less ghosting but more flicker; NVIDIA recommends K. M and L are NVIDIA's defaults for Performance and Ultra Performance; L costs more. NVIDIA plans to remove preset F."
+msgstr ""
+
+#. menu
+msgid "Automatic"
+msgstr ""
+
+#. menu
+msgid "AMD runtime (DirectX 12)"
+msgstr ""
+
+#. menu
+msgid "Built-in (DirectX 11, experimental)"
+msgstr ""
+
+#. menu
+msgid "Backend"
+msgstr ""
+
+#. menu
+msgid ""
+"Leave this on Automatic.\n\n"
+"AMD runtime: AMD's official FSR, including FSR 4 on Radeon cards that support it.\n"
+"Built-in: a copy of FSR 3.1.4 inside the mod, for Steam Deck / Linux, where AMD's runtime cannot run. Tested on Windows only: on Steam Deck / Linux it is experimental and not tested."
+msgstr ""
+
+#. menu
+msgid "Auto (newest for this GPU)"
+msgstr ""
+
+#. menu
+msgid "Version"
+msgstr ""
+
+#. menu
+msgid "Which FSR version AMD's runtime uses. Auto picks the newest one your graphics card supports."
+msgstr ""
+
+#. menu
+msgid "Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck."
+msgstr ""
+
+#. menu
+msgid "FSR 4 is used automatically on AMD GPUs whose driver offers it."
+msgstr ""
+
+#. menu
+msgid "Off (AMD's default)"
+msgstr ""
+
+#. menu
+msgid "Low"
+msgstr ""
+
+#. menu
+msgid "Medium"
+msgstr ""
+
+#. menu
+msgid "High"
+msgstr ""
+
+#. menu
+msgid "Reduce ghosting"
+msgstr ""
+
+#. menu
+msgid ""
+"Makes FSR 3.1 react more strongly where it sees colours change between frames, so it keeps less of older frames there (AMD's \"shading change scale\": Low 2x, Medium 4x, High 8x).\n\n"
+"Try it if you see trails behind moving things.\n\n"
+"Measured in a test scene, not in the game: High clearly shortened the trail behind a large bright block on a still background, helped less when the background moved too, and did not help behind a thin, slow, digit-sized shape (it left a little more trail). No extra shimmer was measured. In one fight no clear difference was visible. Damage numbers and name tags are drawn after upscaling, so this setting does not change them. Made for FSR 3.1; whether FSR 4 uses it is not tested."
+msgstr ""
+
+#. menu
+msgid "Colour input is gamma-encoded (default on)"
+msgstr ""
+
+#. menu
+msgid "Technical setting: leave it on. Only turn it off if colours look wrong with FSR."
+msgstr ""
+
+#. menu
+msgid "Keep native texture detail at lower render scales (mip bias)"
+msgstr ""
+
+#. menu
+msgid "When the game draws fewer pixels than your screen has, it would also use blurrier versions of its textures. This keeps textures as detailed as at full resolution. Recommended: on. It has no effect at 100% / DLAA / Native AA."
+msgstr ""
+
+#. menu
+msgid "Extra bias"
+msgstr ""
+
+#. menu
+msgid "Fine-tunes the option above. Negative: even sharper textures, but fine patterns may shimmer. Positive: softer. 0 is recommended."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Texture LOD bias now: %.2f"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Texture LOD bias now: none (native render resolution)"
+msgstr ""
+
+#. menu
+msgid ""
+"How many pixels the game draws before upscaling, as a share of your screen resolution. Lower = more frames per second but a softer picture.\n\n"
+"DLAA / Native AA draw at full resolution and only smooth jagged edges: the best picture, no speed gain. Quality is a good balance. At 4K, Performance still looks good."
+msgstr ""
+
+#. menu
+msgid "Your own render resolution, in percent of your screen resolution per side (100% = native)."
+msgstr ""
+
+#. menu
+msgid "Makes the picture crisper. Too much looks grainy or puts bright outlines on edges. 0 = off; 20 to 50% is a good start."
+msgstr ""
+
+#. menu
+msgid "DLAA (100%)"
+msgstr ""
+
+#. menu
+msgid "Quality (66.7%)"
+msgstr ""
+
+#. menu
+msgid "Balanced (58%)"
+msgstr ""
+
+#. menu
+msgid "Performance (50%)"
+msgstr ""
+
+#. menu
+msgid "Ultra Performance (33.3%)"
+msgstr ""
+
+#. menu
+msgid "Custom"
+msgstr ""
+
+#. menu
+msgid "Quality level"
+msgstr ""
+
+#. menu
+msgid "Render scale"
+msgstr ""
+
+#. menu
+msgid "Automatic resolution is choosing this now."
+msgstr ""
+
+#. menu
+msgid "Sharpening"
+msgstr ""
+
+#. menu
+msgid "unknown model"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "The NVIDIA app overrides the DLSS model: it forces %s, preset %c."
+msgstr ""
+
+#. menu
+msgid ""
+"A DLSS override is set in the NVIDIA app (\"DLSS Override - Model presets\"), so the driver uses its own model instead of the one chosen under Advanced picture options.\n\n"
+"To choose the model here, open the NVIDIA app, go to Graphics, and set that override back to its default, in the global settings or for this game. Then restart the game."
+msgstr ""
+
+#. menu
+msgid "Native AA (100%)"
+msgstr ""
+
+#. menu
+msgid "Balanced (58.8%)"
+msgstr ""
+
+#. menu
+msgid "Ultra Quality (66.7%)"
+msgstr ""
+
+#. menu
+msgid "Quality (58.8%)"
+msgstr ""
+
+#. menu
+msgid "Balanced (50%)"
+msgstr ""
+
+#. menu
+msgid "XeSS on this graphics card:"
+msgstr ""
+
+#. menu
+msgid ""
+"How many pixels the game draws before upscaling, as a share of your screen resolution. Lower = more frames per second but a softer picture.\n\n"
+"Intel names its modes differently from NVIDIA and AMD: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality, and XeSS Balanced as many as DLSS / FSR Performance."
+msgstr ""
+
+#. menu
+msgid "100% = native resolution. Lower draws fewer pixels and uses the game's own (simpler) upscaler: faster, but blurrier than DLSS / FSR / XeSS."
+msgstr ""
+
+#. menu
+msgid "Native resolution, the TAA pass is replaced by a plain copy (aliased image)."
+msgstr ""
+
+#. menu
+msgid "(waiting for the render resolution to return to native)"
+msgstr ""
+
+#. menu
+msgid "Sharper floors and walls (16x anisotropic filtering)"
+msgstr ""
+
+#. menu
+msgid "Keeps textures sharp on surfaces seen at a shallow angle, such as floors, roads and walls in the distance. The game uses 2x to 8x; this raises it to 16x. Very small performance cost."
+msgstr ""
+
+#. menu
+msgid "Advanced picture options"
+msgstr ""
+
+#. menu
+msgid "Frame rate limit"
+msgstr ""
+
+#. menu
+msgid ""
+"Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) gives smoother motion and less input delay. Off = no cap.\n\n"
+"With NVIDIA Smooth Motion the limit counts the frames that are shown, including the added ones."
+msgstr ""
+
+#. menu
+msgctxt "Reflex"
+msgid "Off"
+msgstr ""
+
+#. menu
+msgctxt "Reflex"
+msgid "On"
+msgstr ""
+
+#. menu
+msgctxt "Reflex"
+msgid "On + Boost"
+msgstr ""
+
+#. menu
+msgid "NVIDIA Reflex"
+msgstr ""
+
+#. menu
+msgid "Shortens the delay between pressing a button and seeing it happen on screen. On is recommended. On + Boost also keeps the graphics card's clock speed up: slightly lower delay, more power use."
+msgstr ""
+
+#. menu
+msgid "Reflex is not available with this driver (see relink_hook.log)."
+msgstr ""
+
+#. menu
+msgid "AMD Anti-Lag 2"
+msgstr ""
+
+#. menu
+msgid ""
+"AMD's version of NVIDIA Reflex: shortens the delay between pressing a button and seeing it on screen. Needs a Radeon RX 5000 or newer with a current driver.\n\n"
+"Experimental: not tested on such a card yet."
+msgstr ""
+
+#. menu
+msgid "Anti-Lag 2 is not available with this GPU or driver (see relink_hook.log)."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Now: %s"
+msgstr ""
+
+#. menu
+msgid "Frame times, last 5 seconds"
+msgstr ""
+
+#. menu
+msgid ""
+"How long each frame took, newest on the right. Higher = slower. A flat line means the game sends out its frames at an even pace. The number in the top-left corner is the top of the graph; the graph rescales itself.\n\n"
+"Red: frames that took more than twice as long as the average (a hitch, often seen as a stutter). Single hitches can happen when a scene loads or changes. Hitches: how many in the last 5 seconds.\n\n"
+"1% low: 99 of every 100 frames came at least this fast. Longest: the slowest single frame. ms = thousandths of a second.\n\n"
+"Yellow line: shown only with this mod's frame rate limit or automatic resolution; it marks that frame rate.\n\n"
+"Frames added by Lossless Scaling are not counted (it shows them from its own program), so other fps counters may show a higher number. With NVIDIA Smooth Motion the graph shows the frames the game itself draws; the text below it says how many are shown.\n\n"
+"A pause of more than 2 seconds without a new frame starts the graph again."
+msgstr ""
+
+#. menu
+msgid "Show the graph while playing"
+msgstr ""
+
+#. menu
+msgid "Keeps a small copy of this graph in a corner of the screen while the menu is closed, to spot stutter while you play. It is drawn every frame while it is shown, and it can show up in screenshots and video recordings."
+msgstr ""
+
+#. menu
+msgid "Top left"
+msgstr ""
+
+#. menu
+msgid "Top right"
+msgstr ""
+
+#. menu
+msgid "Bottom left"
+msgstr ""
+
+#. menu
+msgid "Bottom right"
+msgstr ""
+
+#. menu
+msgid "Text size"
+msgstr ""
+
+#. menu
+msgid "Makes the menu's text (and the whole menu) bigger or smaller. 100% is the normal size. Applies when you let go of the slider."
+msgstr ""
+
+#. menu
+msgid "Dark"
+msgstr ""
+
+#. menu
+msgid "Light"
+msgstr ""
+
+#. menu
+msgid "Classic"
+msgstr ""
+
+#. menu
+msgid "High contrast"
+msgstr ""
+
+#. menu
+msgid "Colours"
+msgstr ""
+
+#. menu
+msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
+msgstr ""
+
+#. menu
+msgid "Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."
+msgstr ""
+
+#. menu
+msgid "Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report."
+msgstr ""
+
+#. menu
+msgid "Save a problem report"
+msgstr ""
+
+#. menu
+msgid ""
+"Writes relink_hook_report.txt into the game folder: the mod's log of this and the previous session, your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
+"Your Windows user name and computer name are removed from it.\n\n"
+"If the game crashed, start it again and save the report then: it includes the session that crashed."
+msgstr ""
+
+#. menu
+msgid "Could not write the report (see relink_hook.log)."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Saved: %s"
+msgstr ""
+
+#. menu
+msgid "Show in folder"
+msgstr ""
+
+#. menu
+msgid "Status"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "Render %d x %d  ->  output %d x %d"
+msgstr ""
+
+#. menu
+msgid "Engine sizes not available yet."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "GPU: %ls"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%ls detected: DLSS / FSR run underneath it."
+msgstr ""
+
+#. menu
+msgid "About"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "relink_hook %s: unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel."
+msgstr ""
+
+#. menu
+msgid "Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) and Intel XeSS (Intel Corporation)."
+msgstr ""
+
+#. menu
+msgid "Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download."
+msgstr ""
+
+#. menu
+msgid "Menu"
+msgstr ""
+
+#. menu
+msgid "Picture"
+msgstr ""
+
+#. menu
+msgid "Frame rate"
+msgstr ""
+
+#. menu
+msgid "Help"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%s or Esc closes this menu. Your changes are saved by themselves."
+msgstr ""
+
+#. menu
+#, c-format
+msgid "relink_hook loaded  -  press %s for upscaler settings"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%ls is active: DLSS / FSR are off (see the menu)"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%ls detected: DLSS / FSR run underneath it"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "%.0f fps   1%% low %.0f fps   longest %.0f ms"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS: not initialised yet"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS: ready (waiting for the first frame)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS: ready (idle)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS active: {1} x {2} -> {3} x {4} ({5})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS: not used because {1} - reinstall the mod's files"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS: NGX init failed ({1}) - NVIDIA RTX GPU and driver required"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS: not available (init result {1}, driver update needed; {2})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLSS: not available (init result {1}; {2})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "under Proton DLSS needs an NVIDIA GPU and the launch option PROTON_ENABLE_NVAPI=1"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "is nvngx_dlss.dll in the game folder?"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: not initialised yet"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: ready (waiting for the first frame)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: ready (idle)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR active: {1} x {2} -> {3} x {4} ({5})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: not used because {1} - reinstall the mod's files"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: ID3D11Device5 not available (Windows 10 1703 or later needed)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: amd_fidelityfx_loader_dx12.dll not found next to the mod's DLL (error {1})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: no FSR upscaler available (query {1}; is amd_fidelityfx_upscaler_dx12.dll in the game folder?)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR: shared input textures could not be created (Proton: D3D11/D3D12 resource sharing between DXVK and vkd3d-proton is not available on this setup)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR (built-in): not initialised yet"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR (built-in): ready (waiting for the first frame)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR (built-in): ready (idle)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR (built-in): needs Direct3D feature level 11_0"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR (built-in): this GPU/driver cannot read R16G16_FLOAT textures through UAVs (typed UAV loads: {1}, format: {2})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR 3.1.4 (built-in, experimental): {1} x {2} -> {3} x {4}, {5}"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "FSR 3.1.4 (built-in, experimental): {1} x {2} -> {3} x {4}"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: not initialised yet"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: ready (waiting for the first frame)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: ready (idle)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS active: {1} x {2} -> {3} x {4} (XeSS {5}, {6})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: not used because {1} - reinstall the mod's files"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: not available under Wine / Proton (it needs D3D11 / D3D12 resource sharing)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: not available on {1}: GPU not supported (needs Shader Model 6.4 with DP4a) ({2})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: not available on {1}: driver not supported (update the GPU driver) ({2})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: not available on {1}: {2} ({3})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: ID3D11Device5 not available (Windows 10 1703 or later needed)"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: libxess.dll needs the Microsoft Visual C++ 2015-2022 Redistributable (x64) - install it from Microsoft"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: libxess.dll could not be loaded (error {1})"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: render scale not supported by XeSS at this resolution - pick another mode"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Now {1}% of your resolution. Target {2} fps ({3} ms); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Starting..."
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "started at your quality level"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "lowest allowed render scale changed"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "highest allowed render scale changed"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "a lower resolution did not raise the frame rate: not lowering for {1} s"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "below the target frame rate: lower resolution"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "headroom: higher resolution"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Frame rate / latency: idle"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "limit {1} fps"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "no limit"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Reflex unavailable"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Reflex on + boost"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Reflex on"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Reflex off"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Anti-Lag 2 unavailable"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Anti-Lag 2 on"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Anti-Lag 2 off"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "DLAA"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Native AA"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Ultra Quality Plus"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Ultra Quality"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Quality"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Balanced"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Performance"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Ultra Performance"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "automatic model"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "unknown preset"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "CNN"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Transformer"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Transformer 2"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "preset {1}"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "reversed depth"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "sharpened"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "yes"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "no"
+msgstr ""

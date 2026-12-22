@@ -23,7 +23,7 @@ if not exist "%FFX%\upscalers\include\ffx_upscale.h" (echo FidelityFX SDK not fo
 set XESS=..\sdk\XeSS
 if not exist "%XESS%\inc\xess\xess_d3d12.h" (echo Intel XeSS SDK not found in %XESS% & exit /b 1)
 set INC=/I"%IMGUI%" /I"%IMGUI%\backends" /I"%NGX%\include" /I"%FFX%\api\include" /I"%FFX%\upscalers\include" /I"%AL2%" /I"%XESS%\inc"
-set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp src\autores.cpp
+set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp src\autores.cpp src\rtkeep.cpp src\motionsharp.cpp src\steptrace.cpp src\lang.cpp
 set CFLAGS=/nologo /std:c++17 /O2 /MT /W4 /EHsc /GS /sdl /guard:cf /DUNICODE /D_UNICODE /Zi
 rem The .pdb files (bin\dinput8.pdb, bin\dev\dinput8.pdb) stay local: they turn "dinput8.dll+0x..." in a user's log
 rem into a source line. Do not ship them.
@@ -59,9 +59,11 @@ echo BUILD OK
 exit /b 0
 
 :one
+rem menu translations (src\lang\*.po) as resources
+rc /nologo /i src /fo obj\%1\lang.res src\lang.rc || exit /b 1
 cl %CFLAGS% /Fdobj/%1/ %~3 %INC% /Foobj\%1\ %SRC% %~4 ^
    obj\imgui_nd\imgui.obj obj\imgui_nd\imgui_draw.obj obj\imgui_nd\imgui_tables.obj obj\imgui_nd\imgui_widgets.obj ^
-   obj\imgui_nd\imgui_impl_dx11.obj obj\imgui_nd\imgui_impl_win32.obj ^
+   obj\imgui_nd\imgui_impl_dx11.obj obj\imgui_nd\imgui_impl_win32.obj obj\%1\lang.res ^
    /link /DEBUG:FULL /OPT:REF /OPT:ICF /PDB:%2/dinput8.pdb /PDBALTPATH:dinput8.pdb /DLL /DEF:src\dinput8.def /OUT:%2\dinput8.dll /GUARD:CF /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT ^
    user32.lib d3d11.lib dxgi.lib d3dcompiler.lib imm32.lib dwmapi.lib advapi32.lib ^
    "%NGX%\lib\Windows_x86_64\x64\nvsdk_ngx_s.lib" || exit /b 1

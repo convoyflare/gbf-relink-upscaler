@@ -7,6 +7,7 @@
 #        exit 1 if PSNR (at zero shift, or at the best shift with any-shift) < min_psnr_db, or the best shift is not 0
 #        (any-shift: the shift is only reported)
 import os, sys
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 RW, RH, OW, OH, CROP = 960, 540, 1920, 1080, 640
@@ -41,9 +42,9 @@ def main():
     if img.max() - img.min() < 0.1:
         print('  FAIL: flat image'); return 1
     best = None
-    for dy in np.arange(-1, 1.01, 0.25):
-        for dx in np.arange(-1, 1.01, 0.25):
-            p = psnr(img[8:-8, 8:-8], reference(dx, dy, 4)[8:-8, 8:-8])
+    shifts = [(dx, dy) for dy in np.arange(-1, 1.01, 0.25) for dx in np.arange(-1, 1.01, 0.25)]
+    with ThreadPoolExecutor(4) as pool: # NumPy releases the interpreter lock; the results do not depend on the order
+        for (dx, dy), p in zip(shifts, pool.map(lambda s: psnr(img[8:-8, 8:-8], reference(s[0], s[1], 4)[8:-8, 8:-8]), shifts)):
             if best is None or p > best[0]: best = (p, dx, dy)
     p0 = psnr(img[8:-8, 8:-8], reference()[8:-8, 8:-8])
     print('  %s: PSNR %.2f dB at zero shift; best %.2f dB at shift (%+.2f, %+.2f) px' % (names[-1], p0, best[0], best[1], best[2]))

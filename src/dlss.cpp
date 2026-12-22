@@ -16,6 +16,8 @@
 #include "verify.h"
 #include "overlay.h"
 #include "rcas.h"
+#include "motionsharp.h"
+#include "autores_ctl.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <cstdio>
@@ -123,7 +125,8 @@ static bool Fail(const char* fmt, ...)
 bool Dlss_EnsureInit(ID3D11Device* dev)
 {
     if (g_state != kNotTried) return g_state == kReady;
-    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_FAIL_DLSS", ev, 4) && ev[0] == L'1') return Fail("DLSS: switched off for a test (RELINK_TEST_FAIL_DLSS)"); }
+    { wchar_t ev[4]; ev[0] = 0; if (DevEnv(L"RELINK_TEST_FAIL_DLSS", ev, 4) && ev[0] == L'1') return Fail("DLSS: switched off for a test (RELINK_TEST_FAIL_DLSS)");
+      if (ev[0] == L'2') return Fail("DLSS: NGX init failed (0x%08X) - NVIDIA RTX GPU and driver required", 0xBAD00001u); } // =2: a real failure's text
     g_dev = dev; g_dev->AddRef();
     QueryPerformanceFrequency(&g_qpf);
 
@@ -205,6 +208,7 @@ void Dlss_ReleaseFeature()
 {
     if (g_feature) { NVSDK_NGX_D3D11_ReleaseFeature(g_feature); g_feature = nullptr; Log("DLSS: feature released"); }
     g_key = {};
+    MotionSharp_Release();
     SafeRelease(g_outSrv); SafeRelease(g_sharpUav); SafeRelease(g_sharp);
     SafeRelease(g_out); SafeRelease(g_color); SafeRelease(g_depthRtv); SafeRelease(g_depth); SafeRelease(g_mv);
     g_texRW = g_texRH = g_texOW = g_texOH = g_mvW = g_mvH = 0;
@@ -420,12 +424,13 @@ static int AutoQuality(UINT ow, UINT oh)
     if (best < 0 && lowest >= 0) { best = lowest; bestMin = lowMin; bestMax = lowMax; bestMinH = lowMinH; bestMaxH = lowMaxH; }
     if (best < 0) { g_autoMinS = 0; g_autoMaxS = 0; g_autoMinW = 0; g_autoMaxW = 0; return cBest = NVSDK_NGX_PerfQuality_Value_MaxQuality; }
     g_autoMinW = bestMin; g_autoMaxW = bestMax;
-    {   // the tighter of the two sides, a little inside for the engine's rounding
-        const float lo = (std::max)((float)bestMin / ow, (float)bestMinH / oh), hi = (std::min)((float)bestMax / ow, (float)bestMaxH / oh);
-        g_autoMinS = lo + 0.002f; g_autoMaxS = hi - 0.002f;
+    double lo = 0, hi = 0;
+    if (!AutoResRange(ow, oh, bestMin, bestMinH, bestMax, bestMaxH, &lo, &hi)) { // no step fits (not seen): the tighter of the two sides
+        lo = (std::max)((double)bestMin / ow, (double)bestMinH / oh); hi = (std::min)((double)bestMax / ow, (double)bestMaxH / oh);
     }
+    g_autoMinS = (float)lo; g_autoMaxS = (float)hi;
     g_autoMinH = bestMinH; g_autoMaxH = bestMaxH;
-    if (log) Log("DLSS: automatic resolution uses quality %d (accepts %u..%u px wide; wanted %u..%u)", best, bestMin, bestMax, needMinW, needMaxW);
+    if (log) Log("DLSS: automatic resolution uses quality %d (accepts %u..%u px wide; wanted %u..%u), steps %.1f%% to %.1f%%", best, bestMin, bestMax, needMinW, needMaxW, lo * 100, hi * 100);
     return cBest = best;
 }
 
@@ -500,8 +505,12 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         ep.InFrameTimeDeltaInMsec = dt;
         NVSDK_NGX_Result r = NGX_D3D11_EVALUATE_DLSS_EXT(imm, g_feature, g_params, &ep);
         if (NVSDK_NGX_FAILED(r)) return Fail("DLSS: evaluate failed (0x%08X)", (unsigned)r);
-        const bool sharpened = sharpPct > 0 && Sharpen(imm, ow, oh, sharpPct);
-        imm->CopySubresourceRegion(output, 0, 0, 0, 0, sharpened ? g_sharp : g_out, 0, nullptr);
+        const int movingPct = Overlay_MovingSharpenPct();
+        if (movingPct < 0 || movingPct == sharpPct) MotionSharp_Release(); // not in use: give its textures back
+        const bool byMotion = movingPct >= 0 && movingPct != sharpPct &&
+            MotionSharp_Run(g_dev, imm, { g_out, g_mv, g_cap.renderW, g_cap.renderH, ow, oh, sharpPct, movingPct }, output);
+        const bool sharpened = byMotion || (sharpPct > 0 && Sharpen(imm, ow, oh, sharpPct));
+        if (!byMotion) imm->CopySubresourceRegion(output, 0, 0, 0, 0, sharpened ? g_sharp : g_out, 0, nullptr);
         {   static int lastLogged = -1;
             const int shownPct = sharpened ? sharpPct : 0;
             if (shownPct != lastLogged) { if (shownPct) Log("DLSS: sharpening on, %d%%", shownPct); else Log("DLSS: sharpening off"); lastLogged = shownPct; } }

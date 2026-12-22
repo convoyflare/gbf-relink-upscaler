@@ -9,7 +9,7 @@ if /i "%RELINK_TEST_BUILD%"=="rel" set B=bin
 if not exist testrun mkdir testrun
 copy /y %B%\dinput8.dll testrun\ >nul
 for %%f in (nvngx_dlss.dll amd_fidelityfx_loader_dx12.dll amd_fidelityfx_upscaler_dx12.dll) do copy /y %B%\%%f testrun\ >nul
-cl /nologo /std:c++17 /O2 /MT /EHsc /Foobj\ test\fake_game.cpp /link /OUT:testrun\fake_game.exe %B%\dinput8.lib d3d11.lib || exit /b 1
+cl /nologo /std:c++17 /O2 /MT /EHsc /Foobj\fake_game_test.obj test\fake_game.cpp /link /OUT:testrun\fake_game.exe %B%\dinput8.lib d3d11.lib || exit /b 1
 del /q testrun\relink_hook.log 2>nul
 rmdir /s /q testrun\relink_dumps 2>nul
 set RELINK_HOOK_AUTODUMP=1

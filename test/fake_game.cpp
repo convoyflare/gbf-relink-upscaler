@@ -88,7 +88,7 @@ float4 PSPattern(float4 p : SV_Position) : SV_Target {
         }
     }
     // FAKE_PAN: the background scrolls right by row 41.z render pixels in total (motion texture carries it)
-    const float pan = vrow[41].z;
+    const float pan = vrow[41].w > 0 && q.x < 480 ? 0 : vrow[41].z; // 41.w: only the right half does
     q.x -= pan;
     float rr = length(q - float2(480, 270));
     bool ln = fmod(q.x + q.y + 96600.0, 23.0) < 2.0, ring = fmod(rr, 31.0) < 1.5;
@@ -184,6 +184,9 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     const char* shapeEnv = getenv("FAKE_GHOST_SHAPE"); const bool ghostGlyph = shapeEnv && !strcmp(shapeEnv, "glyph");
     // FAKE_PAN=<render px per frame>: the background scrolls right with matching motion vectors (UV, prev = cur - mv)
     const char* panEnv = getenv("FAKE_PAN"); const float panSpeed = panEnv ? (float)atof(panEnv) : 0.0f;
+    // FAKE_PAN_HALF=1: only the right half of the picture scrolls, the left half stands still (picture and motion texture)
+    const char* halfEnv = getenv("FAKE_PAN_HALF"); const bool panHalf = halfEnv && *halfEnv == '1';
+    const char* fgEnv = getenv("FAKE_FRAMEGEN"); const bool frameGen = fgEnv && *fgEnv == '1';
     // FAKE_STRIP=1: JIT_OUT saves a full-width strip (output rows 432..599) instead of the centre crop (ghosting test)
     const char* stripEnv = getenv("FAKE_STRIP"); const bool stripOut = stripEnv && *stripEnv == '1';
     int frames = jit ? 200 : 150;
@@ -208,7 +211,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         if (ghostSpeed > 0) { // rows 40/41: moving object; its left edge loops over 1000 render px and is at x 880 on the last frame
             v[160] = 880.0f - fmodf(ghostSpeed * (float)(frames - 1 - f), 1000.0f); v[161] = 246;
             v[162] = ghostGlyph ? 16.0f : 48.0f; v[163] = 1; v[164] = ghostGlyph ? 24.0f : 48.0f; v[165] = ghostGlyph ? 3.0f : 0.0f; }
-        v[166] = panSpeed * (float)f;
+        v[166] = panSpeed * (float)f; v[167] = panHalf ? 1.0f : 0.0f;
         ctx->Unmap(ring, 0);
         return slot * 64; // first constant (1024 bytes = 64 constants)
     };
@@ -244,6 +247,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             rec->PSSetConstantBuffers1(0, 1, &ring, &first, &num);
             rec->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
             const float z[4] = { panSpeed / (float)RW, 0, 0, 0 }; rec->ClearRenderTargetView(rtvMot, z);
+            if (panHalf) { const float none[4] = {}; const D3D11_RECT left{ 0, 0, (LONG)RW / 2, (LONG)RH }; rec->ClearView(rtvMot, none, &left, 1); }
             rec->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             rec->VSSetShader(vs, nullptr, 0);
             rec->OMSetRenderTargets(1, &rtvJ, nullptr); rec->RSSetViewports(1, &vpR);
@@ -275,6 +279,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
             ctx->CopyResource(bb, C); bb->Release();
             sc->Present(PresentSync(), 0);
+            if (frameGen) sc->Present(0, 0); // FAKE_FRAMEGEN=1: like Smooth Motion, a second frame right after each one
             MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
             continue;
         }

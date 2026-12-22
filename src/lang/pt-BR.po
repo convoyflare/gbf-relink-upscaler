@@ -1,0 +1,1408 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: pt-BR\n"
+"X-Native-Name: Português (Brasil)\n"
+"X-English-Name: Portuguese (Brazil)\n"
+"X-Font: latin\n"
+
+#. menu
+#, fuzzy
+msgid " or "
+msgstr " ou "
+
+#. menu
+#, c-format, fuzzy
+msgid "%s is ReShade's menu key: this menu opens with %s while ReShade is installed."
+msgstr "%s é a tecla do menu do ReShade: este menu abre com %s enquanto o ReShade estiver instalado."
+
+#. menu
+#, fuzzy
+msgid "Language"
+msgstr "Idioma"
+
+#. menu
+#, fuzzy
+msgid "no font for this language found"
+msgstr "nenhuma fonte encontrada para este idioma"
+
+#. menu
+#, fuzzy
+msgid "machine translated"
+msgstr "tradução automática"
+
+#. menu
+#, fuzzy
+msgid "The language of this menu. Translations marked \"machine translated\" were not all checked by a person and can be wrong: the English text is the reference. A text without a translation is shown in English."
+msgstr "O idioma deste menu. As traduções marcadas como \"tradução automática\" não foram todas revisadas por uma pessoa e podem conter erros: o texto em inglês é a referência. Textos sem tradução aparecem em inglês."
+
+#. menu
+#, c-format, fuzzy
+msgid "%d of %d texts are machine translated and not checked by a person. English is the reference."
+msgstr "%d de %d textos foram traduzidos automaticamente e não foram revisados por uma pessoa. O inglês é a referência."
+
+#. menu
+#, c-format, fuzzy
+msgid "same as Sharpening"
+msgstr "igual a Nitidez"
+
+#. menu
+#, c-format, fuzzy
+msgid "off"
+msgstr "desativado"
+
+#. menu
+#, fuzzy
+msgid "Sharpening while moving"
+msgstr "Nitidez em movimento"
+
+#. menu
+#, fuzzy
+msgid ""
+"Sharpening for the parts of the picture that move, for example while you turn the camera. The Sharpening slider then only counts for parts that stand still.\n\n"
+"Lower it if sharpening makes fine detail flicker while you move. Raise it if the picture looks too soft in motion.\n\n"
+"All the way to the left = same as Sharpening. Applies to DLSS, FSR and XeSS."
+msgstr ""
+"Nitidez das partes da imagem que se movem, por exemplo enquanto você gira a câmera. O controle Nitidez passa a valer só para as partes paradas.\n\n"
+"Diminua se a nitidez fizer os detalhes finos piscarem quando você se move. Aumente se a imagem perder nitidez demais em movimento.\n\n"
+"Tudo para a esquerda = igual a Nitidez. Vale para DLSS, FSR e XeSS."
+
+#. menu
+#, fuzzy
+msgid "Automatic resolution"
+msgstr "Resolução automática"
+
+#. menu
+#, fuzzy
+msgid ""
+"Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
+"The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
+"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+msgstr ""
+"Ajusta automaticamente a resolução de renderização para manter a taxa de quadros estável: menor em lutas agitadas, maior quando sua placa de vídeo tem folga. A imagem continua na resolução da sua tela; só muda a entrada do upscaler. O Nível de qualidade acima é só o ponto de partida enquanto esta opção está ativada.\n\n"
+"O jogo recria os buffers de renderização a cada mudança, o que pode causar um breve engasgo; por isso, a mudança é feita em poucos passos e, no máximo, uma vez a cada poucos segundos.\n\n"
+"Experimental: testado em apenas uma NVIDIA RTX 5070 Ti. Funciona com DLSS e FSR, não com XeSS."
+
+#. menu
+#, fuzzy
+msgid "Target frame rate"
+msgstr "Taxa de quadros alvo"
+
+#. menu
+#, c-format, fuzzy
+msgid "%d fps"
+msgstr "%d fps"
+
+#. menu
+#, c-format, fuzzy
+msgid "automatic"
+msgstr "automático"
+
+#. menu
+#, fuzzy
+msgid ""
+"The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate.\n\n"
+"If the game's own frame rate setting is lower than this, set this to the same value."
+msgstr ""
+"A taxa de quadros a manter. Automático (0): o seu limite de taxa de quadros, se você definiu um; caso contrário, a taxa de atualização da sua tela.\n\n"
+"Se a taxa de quadros nas configurações do próprio jogo for menor que esta, use aqui o mesmo valor."
+
+#. menu
+#, fuzzy
+msgid "Lowest render scale"
+msgstr "Escala de renderização mínima"
+
+#. menu
+#, fuzzy
+msgid ""
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
+msgstr ""
+"Nunca fica abaixo desta porcentagem da resolução da sua tela (por lado). 50% = Desempenho do DLSS / FSR.\n\n"
+"Com DLSS o mínimo é 50%: o DLSS não consegue mudar para tamanhos menores sem ser reiniciado."
+
+#. menu
+#, fuzzy
+msgid "Highest render scale"
+msgstr "Escala de renderização máxima"
+
+#. menu
+#, fuzzy
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
+msgstr "Nunca passa deste valor. 100% = DLAA / AA nativo, 67% = Qualidade."
+
+#. menu
+#, fuzzy
+msgid "EXPERIMENTAL - not tested"
+msgstr "EXPERIMENTAL - não testado"
+
+#. menu
+#, fuzzy
+msgid "Calibration (only if the image looks wrong)"
+msgstr "Calibração (só se a imagem parecer errada)"
+
+#. menu
+#, fuzzy
+msgid ""
+"Shaky or crawling edges on a still image: try the jitter switches.\n"
+"Smearing or ghost trails when the camera moves: try the motion switches."
+msgstr ""
+"Bordas tremendo ou \"rastejando\" com a imagem parada: teste as opções de jitter.\n"
+"Borrões ou rastros quando a câmera se move: teste as opções de movimento."
+
+#. menu
+#, fuzzy
+msgid "Flip jitter X"
+msgstr "Inverter jitter X"
+
+#. menu
+#, fuzzy
+msgid "Flip jitter Y"
+msgstr "Inverter jitter Y"
+
+#. menu
+#, fuzzy
+msgid "No jitter (test)"
+msgstr "Sem jitter (teste)"
+
+#. menu
+#, fuzzy
+msgid "Flip motion X"
+msgstr "Inverter movimento X"
+
+#. menu
+#, fuzzy
+msgid "Flip motion Y"
+msgstr "Inverter movimento Y"
+
+#. menu
+#, fuzzy
+msgid "Auto-detect"
+msgstr "Detectar automaticamente"
+
+#. menu
+#, fuzzy
+msgid "Standard"
+msgstr "Padrão"
+
+#. menu
+#, fuzzy
+msgid "Reversed"
+msgstr "Invertida"
+
+#. menu
+#, fuzzy
+msgid "Depth"
+msgstr "Profundidade"
+
+#. menu
+#, fuzzy
+msgid "Jitter frame offset"
+msgstr "Deslocamento de quadro do jitter"
+
+#. menu
+#, fuzzy
+msgid "Reset calibration"
+msgstr "Redefinir calibração"
+
+#. menu
+#, fuzzy
+msgid "measuring..."
+msgstr "medindo..."
+
+#. menu
+#, c-format, fuzzy
+msgid "target %.0f fps"
+msgstr "alvo %.0f fps"
+
+#. menu
+#, c-format, fuzzy
+msgid "limit %.0f fps"
+msgstr "limite %.0f fps"
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f ms"
+msgstr "%.0f ms"
+
+#. menu
+#, c-format, fuzzy
+msgid "Smooth Motion is on: the game draws %.0f fps, about %.0f are shown. Below: the game's own frames."
+msgstr "O Smooth Motion está ativado: o jogo renderiza %.0f fps, cerca de %.0f são exibidos. Abaixo: os quadros do próprio jogo."
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f fps average   1%% low %.0f fps   longest %.1f ms   hitches %d"
+msgstr "Média %.0f fps   1%% low %.0f fps   mais longo %.1f ms   engasgos %d"
+
+#. menu
+#, fuzzy
+msgid "Automatic (recommended)"
+msgstr "Automático (recomendado)"
+
+#. menu
+#, fuzzy
+msgid "Picks the best choice for your PC: NVIDIA DLSS on NVIDIA RTX graphics cards, otherwise AMD FSR. Pick this if you are not sure."
+msgstr "Escolhe a melhor opção para o seu PC: NVIDIA DLSS em placas de vídeo NVIDIA RTX; nas demais, AMD FSR. Escolha esta se não tiver certeza."
+
+#. menu
+#, fuzzy
+msgid "NVIDIA DLSS"
+msgstr "NVIDIA DLSS"
+
+#. menu
+#, fuzzy
+msgid "NVIDIA's AI upscaler. The game draws fewer pixels and DLSS rebuilds a sharp, stable picture, so you get more frames per second with little or no loss in quality. Needs an NVIDIA RTX graphics card."
+msgstr "O upscaler com IA da NVIDIA. O jogo renderiza menos pixels e o DLSS reconstrói uma imagem nítida e estável, então você ganha mais quadros por segundo com pouca ou nenhuma perda de qualidade. Precisa de uma placa de vídeo NVIDIA RTX."
+
+#. menu
+#, fuzzy
+msgid "AMD FSR"
+msgstr "AMD FSR"
+
+#. menu
+#, fuzzy
+msgid "AMD's upscaler. Works on almost any graphics card (AMD, NVIDIA or Intel). On recent AMD Radeon cards AMD's driver can switch to FSR 4, which looks better."
+msgstr "O upscaler da AMD. Funciona em quase qualquer placa de vídeo (AMD, NVIDIA ou Intel). Em placas AMD Radeon recentes, o driver da AMD pode mudar para o FSR 4, que tem imagem melhor."
+
+#. menu
+#, fuzzy
+msgid "Intel XeSS"
+msgstr "Intel XeSS"
+
+#. menu
+#, fuzzy
+msgid ""
+"Intel's AI upscaler. Works on most graphics cards from the last few years (Intel, NVIDIA or AMD). Another alternative to FSR: try both and keep the one you like.\n\n"
+"Tested on an NVIDIA card only. On AMD and Intel cards it is experimental and not tested. Not available on Steam Deck / Linux."
+msgstr ""
+"O upscaler com IA da Intel. Funciona na maioria das placas de vídeo dos últimos anos (Intel, NVIDIA ou AMD). Outra alternativa ao FSR: teste os dois e fique com o que preferir.\n\n"
+"Testado apenas em uma placa NVIDIA. Em placas AMD e Intel é experimental e não foi testado. Não disponível no Steam Deck / Linux."
+
+#. menu
+#, fuzzy
+msgid "Game TAA (built in)"
+msgstr "TAA do jogo (integrado)"
+
+#. menu
+#, fuzzy
+msgid "The game's own anti-aliasing, exactly as in the original game. Use it to compare, or if the other options give you problems."
+msgstr "O anti-aliasing do próprio jogo, exatamente como no jogo original. Use para comparar ou se as outras opções derem problema."
+
+#. menu
+#, fuzzy
+msgid "Off (no anti-aliasing)"
+msgstr "Desativado (sem anti-aliasing)"
+
+#. menu
+#, fuzzy
+msgid "No anti-aliasing at all: the sharpest but most jagged and flickering picture. Mainly useful for comparisons."
+msgstr "Nenhum anti-aliasing: a imagem mais nítida, mas também a mais serrilhada e com mais cintilação. Útil principalmente para comparações."
+
+#. menu
+#, fuzzy
+msgid "Automatic: using NVIDIA DLSS"
+msgstr "Automático: usando NVIDIA DLSS"
+
+#. menu
+#, fuzzy
+msgid "Automatic: using AMD FSR"
+msgstr "Automático: usando AMD FSR"
+
+#. menu
+#, fuzzy
+msgid "Upscaler"
+msgstr "Upscaler"
+
+#. menu
+#, fuzzy
+msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
+msgstr "Versão do jogo não reconhecida (o jogo foi atualizado?): DLSS / FSR desativados, o anti-aliasing do próprio jogo continua. É preciso atualizar o mod."
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls wraps the game's DirectX 11: DLSS / FSR are off, the game's own anti-aliasing stays."
+msgstr "%ls intercepta o DirectX 11 do jogo: DLSS / FSR estão desativados, o anti-aliasing do próprio jogo continua."
+
+#. menu
+#, fuzzy
+msgid "To use DLSS / FSR, remove it from the game folder (ReShade: dxgi.dll / d3d11.dll and ReShade.ini)."
+msgstr "Para usar DLSS / FSR, remova-o da pasta do jogo (ReShade: dxgi.dll / d3d11.dll e ReShade.ini)."
+
+#. menu
+#, fuzzy
+msgid "The game's own anti-aliasing is used instead."
+msgstr "O anti-aliasing do próprio jogo é usado no lugar."
+
+#. menu
+#, fuzzy
+msgid "What to do: on the Picture tab, set Upscaler to Automatic (recommended)."
+msgstr "O que fazer: na aba Imagem, coloque Upscaler em Automático (recomendado)."
+
+#. menu
+#, fuzzy
+msgid "No NVIDIA GPU detected: DLSS will not be available."
+msgstr "Nenhuma GPU NVIDIA detectada: o DLSS não estará disponível."
+
+#. menu
+#, fuzzy
+msgid "Automatic: DLSS and FSR are not available here - game TAA at native resolution"
+msgstr "Automático: DLSS e FSR não estão disponíveis aqui - TAA do jogo em resolução nativa"
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f fps  (%.2f ms per frame, last 5 seconds)"
+msgstr "%.0f fps  (%.2f ms por quadro, últimos 5 segundos)"
+
+#. menu
+#, c-format, fuzzy
+msgid "  upscaler: %.2f ms GPU"
+msgstr "  upscaler: %.2f ms de GPU"
+
+#. menu
+#, c-format, fuzzy
+msgid "Smooth Motion: about %.0f fps shown"
+msgstr "Smooth Motion: cerca de %.0f fps exibidos"
+
+#. menu
+#, fuzzy
+msgid "Automatic (NVIDIA's choice)"
+msgstr "Automático (escolha da NVIDIA)"
+
+#. menu
+#, fuzzy
+msgid "CNN (older)"
+msgstr "CNN (mais antigo)"
+
+#. menu
+#, fuzzy
+msgid "Transformer (DLSS 4)"
+msgstr "Transformer (DLSS 4)"
+
+#. menu
+#, fuzzy
+msgid "Transformer 2 (DLSS 4.5)"
+msgstr "Transformer 2 (DLSS 4.5)"
+
+#. menu
+#, fuzzy
+msgid "F (NVIDIA plans to remove it)"
+msgstr "F (a NVIDIA planeja removê-lo)"
+
+#. menu
+#, fuzzy
+msgid "K (NVIDIA recommends it)"
+msgstr "K (recomendado pela NVIDIA)"
+
+#. menu
+#, fuzzy
+msgid "Model"
+msgstr "Modelo"
+
+#. menu
+#, fuzzy
+msgid ""
+"Which of NVIDIA's DLSS AI models rebuilds the picture.\n\n"
+"Automatic: NVIDIA's default for each quality level. NVIDIA's DLSS guide names Transformer (preset K) for DLAA, Quality and Balanced, and Transformer 2 for Performance (preset M) and Ultra Performance (preset L). NVIDIA can change its defaults in later updates.\n"
+"CNN: NVIDIA's older model. The lightest on the graphics card.\n"
+"Transformer: NVIDIA's DLSS 4 model.\n"
+"Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
+"Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
+"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
+msgstr ""
+"Qual dos modelos de IA do DLSS da NVIDIA reconstrói a imagem.\n\n"
+"Automático: o padrão da NVIDIA para cada nível de qualidade. O guia do DLSS da NVIDIA indica o Transformer (preset K) para DLAA, Qualidade e Equilibrado, e o Transformer 2 para Desempenho (preset M) e Ultra Desempenho (preset L). A NVIDIA pode mudar esses padrões em atualizações futuras.\n"
+"CNN: o modelo mais antigo da NVIDIA. O mais leve para a placa de vídeo.\n"
+"Transformer: o modelo DLSS 4 da NVIDIA.\n"
+"Transformer 2: o modelo mais novo da NVIDIA (DLSS 4.5). O que mais ocupa a placa de vídeo.\n\n"
+"Medido em uma RTX 5070 Ti, Qualidade 1440p -> 4K: CNN cerca de 0,8 ms por quadro, Transformer cerca de 1,5 ms, Transformer 2 de cerca de 3 ms (preset M) a 4 ms (preset L). Placas mais lentas levam mais tempo.\n\n"
+"Para ver como ficam na sua tela, pressione Ctrl+F8 no jogo: isso salva uma captura de tela com cada modelo.\n\n"
+"Se você definir uma substituição do DLSS (\"DLSS Override\") no app da NVIDIA, o driver usa essa opção em vez desta escolha."
+
+#. menu
+#, fuzzy
+msgid "Preset"
+msgstr "Preset"
+
+#. menu
+#, fuzzy
+msgid ""
+"A variant of the model above. Keep the first one unless you want to compare.\n\n"
+"NVIDIA's DLSS guide: J is similar to K, with slightly less ghosting but more flicker; NVIDIA recommends K. M and L are NVIDIA's defaults for Performance and Ultra Performance; L costs more. NVIDIA plans to remove preset F."
+msgstr ""
+"Uma variante do modelo acima. Deixe na primeira opção, a não ser que queira comparar.\n\n"
+"Guia do DLSS da NVIDIA: o J é parecido com o K, com um pouco menos de rastros (ghosting), mas mais cintilação; a NVIDIA recomenda o K. M e L são os padrões da NVIDIA para Desempenho e Ultra Desempenho; o L é mais pesado. A NVIDIA planeja remover o preset F."
+
+#. menu
+#, fuzzy
+msgid "Automatic"
+msgstr "Automático"
+
+#. menu
+#, fuzzy
+msgid "AMD runtime (DirectX 12)"
+msgstr "Runtime da AMD (DirectX 12)"
+
+#. menu
+#, fuzzy
+msgid "Built-in (DirectX 11, experimental)"
+msgstr "Integrado (DirectX 11, experimental)"
+
+#. menu
+#, fuzzy
+msgid "Backend"
+msgstr "Backend"
+
+#. menu
+#, fuzzy
+msgid ""
+"Leave this on Automatic.\n\n"
+"AMD runtime: AMD's official FSR, including FSR 4 on Radeon cards that support it.\n"
+"Built-in: a copy of FSR 3.1.4 inside the mod, for Steam Deck / Linux, where AMD's runtime cannot run. Tested on Windows only: on Steam Deck / Linux it is experimental and not tested."
+msgstr ""
+"Deixe em Automático.\n\n"
+"Runtime da AMD: o FSR oficial da AMD, incluindo o FSR 4 nas placas Radeon compatíveis.\n"
+"Integrado: uma cópia do FSR 3.1.4 dentro do mod, para Steam Deck / Linux, onde o runtime da AMD não funciona. Testado apenas no Windows: no Steam Deck / Linux é experimental e não foi testado."
+
+#. menu
+#, fuzzy
+msgid "Auto (newest for this GPU)"
+msgstr "Automático (a mais nova para esta GPU)"
+
+#. menu
+#, fuzzy
+msgid "Version"
+msgstr "Versão"
+
+#. menu
+#, fuzzy
+msgid "Which FSR version AMD's runtime uses. Auto picks the newest one your graphics card supports."
+msgstr "Qual versão do FSR o runtime da AMD usa. Automático escolhe a mais nova compatível com a sua placa de vídeo."
+
+#. menu
+#, fuzzy
+msgid "Built-in: FSR 3.1.4 inside DirectX 11, for Proton / Steam Deck."
+msgstr "Integrado: FSR 3.1.4 dentro do DirectX 11, para Proton / Steam Deck."
+
+#. menu
+#, fuzzy
+msgid "FSR 4 is used automatically on AMD GPUs whose driver offers it."
+msgstr "O FSR 4 é usado automaticamente em GPUs AMD cujo driver o oferece."
+
+#. menu
+#, fuzzy
+msgid "Off (AMD's default)"
+msgstr "Desativado (padrão da AMD)"
+
+#. menu
+#, fuzzy
+msgid "Low"
+msgstr "Baixo"
+
+#. menu
+#, fuzzy
+msgid "Medium"
+msgstr "Médio"
+
+#. menu
+#, fuzzy
+msgid "High"
+msgstr "Alto"
+
+#. menu
+#, fuzzy
+msgid "Reduce ghosting"
+msgstr "Reduzir rastros (ghosting)"
+
+#. menu
+#, fuzzy
+msgid ""
+"Makes FSR 3.1 react more strongly where it sees colours change between frames, so it keeps less of older frames there (AMD's \"shading change scale\": Low 2x, Medium 4x, High 8x).\n\n"
+"Try it if you see trails behind moving things.\n\n"
+"Measured in a test scene, not in the game: High clearly shortened the trail behind a large bright block on a still background, helped less when the background moved too, and did not help behind a thin, slow, digit-sized shape (it left a little more trail). No extra shimmer was measured. In one fight no clear difference was visible. Damage numbers and name tags are drawn after upscaling, so this setting does not change them. Made for FSR 3.1; whether FSR 4 uses it is not tested."
+msgstr ""
+"Faz o FSR 3.1 reagir com mais força onde percebe mudanças de cor entre os quadros, mantendo ali menos dos quadros anteriores (o \"shading change scale\" da AMD: Baixo 2x, Médio 4x, Alto 8x).\n\n"
+"Experimente se você vê rastros atrás de coisas em movimento.\n\n"
+"Medido em uma cena de teste, não no jogo: Alto encurtou claramente o rastro atrás de um bloco grande e claro sobre um fundo parado, ajudou menos quando o fundo também se movia e não ajudou atrás de uma forma fina e lenta do tamanho de um algarismo (deixou um pouco mais de rastro). Não foi medida cintilação extra. Em uma luta, não houve diferença clara visível. Números de dano e nomes são desenhados depois do upscaling, então esta opção não os altera. Feito para o FSR 3.1; não foi testado se o FSR 4 a usa."
+
+#. menu
+#, fuzzy
+msgid "Colour input is gamma-encoded (default on)"
+msgstr "Entrada de cor com codificação gama (ativado por padrão)"
+
+#. menu
+#, fuzzy
+msgid "Technical setting: leave it on. Only turn it off if colours look wrong with FSR."
+msgstr "Opção técnica: deixe ativada. Só desative se as cores ficarem erradas com o FSR."
+
+#. menu
+#, fuzzy
+msgid "Keep native texture detail at lower render scales (mip bias)"
+msgstr "Detalhe nativo das texturas em escala de renderização menor (mip bias)"
+
+#. menu
+#, fuzzy
+msgid "When the game draws fewer pixels than your screen has, it would also use blurrier versions of its textures. This keeps textures as detailed as at full resolution. Recommended: on. It has no effect at 100% / DLAA / Native AA."
+msgstr "Quando o jogo renderiza menos pixels do que a sua tela tem, ele também usaria versões mais borradas das texturas. Esta opção mantém as texturas tão detalhadas quanto em resolução total. Recomendado: ativada. Não tem efeito em 100% / DLAA / AA nativo."
+
+#. menu
+#, fuzzy
+msgid "Extra bias"
+msgstr "Bias extra"
+
+#. menu
+#, fuzzy
+msgid "Fine-tunes the option above. Negative: even sharper textures, but fine patterns may shimmer. Positive: softer. 0 is recommended."
+msgstr "Ajuste fino da opção acima. Negativo: texturas ainda mais nítidas, mas padrões finos podem cintilar. Positivo: menos nítidas. O recomendado é 0."
+
+#. menu
+#, c-format, fuzzy
+msgid "Texture LOD bias now: %.2f"
+msgstr "LOD bias das texturas agora: %.2f"
+
+#. menu
+#, c-format, fuzzy
+msgid "Texture LOD bias now: none (native render resolution)"
+msgstr "LOD bias das texturas agora: nenhum (resolução de renderização nativa)"
+
+#. menu
+#, fuzzy
+msgid ""
+"How many pixels the game draws before upscaling, as a share of your screen resolution. Lower = more frames per second but a softer picture.\n\n"
+"DLAA / Native AA draw at full resolution and only smooth jagged edges: the best picture, no speed gain. Quality is a good balance. At 4K, Performance still looks good."
+msgstr ""
+"Quantos pixels o jogo renderiza antes do upscaling, em proporção à resolução da sua tela. Menor = mais quadros por segundo, mas imagem menos nítida.\n\n"
+"DLAA / AA nativo renderizam em resolução total e só suavizam as bordas serrilhadas: a melhor imagem, sem ganho de velocidade. Qualidade é um bom equilíbrio. Em 4K, Desempenho ainda fica com boa aparência."
+
+#. menu
+#, fuzzy
+msgid "Your own render resolution, in percent of your screen resolution per side (100% = native)."
+msgstr "Sua própria resolução de renderização, em porcentagem da resolução da sua tela por lado (100% = nativa)."
+
+#. menu
+#, fuzzy
+msgid "Makes the picture crisper. Too much looks grainy or puts bright outlines on edges. 0 = off; 20 to 50% is a good start."
+msgstr "Deixa a imagem mais nítida. Em excesso, fica granulada ou cria contornos claros nas bordas. 0 = desativado; 20 a 50% é um bom começo."
+
+#. menu
+#, fuzzy
+msgid "DLAA (100%)"
+msgstr "DLAA (100%)"
+
+#. menu
+#, fuzzy
+msgid "Quality (66.7%)"
+msgstr "Qualidade (66,7%)"
+
+#. menu
+#, fuzzy
+msgid "Balanced (58%)"
+msgstr "Equilibrado (58%)"
+
+#. menu
+#, fuzzy
+msgid "Performance (50%)"
+msgstr "Desempenho (50%)"
+
+#. menu
+#, fuzzy
+msgid "Ultra Performance (33.3%)"
+msgstr "Ultra Desempenho (33,3%)"
+
+#. menu
+#, fuzzy
+msgid "Custom"
+msgstr "Personalizado"
+
+#. menu
+#, fuzzy
+msgid "Quality level"
+msgstr "Nível de qualidade"
+
+#. menu
+#, fuzzy
+msgid "Render scale"
+msgstr "Escala de renderização"
+
+#. menu
+#, fuzzy
+msgid "Automatic resolution is choosing this now."
+msgstr "A Resolução automática está escolhendo isto agora."
+
+#. menu
+#, fuzzy
+msgid "Sharpening"
+msgstr "Nitidez"
+
+#. menu
+#, fuzzy
+msgid "unknown model"
+msgstr "modelo desconhecido"
+
+#. menu
+#, c-format, fuzzy
+msgid "The NVIDIA app overrides the DLSS model: it forces %s, preset %c."
+msgstr "O app da NVIDIA substitui o modelo do DLSS: ele força %s, preset %c."
+
+#. menu
+#, fuzzy
+msgid ""
+"A DLSS override is set in the NVIDIA app (\"DLSS Override - Model presets\"), so the driver uses its own model instead of the one chosen under Advanced picture options.\n\n"
+"To choose the model here, open the NVIDIA app, go to Graphics, and set that override back to its default, in the global settings or for this game. Then restart the game."
+msgstr ""
+"Há uma substituição do DLSS definida no app da NVIDIA (\"DLSS Override - Model presets\"), então o driver usa o modelo dele em vez do escolhido em Opções avançadas de imagem.\n\n"
+"Para escolher o modelo aqui, abra o app da NVIDIA, vá em Gráficos e volte essa substituição para o padrão, nas configurações globais ou nas deste jogo. Depois, reinicie o jogo."
+
+#. menu
+#, fuzzy
+msgid "Native AA (100%)"
+msgstr "AA nativo (100%)"
+
+#. menu
+#, fuzzy
+msgid "Balanced (58.8%)"
+msgstr "Equilibrado (58,8%)"
+
+#. menu
+#, fuzzy
+msgid "Ultra Quality (66.7%)"
+msgstr "Ultra Qualidade (66,7%)"
+
+#. menu
+#, fuzzy
+msgid "Quality (58.8%)"
+msgstr "Qualidade (58,8%)"
+
+#. menu
+#, fuzzy
+msgid "Balanced (50%)"
+msgstr "Equilibrado (50%)"
+
+#. menu
+#, fuzzy
+msgid "XeSS on this graphics card:"
+msgstr "XeSS nesta placa de vídeo:"
+
+#. menu
+#, fuzzy
+msgid ""
+"How many pixels the game draws before upscaling, as a share of your screen resolution. Lower = more frames per second but a softer picture.\n\n"
+"Intel names its modes differently from NVIDIA and AMD: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality, and XeSS Balanced as many as DLSS / FSR Performance."
+msgstr ""
+"Quantos pixels o jogo renderiza antes do upscaling, em proporção à resolução da sua tela. Menor = mais quadros por segundo, mas imagem menos nítida.\n\n"
+"A Intel dá aos modos nomes diferentes dos da NVIDIA e da AMD: o Ultra Qualidade do XeSS renderiza tantos pixels quanto o Qualidade do DLSS / FSR, e o Equilibrado do XeSS, tantos quanto o Desempenho do DLSS / FSR."
+
+#. menu
+#, fuzzy
+msgid "100% = native resolution. Lower draws fewer pixels and uses the game's own (simpler) upscaler: faster, but blurrier than DLSS / FSR / XeSS."
+msgstr "100% = resolução nativa. Valores menores renderizam menos pixels e usam o upscaler do próprio jogo (mais simples): mais rápido, porém mais borrado que DLSS / FSR / XeSS."
+
+#. menu
+#, fuzzy
+msgid "Native resolution, the TAA pass is replaced by a plain copy (aliased image)."
+msgstr "Resolução nativa, a etapa de TAA é substituída por uma cópia simples (imagem serrilhada)."
+
+#. menu
+#, fuzzy
+msgid "(waiting for the render resolution to return to native)"
+msgstr "(aguardando a resolução de renderização voltar à nativa)"
+
+#. menu
+#, fuzzy
+msgid "Sharper floors and walls (16x anisotropic filtering)"
+msgstr "Pisos e paredes mais nítidos (filtragem anisotrópica 16x)"
+
+#. menu
+#, fuzzy
+msgid "Keeps textures sharp on surfaces seen at a shallow angle, such as floors, roads and walls in the distance. The game uses 2x to 8x; this raises it to 16x. Very small performance cost."
+msgstr "Mantém nítidas as texturas de superfícies vistas em ângulo raso, como pisos, estradas e paredes ao longe. O jogo usa de 2x a 8x; esta opção aumenta para 16x. Custo de desempenho muito pequeno."
+
+#. menu
+#, fuzzy
+msgid "Advanced picture options"
+msgstr "Opções avançadas de imagem"
+
+#. menu
+#, fuzzy
+msgid "Frame rate limit"
+msgstr "Limite de taxa de quadros"
+
+#. menu
+#, fuzzy
+msgid ""
+"Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) gives smoother motion and less input delay. Off = no cap.\n\n"
+"With NVIDIA Smooth Motion the limit counts the frames that are shown, including the added ones."
+msgstr ""
+"Limita a taxa de quadros. Um limite alguns quadros abaixo da taxa de atualização do monitor (por exemplo, 117 em um monitor de 120 Hz) deixa o movimento mais fluido e reduz o atraso dos comandos. Desativado = sem limite.\n\n"
+"Com o NVIDIA Smooth Motion, o limite conta os quadros exibidos, incluindo os adicionados."
+
+#. menu
+#, fuzzy
+msgctxt "Reflex"
+msgid "Off"
+msgstr "Desativado"
+
+#. menu
+#, fuzzy
+msgctxt "Reflex"
+msgid "On"
+msgstr "Ativado"
+
+#. menu
+#, fuzzy
+msgctxt "Reflex"
+msgid "On + Boost"
+msgstr "Ativado + Boost"
+
+#. menu
+#, fuzzy
+msgid "NVIDIA Reflex"
+msgstr "NVIDIA Reflex"
+
+#. menu
+#, fuzzy
+msgid "Shortens the delay between pressing a button and seeing it happen on screen. On is recommended. On + Boost also keeps the graphics card's clock speed up: slightly lower delay, more power use."
+msgstr "Reduz o atraso entre apertar um botão e ver o resultado na tela. Ativado é o recomendado. Ativado + Boost também mantém alto o clock da placa de vídeo: atraso um pouco menor, mais consumo de energia."
+
+#. menu
+#, fuzzy
+msgid "Reflex is not available with this driver (see relink_hook.log)."
+msgstr "O Reflex não está disponível com este driver (veja relink_hook.log)."
+
+#. menu
+#, fuzzy
+msgid "AMD Anti-Lag 2"
+msgstr "AMD Anti-Lag 2"
+
+#. menu
+#, fuzzy
+msgid ""
+"AMD's version of NVIDIA Reflex: shortens the delay between pressing a button and seeing it on screen. Needs a Radeon RX 5000 or newer with a current driver.\n\n"
+"Experimental: not tested on such a card yet."
+msgstr ""
+"O equivalente da AMD ao NVIDIA Reflex: reduz o atraso entre apertar um botão e ver o resultado na tela. Precisa de uma Radeon RX 5000 ou mais nova com driver atualizado.\n\n"
+"Experimental: ainda não testado em uma placa dessas."
+
+#. menu
+#, fuzzy
+msgid "Anti-Lag 2 is not available with this GPU or driver (see relink_hook.log)."
+msgstr "O Anti-Lag 2 não está disponível com esta GPU ou este driver (veja relink_hook.log)."
+
+#. menu
+#, c-format, fuzzy
+msgid "Now: %s"
+msgstr "Agora: %s"
+
+#. menu
+#, fuzzy
+msgid "Frame times, last 5 seconds"
+msgstr "Tempos de quadro, últimos 5 segundos"
+
+#. menu
+#, fuzzy
+msgid ""
+"How long each frame took, newest on the right. Higher = slower. A flat line means the game sends out its frames at an even pace. The number in the top-left corner is the top of the graph; the graph rescales itself.\n\n"
+"Red: frames that took more than twice as long as the average (a hitch, often seen as a stutter). Single hitches can happen when a scene loads or changes. Hitches: how many in the last 5 seconds.\n\n"
+"1% low: 99 of every 100 frames came at least this fast. Longest: the slowest single frame. ms = thousandths of a second.\n\n"
+"Yellow line: shown only with this mod's frame rate limit or automatic resolution; it marks that frame rate.\n\n"
+"Frames added by Lossless Scaling are not counted (it shows them from its own program), so other fps counters may show a higher number. With NVIDIA Smooth Motion the graph shows the frames the game itself draws; the text below it says how many are shown.\n\n"
+"A pause of more than 2 seconds without a new frame starts the graph again."
+msgstr ""
+"Quanto tempo cada quadro levou, com o mais recente à direita. Mais alto = mais lento. Uma linha plana significa que o jogo entrega os quadros em ritmo constante. O número no canto superior esquerdo é o topo do gráfico; o gráfico ajusta a própria escala.\n\n"
+"Vermelho: quadros que levaram mais que o dobro da média (um engasgo, muitas vezes percebido como travadinha). Engasgos isolados podem acontecer quando uma cena carrega ou muda. Engasgos: quantos nos últimos 5 segundos.\n\n"
+"1% low: 99 de cada 100 quadros foram pelo menos tão rápidos assim. Mais longo: o quadro mais lento de todos. ms = milésimos de segundo.\n\n"
+"Linha amarela: aparece só com o limite de taxa de quadros ou a resolução automática deste mod; ela marca essa taxa de quadros.\n\n"
+"Quadros adicionados pelo Lossless Scaling não são contados (ele os exibe a partir do próprio programa), então outros contadores de fps podem mostrar um número maior. Com o NVIDIA Smooth Motion, o gráfico mostra os quadros que o próprio jogo renderiza; o texto abaixo dele diz quantos são exibidos.\n\n"
+"Uma pausa de mais de 2 segundos sem um novo quadro reinicia o gráfico."
+
+#. menu
+#, fuzzy
+msgid "Show the graph while playing"
+msgstr "Mostrar o gráfico durante o jogo"
+
+#. menu
+#, fuzzy
+msgid "Keeps a small copy of this graph in a corner of the screen while the menu is closed, to spot stutter while you play. It is drawn every frame while it is shown, and it can show up in screenshots and video recordings."
+msgstr "Mantém uma cópia pequena deste gráfico em um canto da tela com o menu fechado, para você perceber travadinhas enquanto joga. Ela é desenhada a cada quadro enquanto está visível e pode aparecer em capturas de tela e gravações de vídeo."
+
+#. menu
+#, fuzzy
+msgid "Top left"
+msgstr "Superior esquerdo"
+
+#. menu
+#, fuzzy
+msgid "Top right"
+msgstr "Superior direito"
+
+#. menu
+#, fuzzy
+msgid "Bottom left"
+msgstr "Inferior esquerdo"
+
+#. menu
+#, fuzzy
+msgid "Bottom right"
+msgstr "Inferior direito"
+
+#. menu
+#, fuzzy
+msgid "Text size"
+msgstr "Tamanho do texto"
+
+#. menu
+#, fuzzy
+msgid "Makes the menu's text (and the whole menu) bigger or smaller. 100% is the normal size. Applies when you let go of the slider."
+msgstr "Deixa o texto do menu (e o menu inteiro) maior ou menor. 100% é o tamanho normal. É aplicado quando você solta o controle."
+
+#. menu
+#, fuzzy
+msgid "Dark"
+msgstr "Escuro"
+
+#. menu
+#, fuzzy
+msgid "Light"
+msgstr "Claro"
+
+#. menu
+#, fuzzy
+msgid "Classic"
+msgstr "Clássico"
+
+#. menu
+#, fuzzy
+msgid "High contrast"
+msgstr "Alto contraste"
+
+#. menu
+#, fuzzy
+msgid "Colours"
+msgstr "Cores"
+
+#. menu
+#, fuzzy
+msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
+msgstr "As cores do menu. Alto contraste usa texto branco sobre preto com destaques em amarelo, para facilitar a leitura."
+
+#. menu
+#, c-format, fuzzy
+msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
+msgstr "Tecla do menu: %s. Para usar outra tecla, mude menu_key em relink_hook.ini (veja INSTALL.md)."
+
+#. menu
+#, fuzzy
+msgid "Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."
+msgstr "Texto pequeno demais ou difícil de ler? Mude Tamanho do texto e Cores na aba Menu / Language."
+
+#. menu
+#, fuzzy
+msgid "Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report."
+msgstr "Problemas? Clique em \"Salvar relatório de problemas\" e anexe relink_hook_report.txt ao seu relato."
+
+#. menu
+#, fuzzy
+msgid "Save a problem report"
+msgstr "Salvar relatório de problemas"
+
+#. menu
+#, fuzzy
+msgid ""
+"Writes relink_hook_report.txt into the game folder: the mod's log of this and the previous session, your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
+"Your Windows user name and computer name are removed from it.\n\n"
+"If the game crashed, start it again and save the report then: it includes the session that crashed."
+msgstr ""
+"Grava relink_hook_report.txt na pasta do jogo: o log do mod desta sessão e da anterior, suas configurações do mod e sua placa de vídeo. Anexe esse arquivo quando relatar um problema.\n\n"
+"Seu nome de usuário do Windows e o nome do computador são removidos dele.\n\n"
+"Se o jogo fechou por causa de um erro, abra-o de novo e só então salve o relatório: ele inclui a sessão que travou."
+
+#. menu
+#, fuzzy
+msgid "Could not write the report (see relink_hook.log)."
+msgstr "Não foi possível gravar o relatório (veja relink_hook.log)."
+
+#. menu
+#, c-format, fuzzy
+msgid "Saved: %s"
+msgstr "Salvo: %s"
+
+#. menu
+#, fuzzy
+msgid "Show in folder"
+msgstr "Mostrar na pasta"
+
+#. menu
+#, fuzzy
+msgid "Status"
+msgstr "Status"
+
+#. menu
+#, c-format, fuzzy
+msgid "Render %d x %d  ->  output %d x %d"
+msgstr "Renderização %d x %d  ->  saída %d x %d"
+
+#. menu
+#, fuzzy
+msgid "Engine sizes not available yet."
+msgstr "Tamanhos do motor do jogo ainda não disponíveis."
+
+#. menu
+#, c-format, fuzzy
+msgid "GPU: %ls"
+msgstr "GPU: %ls"
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls detected: DLSS / FSR run underneath it."
+msgstr "%ls detectado: DLSS / FSR funcionam por baixo dele."
+
+#. menu
+#, fuzzy
+msgid "About"
+msgstr "Sobre"
+
+#. menu
+#, c-format, fuzzy
+msgid "relink_hook %s: unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel."
+msgstr "relink_hook %s: mod não oficial, não criado nem endossado por Cygames, NVIDIA, AMD ou Intel."
+
+#. menu
+#, fuzzy
+msgid "Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) and Intel XeSS (Intel Corporation)."
+msgstr "Usa NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) e Intel XeSS (Intel Corporation)."
+
+#. menu
+#, fuzzy
+msgid "Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download."
+msgstr "Menu: Dear ImGui (Omar Cornut). Licenças: THIRD_PARTY_NOTICES.txt no download do mod."
+
+#. menu
+#, fuzzy
+msgid "Menu"
+msgstr "Menu"
+
+#. menu
+#, fuzzy
+msgid "Picture"
+msgstr "Imagem"
+
+#. menu
+#, fuzzy
+msgid "Frame rate"
+msgstr "Taxa de quadros"
+
+#. menu
+#, fuzzy
+msgid "Help"
+msgstr "Ajuda"
+
+#. menu
+#, c-format, fuzzy
+msgid "%s or Esc closes this menu. Your changes are saved by themselves."
+msgstr "%s ou Esc fecha este menu. Suas alterações são salvas automaticamente."
+
+#. menu
+#, c-format, fuzzy
+msgid "relink_hook loaded  -  press %s for upscaler settings"
+msgstr "relink_hook carregado  -  pressione %s para abrir as configurações do upscaler"
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls is active: DLSS / FSR are off (see the menu)"
+msgstr "%ls está ativo: DLSS / FSR estão desativados (veja o menu)"
+
+#. menu
+#, c-format, fuzzy
+msgid "%ls detected: DLSS / FSR run underneath it"
+msgstr "%ls detectado: DLSS / FSR funcionam por baixo dele"
+
+#. menu
+#, c-format, fuzzy
+msgid "%.0f fps   1%% low %.0f fps   longest %.0f ms"
+msgstr "%.0f fps   1%% low %.0f fps   mais longo %.0f ms"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not initialised yet"
+msgstr "DLSS: ainda não inicializado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: ready (waiting for the first frame)"
+msgstr "DLSS: pronto (aguardando o primeiro quadro)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: ready (idle)"
+msgstr "DLSS: pronto (inativo)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS active: {1} x {2} -> {3} x {4} ({5})"
+msgstr "DLSS ativo: {1} x {2} -> {3} x {4} ({5})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not used because {1} - reinstall the mod's files"
+msgstr "DLSS: não usado, motivo: {1} - reinstale os arquivos do mod"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: NGX init failed ({1}) - NVIDIA RTX GPU and driver required"
+msgstr "DLSS: falha ao iniciar o NGX ({1}) - é necessária uma GPU NVIDIA RTX com o driver"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not available (init result {1}, driver update needed; {2})"
+msgstr "DLSS: não disponível (resultado da inicialização {1}, é preciso atualizar o driver; {2})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLSS: not available (init result {1}; {2})"
+msgstr "DLSS: não disponível (resultado da inicialização {1}; {2})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "under Proton DLSS needs an NVIDIA GPU and the launch option PROTON_ENABLE_NVAPI=1"
+msgstr "no Proton, o DLSS precisa de uma GPU NVIDIA e da opção de inicialização PROTON_ENABLE_NVAPI=1"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "is nvngx_dlss.dll in the game folder?"
+msgstr "nvngx_dlss.dll está na pasta do jogo?"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: not initialised yet"
+msgstr "FSR: ainda não inicializado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: ready (waiting for the first frame)"
+msgstr "FSR: pronto (aguardando o primeiro quadro)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: ready (idle)"
+msgstr "FSR: pronto (inativo)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR active: {1} x {2} -> {3} x {4} ({5})"
+msgstr "FSR ativo: {1} x {2} -> {3} x {4} ({5})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: not used because {1} - reinstall the mod's files"
+msgstr "FSR: não usado, motivo: {1} - reinstale os arquivos do mod"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: ID3D11Device5 not available (Windows 10 1703 or later needed)"
+msgstr "FSR: ID3D11Device5 não disponível (é necessário Windows 10 1703 ou posterior)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
+msgstr "FSR: falha ao criar o dispositivo D3D12 ({1}) - é necessária uma GPU com DirectX 12"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: amd_fidelityfx_loader_dx12.dll not found next to the mod's DLL (error {1})"
+msgstr "FSR: amd_fidelityfx_loader_dx12.dll não encontrado junto à DLL do mod (erro {1})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: no FSR upscaler available (query {1}; is amd_fidelityfx_upscaler_dx12.dll in the game folder?)"
+msgstr "FSR: nenhum upscaler FSR disponível (consulta {1}; amd_fidelityfx_upscaler_dx12.dll está na pasta do jogo?)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR: shared input textures could not be created (Proton: D3D11/D3D12 resource sharing between DXVK and vkd3d-proton is not available on this setup)"
+msgstr "FSR: não foi possível criar as texturas de entrada compartilhadas (Proton: o compartilhamento de recursos D3D11/D3D12 entre DXVK e vkd3d-proton não está disponível nesta configuração)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): not initialised yet"
+msgstr "FSR (integrado): ainda não inicializado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): ready (waiting for the first frame)"
+msgstr "FSR (integrado): pronto (aguardando o primeiro quadro)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): ready (idle)"
+msgstr "FSR (integrado): pronto (inativo)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): needs Direct3D feature level 11_0"
+msgstr "FSR (integrado): requer o nível de recursos 11_0 do Direct3D"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR (built-in): this GPU/driver cannot read R16G16_FLOAT textures through UAVs (typed UAV loads: {1}, format: {2})"
+msgstr "FSR (integrado): esta GPU/driver não consegue ler texturas R16G16_FLOAT por UAVs (typed UAV loads: {1}, formato: {2})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR 3.1.4 (built-in, experimental): {1} x {2} -> {3} x {4}, {5}"
+msgstr "FSR 3.1.4 (integrado, experimental): {1} x {2} -> {3} x {4}, {5}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "FSR 3.1.4 (built-in, experimental): {1} x {2} -> {3} x {4}"
+msgstr "FSR 3.1.4 (integrado, experimental): {1} x {2} -> {3} x {4}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not initialised yet"
+msgstr "XeSS: ainda não inicializado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: ready (waiting for the first frame)"
+msgstr "XeSS: pronto (aguardando o primeiro quadro)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: ready (idle)"
+msgstr "XeSS: pronto (inativo)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS active: {1} x {2} -> {3} x {4} (XeSS {5}, {6})"
+msgstr "XeSS ativo: {1} x {2} -> {3} x {4} (XeSS {5}, {6})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not used because {1} - reinstall the mod's files"
+msgstr "XeSS: não usado, motivo: {1} - reinstale os arquivos do mod"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available under Wine / Proton (it needs D3D11 / D3D12 resource sharing)"
+msgstr "XeSS: não disponível no Wine / Proton (precisa do compartilhamento de recursos D3D11 / D3D12)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available on {1}: GPU not supported (needs Shader Model 6.4 with DP4a) ({2})"
+msgstr "XeSS: não disponível em {1}: GPU não compatível (requer Shader Model 6.4 com DP4a) ({2})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available on {1}: driver not supported (update the GPU driver) ({2})"
+msgstr "XeSS: não disponível em {1}: driver não compatível (atualize o driver da GPU) ({2})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: not available on {1}: {2} ({3})"
+msgstr "XeSS: não disponível em {1}: {2} ({3})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: ID3D11Device5 not available (Windows 10 1703 or later needed)"
+msgstr "XeSS: ID3D11Device5 não disponível (é necessário Windows 10 1703 ou posterior)"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: libxess.dll needs the Microsoft Visual C++ 2015-2022 Redistributable (x64) - install it from Microsoft"
+msgstr "XeSS: libxess.dll precisa do Microsoft Visual C++ 2015-2022 Redistributable (x64) - instale-o pelo site da Microsoft"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: libxess.dll could not be loaded (error {1})"
+msgstr "XeSS: não foi possível carregar libxess.dll (erro {1})"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
+msgstr "XeSS: falha ao criar o dispositivo D3D12 ({1}) - é necessária uma GPU com DirectX 12"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: render scale not supported by XeSS at this resolution - pick another mode"
+msgstr "XeSS: escala de renderização não aceita pelo XeSS nesta resolução - escolha outro modo"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Now {1}% of your resolution. Target {2} fps ({3} ms); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "Agora {1}% da sua resolução. Alvo {2} fps ({3} ms); último: {4} ms por quadro, GPU {5} ms. {6}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Starting..."
+msgstr "Iniciando..."
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "started at your quality level"
+msgstr "iniciado no seu nível de qualidade"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "lowest allowed render scale changed"
+msgstr "a escala de renderização mínima permitida mudou"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "highest allowed render scale changed"
+msgstr "a escala de renderização máxima permitida mudou"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "a lower resolution did not raise the frame rate: not lowering for {1} s"
+msgstr "uma resolução menor não aumentou a taxa de quadros: sem novas reduções por {1} s"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "below the target frame rate: lower resolution"
+msgstr "abaixo da taxa de quadros alvo: resolução menor"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "headroom: higher resolution"
+msgstr "há folga: resolução maior"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Frame rate / latency: idle"
+msgstr "Taxa de quadros / latência: inativo"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "limit {1} fps"
+msgstr "limite de {1} fps"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "no limit"
+msgstr "sem limite"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex unavailable"
+msgstr "Reflex indisponível"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex on + boost"
+msgstr "Reflex ativado + Boost"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex on"
+msgstr "Reflex ativado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Reflex off"
+msgstr "Reflex desativado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Anti-Lag 2 unavailable"
+msgstr "Anti-Lag 2 indisponível"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Anti-Lag 2 on"
+msgstr "Anti-Lag 2 ativado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Anti-Lag 2 off"
+msgstr "Anti-Lag 2 desativado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "DLAA"
+msgstr "DLAA"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Native AA"
+msgstr "AA nativo"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Ultra Quality Plus"
+msgstr "Ultra Qualidade Plus"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Ultra Quality"
+msgstr "Ultra Qualidade"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Quality"
+msgstr "Qualidade"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Balanced"
+msgstr "Equilibrado"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Performance"
+msgstr "Desempenho"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Ultra Performance"
+msgstr "Ultra Desempenho"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "automatic model"
+msgstr "modelo automático"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "unknown preset"
+msgstr "preset desconhecido"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "CNN"
+msgstr "CNN"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Transformer"
+msgstr "Transformer"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Transformer 2"
+msgstr "Transformer 2"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "preset {1}"
+msgstr "preset {1}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "reversed depth"
+msgstr "profundidade invertida"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "sharpened"
+msgstr "com nitidez"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "yes"
+msgstr "sim"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "no"
+msgstr "não"

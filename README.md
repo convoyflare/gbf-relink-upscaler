@@ -22,15 +22,18 @@ It ships as a single `dinput8.dll` next to the game, plus NVIDIA's, AMD's and In
 
 ## Versions and features
 
+> **Not in the v20.4 download yet** (only in the source code, planned for the next version): the menu tabs, the menu languages, automatic resolution, the separate sharpening for moving parts, the frame-time graph, and the frame counting for Smooth Motion.
+
 - **DLSS** on NVIDIA RTX GPUs (default on those cards), with a choice of model: Automatic (NVIDIA's default), CNN, Transformer or Transformer 2, two presets each. The menu says when a DLSS override in the NVIDIA app replaces that choice.
 - **FSR** (AMD's FSR runtime) on other GPUs (default there).
 - **Built-in FSR** (FSR 3.1.4 running directly in DirectX 11, experimental), used under Proton / Steam Deck, or when AMD's runtime can't run.
 - **Intel XeSS** (XeSS 2, Intel's D3D12 runtime from the XeSS SDK 3.0.2, run through a D3D12 bridge). Tested on NVIDIA; experimental on AMD and Intel GPUs. Not available under Proton.
-- **Sharpening** for DLSS, FSR and XeSS (AMD's RCAS filter), 0 to 100%.
+- **Automatic resolution** (experimental, off by default; Picture tab): changes the render resolution by itself to hold a steady frame rate. Works with DLSS and FSR, not with XeSS. Tested on one NVIDIA RTX 5070 Ti only.
+- **Sharpening** for DLSS, FSR and XeSS (AMD's RCAS filter), 0 to 100%, with an optional separate strength for the parts of the picture that move.
 - **16x anisotropic filtering** and a texture mip bias for lower render resolutions.
 - **Frame rate limit** and lower input latency: **NVIDIA Reflex** (low-latency mode, with Boost and latency markers) on NVIDIA GPUs and **AMD Anti-Lag 2** on supported Radeon GPUs. With either one on, the frame limit is done by the driver.
-- **In-game menu** (Insert key) to choose the upscaler, its quality level and other options, with the upscaler's GPU time per frame, a frame-time graph of the last 5 seconds (fps, 1% low, longest frame, hitches; it can also stay in a corner of the screen while you play), a "Save a problem report" button, a help popup for every option, text size 75 to 200% and four colour themes (including high contrast). The menu always stays inside the screen. Untested features are marked EXPERIMENTAL. Settings are saved to `relink_hook.ini`.
-- **Frame generation:** none of its own (NVIDIA's and AMD's only exist for DirectX 12 / Vulkan). Lossless Scaling (LSFG) and NVIDIA Smooth Motion were tested working alongside the mod; AMD Fluid Motion Frames was not tested.
+- **In-game menu** (Insert key) with four tabs: Picture (upscaler, quality level, sharpening), Frame rate, Menu / Language and Help. Rarely needed settings are under "Advanced picture options". It shows what is running, with the upscaler's GPU time per frame, a frame-time graph of the last 5 seconds (fps, 1% low, longest frame, hitches; it can also stay in a corner of the screen while you play), a "Save a problem report" button, a help popup for almost every option, text size 75 to 200% and four colour themes (including high contrast). The menu always stays inside the screen. **Languages:** the ten the game itself has (English, French, German, Italian, Spanish, Portuguese (Brazil), Japanese, Korean, Simplified and Traditional Chinese); everything except English is machine translated and has not been checked by a native speaker. Untested features are marked EXPERIMENTAL. Settings are saved to `relink_hook.ini`.
+- **Frame generation:** none of its own (NVIDIA's and AMD's only exist for DirectX 12 / Vulkan). Lossless Scaling (LSFG) and NVIDIA Smooth Motion were tested working alongside the mod; AMD Fluid Motion Frames was not tested. With Smooth Motion on, the frame rate limit counts the frames that are shown, and the graph shows the game's own frames.
 - **Works under ReShade:** DLSS / FSR run underneath ReShade, so ReShade's effects apply on top of the upscaled image.
 - **Comparison screenshots:** F8 saves the same view with each upscaler, Ctrl+F8 every upscaler, level and DLSS preset, each with a list of what really ran for every image. The [comparison page](https://convoyflare.github.io/gbf-relink-upscaler-compare/) shows a full Ctrl+F8 set side by side.
 - **Game-update safety:** the mod checks the game's code at every start and switches itself off on an unknown build instead of misbehaving.
@@ -95,7 +98,7 @@ The mod never reads or ships game files at build time. You need Visual Studio 20
 Steps:
 1. Run `build.cmd`. It writes `bin\dinput8.dll`.
 2. Run `test\run_test.cmd` to build a fake game and check the hook without the real game.
-3. Optionally run `test\run_compat.cmd`, `test\run_menukey.cmd`, `test\run_reshade.cmd`, `test\run_layer.cmd` and `test\run_latency.cmd` (after step 2). `run_latency` also covers XeSS, and checks the sharpened image (`test\rcas_check.py`) and the upscaled images (`test\jit_psnr.py`) when Python with NumPy is installed.
+3. Optionally run `test\run_compat.cmd`, `test\run_menukey.cmd`, `test\run_reshade.cmd`, `test\run_layer.cmd`, `test\run_latency.cmd` and `test\run_autores.cmd` (after step 2), `test\run_motionsharp.cmd` and `test\run_lang.cmd` (after step 1). `run_latency` also covers XeSS, and checks the sharpened image (`test\rcas_check.py`) and the upscaled images (`test\jit_psnr.py`) when Python with NumPy is installed.
 
 `tools\fsr11_build_shaders.ps1` and `tools\fsr11_gen.cpp` regenerate `src\fsr11_shaders.h` from AMD's HLSL. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the technical details of every version.
 
@@ -105,7 +108,7 @@ Steps:
 |---|---|
 | `src/` | The mod: D3D11 hook, DLSS, FSR (AMD runtime and built-in), XeSS, frame limiter / Reflex / Anti-Lag 2, in-game menu, build check |
 | `test/` | A fake game and probes for testing without the real game, plus test scripts |
-| `tools/` | Shader generation, dump viewer and image tools |
+| `tools/` | Shader generation, dump viewer, image tools and the translation tool (`lang_tool.py`) |
 | `build.cmd` | Build script |
 | `INSTALL.md` | Full player guide |
 | `docs/DEVELOPMENT.md` | Technical notes for every version |

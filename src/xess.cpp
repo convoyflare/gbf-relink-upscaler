@@ -19,6 +19,7 @@
 #include "overlay.h"
 #include "verify.h"
 #include "rcas.h"
+#include "motionsharp.h"
 #include <d3d11_4.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -299,6 +300,7 @@ static void DestroyContext()
 
 static void ReleaseOutput()
 {
+    MotionSharp_Release();
     SafeRelease(g_outSrv); SafeRelease(g_sharpUav); SafeRelease(g_sharp);
     ReleaseShared(g_out);
     g_texOW = g_texOH = 0;
@@ -634,8 +636,12 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     const int sharpPct = xs.sharpenPct < 0 ? 0 : xs.sharpenPct > 100 ? 100 : xs.sharpenPct;
     bool sharpened = false;
     InPrivateState(imm, preserveState, [&]() -> bool {
-        sharpened = sharpPct > 0 && Sharpen(imm, ow, oh, sharpPct);
-        imm->CopySubresourceRegion(output, 0, 0, 0, 0, sharpened ? g_sharp : g_out.t11, 0, nullptr);
+        const int movingPct = Overlay_MovingSharpenPct();
+        if (movingPct < 0 || movingPct == sharpPct) MotionSharp_Release(); // not in use: give its textures back
+        const bool byMotion = movingPct >= 0 && movingPct != sharpPct &&
+            MotionSharp_Run(g_dev, imm, { g_out.t11, g_mv.t11, g_cap.renderW, g_cap.renderH, ow, oh, sharpPct, movingPct }, output);
+        sharpened = byMotion || (sharpPct > 0 && Sharpen(imm, ow, oh, sharpPct));
+        if (!byMotion) imm->CopySubresourceRegion(output, 0, 0, 0, 0, sharpened ? g_sharp : g_out.t11, 0, nullptr);
         return true;
     });
     {   static int lastLogged = -1;

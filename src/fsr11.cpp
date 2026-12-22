@@ -14,6 +14,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "fsr11.h"
 #include "overlay.h"
+#include "motionsharp.h"
 #include <d3d11_1.h>
 #include <cstdarg>
 #include <cstdio>
@@ -303,8 +304,11 @@ bool Fsr11_Failed() { return g_state == kFailed; }
 void Fsr11_GetStatus(char* buf, size_t n) { strncpy_s(buf, n, g_status, _TRUNCATE); }
 float Fsr11_GpuMs(unsigned long long* frames) { if (frames) *frames = g_measured.load(std::memory_order_relaxed); return g_avgMs.load(std::memory_order_relaxed); }
 
+// Motion-dependent sharpening (motionsharp.h), decided at the capture point, applied at the run point; -1 = not used.
+static int g_motionStill = 0, g_motionMoving = -1; static UINT g_motionRW = 0, g_motionRH = 0; static bool g_motionBroken = false;
 void Fsr11_Release()
 {
+    MotionSharp_Release();
     FreeSized();
     SafeRelease(g_colorView.v); g_colorView = {}; SafeRelease(g_motionView.v); g_motionView = {};
     SafeRelease(g_rtv); g_rtvRes = nullptr;
@@ -475,7 +479,9 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
 
         // ---- constants (fsr3upscalerDispatch)
         LARGE_INTEGER now; QueryPerformanceCounter(&now);
-        const float dtMs = g_lastEval.QuadPart ? (float)((now.QuadPart - g_lastEval.QuadPart) * 1000.0 / g_qpf.QuadPart) : 16.7f;
+        float dtMs = g_lastEval.QuadPart ? (float)((now.QuadPart - g_lastEval.QuadPart) * 1000.0 / g_qpf.QuadPart) : 16.7f;
+        {   static const bool fixedDt = [] { wchar_t ev[4]; return DevEnv(L"RELINK_TEST_FIXEDDT", ev, 4) && ev[0] == L'1'; }();
+            if (fixedDt) dtMs = 10.0f; }                        // image tests: the same picture in every run
         g_lastEval = now;
         float jx = -in.jitterX, jy = in.jitterY;               // same convention as the DLSS / D3D12 FSR paths
         if (cal.flipJitX) jx = -jx;
@@ -528,7 +534,12 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
         { const UINT res = in.renderW > in.renderH ? in.renderW : in.renderH; UINT m = 0; for (UINT s = res; s > 1; s >>= 1) ++m; spd.mips = m > 12 ? 12 : m; }
         spd.renderSize[0] = in.renderW; spd.renderSize[1] = in.renderH;
         imm->UpdateSubresource(g_cb[1], 0, nullptr, &spd, 0, 0);
-        const bool sharpen = fs.sharpenPct > 0;
+        // a separate strength for moving parts: the mod's own pass runs after FSR (at the run point) instead of FSR's
+        const int movingPct = Overlay_MovingSharpenPct();
+        g_motionStill = fs.sharpenPct; g_motionMoving = !g_motionBroken && movingPct >= 0 && movingPct != fs.sharpenPct ? movingPct : -1;
+        if (g_motionMoving < 0) MotionSharp_Release(); // not in use: give its textures back
+        g_motionRW = in.renderW; g_motionRH = in.renderH;
+        const bool sharpen = fs.sharpenPct > 0 && g_motionMoving < 0;
         if (sharpen) {
             const float s = exp2f(-((-2.0f * (fs.sharpenPct / 100.0f)) + 2.0f));
             uint32_t rc[4]; memcpy(&rc[0], &s, 4); const uint16_t h = FloatToHalf(s); rc[1] = (uint32_t)h | ((uint32_t)h << 16); rc[2] = rc[3] = 0;
@@ -592,7 +603,7 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
         const float ms = g_avgMs.load(std::memory_order_relaxed);
         if (ms >= 0) snprintf(gpu, sizeof(gpu), ", GPU %.2f ms", ms);
         snprintf(g_status, sizeof(g_status), "FSR 3.1.4 (built-in, experimental): %u x %u -> %u x %u%s%s", in.renderW, in.renderH, ow, oh,
-                 sharpen ? ", sharpening" : "", gpu);
+                 sharpen || g_motionMoving >= 0 ? ", sharpened" : "", gpu);
         return true;
     });
 }
@@ -639,6 +650,9 @@ bool Fsr11_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSt
         imm->Draw(3, 0);
         ID3D11ShaderResourceView* nullSrv = nullptr; imm->PSSetShaderResources(0, 1, &nullSrv);
         imm->OMSetRenderTargets(0, nullptr, nullptr);
+        // FSR's own dilated motion vectors: UV units like the game's, and still this frame's (the game's may be reused by now)
+        if (g_motionMoving >= 0 && !MotionSharp_Run(g_dev, imm, { nullptr, g_tex[tDilMv].t, g_motionRW, g_motionRH, od.Width, od.Height, g_motionStill, g_motionMoving }, output))
+            g_motionBroken = true;                              // FSR's own sharpening from the next frame on
         return true;
     });
 }

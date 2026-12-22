@@ -11,15 +11,18 @@
 #include "autores_ctl.h"
 #include "overlay.h"
 #include "dlss.h"
+#include "fsr.h"
+#include "steptrace.h"
+#include "rtkeep.h"
 #include <atomic>
 #include <vector>
 #include <algorithm>
 
 namespace {
-struct Q { ID3D11Query* dj = nullptr; ID3D11Query* dj1 = nullptr; ID3D11Query* t0 = nullptr; ID3D11Query* t1 = nullptr; int state = 0; }; // 0 free, 1 begun, 2 ended
+struct Q { ID3D11Query* dj = nullptr; ID3D11Query* dj1 = nullptr; ID3D11Query* t0 = nullptr; ID3D11Query* t1 = nullptr; ID3D11Query* djm = nullptr; ID3D11Query* ta = nullptr; int state = 0; bool mid = false; }; // 0 free, 1 begun, 2 ended; mid: ta was taken
 Q g_q[6]; ID3D11Device* g_qDev = nullptr; bool g_qFailed = false; int g_open = -1;
 std::atomic<float> g_gpuMs{ 0.0f };
-float g_lastGpuSample = 0;             // newest single-frame value (fed to the logic)
+float g_lastGpuSample = 0, g_lastBusySample = 0; // newest single-frame values (fed to the logic): whole frame; up to the end of the upscaler
 LARGE_INTEGER g_qpf{}, g_last{};
 AutoResCtl g_ctl;
 std::atomic<double> g_scale{ 1.0 };
@@ -32,7 +35,8 @@ char g_status[200] = "";
 
 void FreeQueries()
 {
-    for (auto& q : g_q) { if (q.dj) q.dj->Release(); if (q.dj1) q.dj1->Release(); if (q.t0) q.t0->Release(); if (q.t1) q.t1->Release(); q = Q{}; }
+    for (auto& q : g_q) { if (q.dj) q.dj->Release(); if (q.dj1) q.dj1->Release(); if (q.t0) q.t0->Release(); if (q.t1) q.t1->Release();
+                          if (q.djm) q.djm->Release(); if (q.ta) q.ta->Release(); q = Q{}; }
     g_open = -1;
 }
 
@@ -45,11 +49,26 @@ void Poll(ID3D11DeviceContext* imm)
             imm->GetData(q.dj1, &dj1, sizeof(dj1), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
             imm->GetData(q.t0, &a, sizeof(a), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
             imm->GetData(q.t1, &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) continue;
-        q.state = 0;
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT djm{}; UINT64 ma = 0;
+        const bool mid = q.mid && imm->GetData(q.djm, &djm, sizeof(djm), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && !djm.Disjoint && djm.Frequency == dj.Frequency &&
+            imm->GetData(q.ta, &ma, sizeof(ma), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && ma > a;
+        q.state = 0; q.mid = false;
+        // The upscaler's own timer: an interval on this context would also hold the wait for the D3D12 queue (AMD's
+        // runtime; hook.cpp). The built-in FSR does its passes at the capture point, so before `ta`: nothing to add there.
+        const bool counted = Overlay_Upscaler() == kUpFSR && Fsr_BuiltinActive();
+        const float upMs = counted ? 0 : Hook_UpscalerGpuMs();
+#ifdef RELINK_DEV
+        if (mid && !dj.Disjoint && !dj1.Disjoint && dj.Frequency) {
+            static double s0 = 0, s1 = 0, s2 = 0; static int n = 0; const double f = 1000.0 / dj.Frequency;
+            s0 += (double)(ma - a) * f; s1 += upMs; s2 += (double)(INT64)(b - ma) * f - upMs;
+            if (++n == 200) { Log("frame GPU time split (200 frames): before the upscaler %.2f, upscaler %.2f, after it %.2f ms", s0 / n, s1 / n, s2 / n); s0 = s1 = s2 = 0; n = 0; }
+        }
+#endif
         if (dj.Disjoint || dj1.Disjoint || !dj.Frequency || dj1.Frequency != dj.Frequency || b < a) continue;
         const float ms = (float)((b - a) * 1000.0 / dj.Frequency);
         if (ms <= 0 || ms > 1000) continue;
         g_lastGpuSample = ms;
+        g_lastBusySample = mid && (counted || upMs > 0) ? (float)((ma - a) * 1000.0 / dj.Frequency) + upMs : 0;
         const float o = g_gpuMs.load(std::memory_order_relaxed);
         g_gpuMs.store(o > 0 ? o * 0.9f + ms * 0.1f : ms, std::memory_order_relaxed);
         if (g_stats.load(std::memory_order_relaxed)) { EnterCriticalSection(&g_statsLock); g_gpuSum += ms; ++g_gpuN; LeaveCriticalSection(&g_statsLock); }
@@ -84,6 +103,13 @@ void AutoRes_OnFrameEnd(ID3D11DeviceContext* imm)
     g_open = -1;
 }
 
+void AutoRes_OnUpscaler(ID3D11DeviceContext* imm)
+{
+    if (g_qFailed || g_open < 0) return;
+    Q& q = g_q[g_open];
+    if (!q.mid) { imm->Begin(q.djm); imm->End(q.ta); imm->End(q.djm); q.mid = true; }
+}
+
 void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
 {
     if (!g_lockInit) { InitializeCriticalSection(&g_statsLock); g_lockInit = true; }
@@ -99,7 +125,7 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
     int targetSet = 0, minPct = 50, maxPct = 100; double start = 1.0;
     const bool on = Overlay_AutoResConfig(&targetSet, &minPct, &maxPct, &start);
     // GPU timer: close nothing here (a frame without an end timestamp is abandoned), open the next interval
-    g_lastGpuSample = 0;
+    g_lastGpuSample = g_lastBusySample = 0;
     if (!g_qFailed && (on || g_stats.load()) && SameDevice(imm)) {
         Poll(imm);
         if (g_open >= 0) { g_q[g_open].state = 0; g_open = -1; } // Present was not seen (should not happen): drop it
@@ -109,14 +135,17 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
             if (!q.dj) {
                 ID3D11Device* d = nullptr; imm->GetDevice(&d);
                 const D3D11_QUERY_DESC qd{ D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, qt{ D3D11_QUERY_TIMESTAMP, 0 };
-                const bool ok = d && SUCCEEDED(d->CreateQuery(&qd, &q.dj)) && SUCCEEDED(d->CreateQuery(&qd, &q.dj1)) && SUCCEEDED(d->CreateQuery(&qt, &q.t0)) && SUCCEEDED(d->CreateQuery(&qt, &q.t1));
+                const bool ok = d && SUCCEEDED(d->CreateQuery(&qd, &q.dj)) && SUCCEEDED(d->CreateQuery(&qd, &q.dj1)) && SUCCEEDED(d->CreateQuery(&qt, &q.t0)) && SUCCEEDED(d->CreateQuery(&qt, &q.t1)) &&
+                                SUCCEEDED(d->CreateQuery(&qd, &q.djm)) && SUCCEEDED(d->CreateQuery(&qt, &q.ta));
                 if (d) d->Release();
                 if (!ok) { g_qFailed = true; FreeQueries(); Log("automatic resolution: GPU frame timing unavailable (timestamp queries refused), using frame times only"); break; }
             }
-            imm->Begin(q.dj); imm->End(q.t0); imm->End(q.dj); q.state = 1; g_open = i;
+            imm->Begin(q.dj); imm->End(q.t0); imm->End(q.dj); q.state = 1; q.mid = false; g_open = i;
             break;
         }
     }
+
+    RtKeep_Frame(Hook_RealDevice(), on);
 
     if (!on) {
         if (g_ctl.cur >= 0) { g_ctl.Stop(); Log("automatic resolution: off"); }
@@ -133,17 +162,23 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
         // every 2 s (75, 85, 100, 85, 75, 66.7, 58, 50, 58, 66.7 %, clamped to the allowed range), to time the size
         // changes themselves. Afterwards the controller's own scale is restored.
         extern wchar_t g_dir[];
-        static const double seq[] = { 0.75, 0.85, 1.0, 0.85, 0.75, 2.0 / 3.0, 0.58, 0.5, 0.58, 2.0 / 3.0 };
+        static const double seqAll[] = { 0.75, 0.85, 1.0, 0.85, 0.75, 2.0 / 3.0, 0.58, 0.5, 0.58, 2.0 / 3.0 };
+        static const double seqTop[] = { 1.0, 0.85, 1.0, 0.75, 1.0, 2.0 / 3.0, 1.0, 0.5, 1.0, 0.85 }; // file content "<keep old render targets 0|1> 1"
+        static const double* seq = seqAll;
         static int idx = -1; static double next = 0, lastPoll = 0;
         const double tn = now.QuadPart / (double)g_qpf.QuadPart;
         if (idx < 0 && tn - lastPoll >= 0.5) {
             lastPoll = tn; wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\relink_steps.go", g_dir);
-            if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) { DeleteFileW(p); idx = 0; next = tn; Log("step test: start (%d changes, 2 s apart)", (int)(sizeof(seq) / sizeof(seq[0]))); }
+            if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+                int keep = 1, top = 0; FILE* f = nullptr;
+                if (_wfopen_s(&f, p, L"rb") == 0 && f) { if (fscanf_s(f, "%d %d", &keep, &top) < 1) keep = 1; fclose(f); }
+                RtKeep_Disable(!keep); seq = top ? seqTop : seqAll; Log("step test: old render targets %s", keep ? "kept" : "not kept");
+                DeleteFileW(p); idx = 0; next = tn; Log("step test: start (%d changes, 2 s apart)", (int)(sizeof(seqAll) / sizeof(seqAll[0]))); }
         }
         if (idx >= 0) {
             if (tn >= next) {
-                if (idx >= (int)(sizeof(seq) / sizeof(seq[0]))) {
-                    idx = -1;
+                if (idx >= (int)(sizeof(seqAll) / sizeof(seqAll[0]))) {
+                    idx = -1; RtKeep_Disable(false);
                     if (g_ctl.cur >= 0) g_scale.store(g_ctl.Scale()); // back to what the controller thinks is set
                     Log("step test: done (back to %.1f%%)", g_scale.load() * 100);
                 }
@@ -163,7 +198,8 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
     g_target.store((float)fps);
     const double t = now.QuadPart / (double)g_qpf.QuadPart;
     const int before = g_ctl.cur;
-    if (g_ctl.Frame(t, 1000.0 / fps, minS, maxS, start, frameMs, g_lastGpuSample)) {
+    const int shown = Overlay_FramesShown();                   // Smooth Motion: the target counts the frames shown
+    if (g_ctl.Frame(t, 1000.0 * shown / fps, minS, maxS, start, frameMs, g_lastGpuSample, shown > 1 && g_lastBusySample > 0 ? g_lastBusySample : -1)) {
         g_scale.store(g_ctl.Scale());
         static int logs = 0;
         if (logs++ < 200)
@@ -171,7 +207,7 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
                 before >= 0 ? g_ctl.steps[before] * 100 : 0.0, g_ctl.Scale() * 100, g_ctl.why, fps, g_ctl.lastF, g_ctl.lastG);
     }
     snprintf(g_status, sizeof(g_status), "Now %.0f%% of your resolution. Target %.0f fps (%.1f ms); last: %.1f ms per frame, GPU %.1f ms. %s",
-             g_ctl.Scale() * 100, fps, 1000.0 / fps, g_ctl.lastF, g_ctl.lastG > 0 ? g_ctl.lastG : 0.0, g_ctl.why);
+             g_ctl.Scale() * 100, fps, 1000.0 * shown / fps, g_ctl.lastF, g_ctl.lastG > 0 ? g_ctl.lastG : 0.0, g_ctl.why);
 }
 
 double AutoRes_Scale() { return g_scale.load(); }

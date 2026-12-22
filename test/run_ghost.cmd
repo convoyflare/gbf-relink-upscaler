@@ -12,6 +12,6 @@ if not exist obj mkdir obj
 for %%f in (dinput8.dll nvngx_dlss.dll amd_fidelityfx_loader_dx12.dll amd_fidelityfx_upscaler_dx12.dll libxess.dll) do (
   if exist %B%\%%f (copy /y %B%\%%f testrun_ghost\ >nul) else (copy /y bin\%%f testrun_ghost\ >nul)
 )
-cl /nologo /std:c++17 /O2 /MT /EHsc /Foobj\ test\fake_game.cpp /link /OUT:testrun_ghost\fake_game.exe %B%\dinput8.lib d3d11.lib >nul || exit /b 1
+cl /nologo /std:c++17 /O2 /MT /EHsc /Foobj\fake_game_ghost.obj test\fake_game.cpp /link /OUT:testrun_ghost\fake_game.exe %B%\dinput8.lib d3d11.lib >nul || exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run_ghost.ps1" -Dir "%CD%\testrun_ghost"
 exit /b %errorlevel%

@@ -46,6 +46,7 @@ void Hook_OnPresent();                          // overlay: called at each Prese
 const char* Hook_WineVersion();
 unsigned Hook_AdapterVendor();                  // PCI vendor of the game's GPU (0 until the device exists)                 // Wine / Proton version, or nullptr on Windows
 bool Hook_WriteDDS(const wchar_t* path, DXGI_FORMAT fmt, UINT w, UINT h, const uint8_t* data, UINT rowPitch);
+unsigned long long Hook_EngineFrames();          // frames the game has started (to tell frames added by Smooth Motion)
 float Hook_UpscalerGpuMs();                    // upscaler GPU time per frame, ms (smoothed; 0 until measured)
 ID3D11Device* Hook_RealDevice();               // the game's D3D11 device once created (real one under ReShade), else null
 bool Hook_D3DWrapped();                         // another tool (ReShade, ...) wraps the game's D3D11 objects: no upscaling
@@ -65,6 +66,8 @@ bool   Overlay_Anisotropic16();                 // 16x anisotropic filtering on 
 int    Overlay_DlssPresetValue();               // NVSDK_NGX_DLSS_Hint_Render_Preset_* value (0 = default)
 int    Overlay_DlssMode();                      // DlssMode
 int    Overlay_DlssSharpenPct();                // sharpening after DLSS: 0 = off, 1..100
+int    Overlay_MovingSharpenPct();              // sharpening on moving parts, all upscalers: -1 = same as still, 0..100
+int    Overlay_FramesShown();                   // frames shown per game frame: 2 with NVIDIA Smooth Motion, else 1
 int    Overlay_FpsLimit();                      // frame rate limit, 0 = off
 int    Overlay_ReflexMode();                    // ReflexMode (latency.h)
 bool   Overlay_AntiLag2();                      // AMD Anti-Lag 2 on

@@ -5,7 +5,7 @@ call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build
 cd /d "%~dp0.."
 if not exist testrun mkdir testrun
 copy /y bin\dinput8.dll testrun\ >nul
-cl /nologo /std:c++17 /O2 /MT /EHsc /Foobj\ test\fake_game.cpp /link /OUT:testrun\fake_game.exe bin\dinput8.lib d3d11.lib || exit /b 1
+cl /nologo /std:c++17 /O2 /MT /EHsc /Foobj\fake_game_nodump.obj test\fake_game.cpp /link /OUT:testrun\fake_game.exe bin\dinput8.lib d3d11.lib || exit /b 1
 del /q testrun\relink_hook.log 2>nul
 rmdir /s /q testrun\relink_dumps 2>nul
 set RELINK_HOOK_AUTODUMP=0
