@@ -2,6 +2,7 @@
 // templates and the shipped files. Built and run by test\run_lang.cmd.   lang_test.exe <folder with the .po files>
 // Exit 1 if a check fails.
 #include "lang_core.h"
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -61,8 +62,9 @@ int main(int argc, char** argv)
     // the shipped files: nothing refused, every format row usable
     for (const char* code : { "de", "ja", "zh-CN" }) {
         std::ifstream f(std::string(argc > 1 ? argv[1] : "src/lang") + "/" + code + ".po", std::ios::binary);
-        const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         const bool ok = Parse(s, t);
+        s.erase(std::remove(s.begin(), s.end(), '\r'), s.end()); // a fresh copy from git has Windows line endings: the blank line between two entries is looked for below
         printf("  %s: %zu texts, %d machine translated, %d refused\n", code, t.rows.size(), t.machine, t.dropped);
         Check(ok && t.code == code && !t.dropped && t.rows.size() > 200, code);
         // rows marked c-format in the file must really be usable as formats
