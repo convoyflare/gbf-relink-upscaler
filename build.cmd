@@ -2,9 +2,10 @@
 rem Builds relink_hook with the VS 2022 toolchain (x64):
 rem   bin\dinput8.dll       release: what ships. No test switches, no debug keys, short support log.
 rem   bin\dev\dinput8.dll   developer build (RELINK_DEV): test switches, F9/F10/F11, full log. Used by test\*.cmd.
+rem   build.cmd dev         the developer build only (quick, for test\*.cmd).
 rem   build.cmd analyze     static analysis only (cl /analyze), no output DLL.
 rem Dear ImGui is expected in ..\sdk\imgui (v1.93.1), the DLSS SDK in ..\sdk\DLSS (v310.9.16),
-rem the FidelityFX SDK files in ..\sdk\FidelityFX (v2.4.0: api + upscaler headers, signedbin DLLs),
+rem the FidelityFX SDK files in ..\sdk\FidelityFX (v2.4.0: api, upscaler and framegeneration headers, signedbin DLLs),
 rem the Intel XeSS SDK in ..\sdk\XeSS (v3.0.2: inc\xess headers, bin\libxess.dll, libxess_fg.dll, libxell.dll).
 rem Hardening: /GS /sdl /guard:cf (control-flow guard), /CETCOMPAT (shadow stack), ASLR (high entropy), DEP.
 setlocal
@@ -20,10 +21,11 @@ if not exist "%NGX%\include\nvsdk_ngx.h" (echo DLSS SDK not found in %NGX% & exi
 set AL2=..\sdk\AntiLag2
 if not exist "%AL2%\ffx_antilag2_dx11.h" (echo AMD Anti-Lag 2 SDK not found in %AL2% & exit /b 1)
 if not exist "%FFX%\upscalers\include\ffx_upscale.h" (echo FidelityFX SDK not found in %FFX% & exit /b 1)
+if not exist "%FFX%\framegeneration\include\ffx_framegeneration.h" (echo FidelityFX frame generation headers not found in %FFX% & exit /b 1)
 set XESS=..\sdk\XeSS
 if not exist "%XESS%\inc\xess\xess_d3d12.h" (echo Intel XeSS SDK not found in %XESS% & exit /b 1)
-set INC=/I"%IMGUI%" /I"%IMGUI%\backends" /I"%NGX%\include" /I"%FFX%\api\include" /I"%FFX%\upscalers\include" /I"%AL2%" /I"%XESS%\inc"
-set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp src\autores.cpp src\rtkeep.cpp src\motionsharp.cpp src\steptrace.cpp src\gpuprof.cpp src\lighting.cpp src\lang.cpp src\framegen.cpp
+set INC=/I"%IMGUI%" /I"%IMGUI%\backends" /I"%NGX%\include" /I"%FFX%\api\include" /I"%FFX%\upscalers\include" /I"%FFX%\framegeneration\include" /I"%AL2%" /I"%XESS%\inc"
+set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp src\autores.cpp src\rtkeep.cpp src\motionsharp.cpp src\steptrace.cpp src\gpuprof.cpp src\lighting.cpp src\lang.cpp src\framegen.cpp src\fgshow.cpp src\fgbehind.cpp src\dlssg.cpp src\fsrfg.cpp
 set CFLAGS=/nologo /std:c++17 /O2 /MT /W4 /EHsc /GS /sdl /guard:cf /DUNICODE /D_UNICODE /Zi
 rem The .pdb files (bin\dinput8.pdb, bin\dev\dinput8.pdb) stay local: they turn "dinput8.dll+0x..." in a user's log
 rem into a source line. Do not ship them.
@@ -47,7 +49,7 @@ if not exist obj\imgui_nd\imgui_widgets.obj (
      "%IMGUI%\imgui.cpp" "%IMGUI%\imgui_draw.cpp" "%IMGUI%\imgui_tables.cpp" "%IMGUI%\imgui_widgets.cpp" ^
      "%IMGUI%\backends\imgui_impl_dx11.cpp" "%IMGUI%\backends\imgui_impl_win32.cpp" || exit /b 1
 )
-call :one rel bin "/DNDEBUG" || exit /b 1
+if /i not "%1"=="dev" call :one rel bin "/DNDEBUG" || exit /b 1
 call :one dev bin\dev "/DRELINK_DEV" || exit /b 1
 for %%d in (bin bin\dev) do (
   copy /y "%NGX%\lib\Windows_x86_64\rel\nvngx_dlss.dll" %%d\ >nul || exit /b 1
@@ -57,6 +59,7 @@ for %%d in (bin bin\dev) do (
 )
 rem frame generation (src\framegen.cpp): not in the main download; the packer puts them into a package of their own
 for %%d in (bin bin\dev) do for %%f in (libxess_fg.dll libxell.dll) do copy /y "%XESS%\bin\%%f" %%d\ >nul || exit /b 1
+for %%d in (bin bin\dev) do for %%f in ("%NGX%\lib\Windows_x86_64\rel\nvngx_dlssg.dll" "%FFX%\signedbin\amd_fidelityfx_framegeneration_dx12.dll") do copy /y %%f %%d\ >nul || exit /b 1
 echo BUILD OK
 exit /b 0
 

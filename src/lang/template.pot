@@ -637,11 +637,35 @@ msgid "Off: this graphics card or its driver cannot run it."
 msgstr ""
 
 #. menu
-msgid "Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."
+msgid "Off: it did not get the video memory it needs. Lower settings may help. To try again, choose Off and then switch it on."
 msgstr ""
 
 #. menu
-msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again."
+msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. To try again, choose Off and then switch it on."
+msgstr ""
+
+#. menu
+msgid "Off: nvngx_dlssg.dll was missing when the game started."
+msgstr ""
+
+#. menu
+msgid "Off: nvngx_dlssg.dll is damaged or not NVIDIA's original file."
+msgstr ""
+
+#. menu
+msgid "Off: DLSS frame generation needs a GeForce RTX 40 or newer and a current driver."
+msgstr ""
+
+#. menu
+msgid "Off: amd_fidelityfx_framegeneration_dx12.dll was missing when the game started."
+msgstr ""
+
+#. menu
+msgid "Off: amd_fidelityfx_framegeneration_dx12.dll is damaged or not AMD's original file."
+msgstr ""
+
+#. menu
+msgid "Off"
 msgstr ""
 
 #. menu
@@ -650,14 +674,15 @@ msgstr ""
 
 #. menu
 msgid ""
-"Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). Meant for PCs that cannot reach 120 frames per second.\n\n"
-"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-"It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+"Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. Meant for PCs that cannot reach 120 frames per second.\n\n"
+"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+"You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+"It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
 "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
 msgstr ""
 
 #. menu
-msgid "Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."
+msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
 msgstr ""
 
 #. menu
@@ -668,10 +693,6 @@ msgstr ""
 msgid ""
 "How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
 "Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
-msgstr ""
-
-#. menu
-msgid "Restart the game to use this change."
 msgstr ""
 
 #. menu
@@ -689,7 +710,7 @@ msgid "Paused: the game is in exclusive full screen. Choose borderless or window
 msgstr ""
 
 #. menu
-msgid "Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads."
+msgid "Waiting: it pauses while the game loads and in some menus."
 msgstr ""
 
 #. menu
@@ -1009,6 +1030,10 @@ msgid "FSR: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
 msgstr ""
 
 #. status line; keep every {n}, any order
+msgid "FSR: its Direct3D 12 device was lost ({1}) - restart the game to use it again"
+msgstr ""
+
+#. status line; keep every {n}, any order
 msgid "FSR: amd_fidelityfx_loader_dx12.dll not found next to the mod's DLL (error {1})"
 msgstr ""
 
@@ -1098,6 +1123,10 @@ msgstr ""
 
 #. status line; keep every {n}, any order
 msgid "XeSS: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "XeSS: its Direct3D 12 device was lost ({1}) - restart the game to use it again"
 msgstr ""
 
 #. status line; keep every {n}, any order

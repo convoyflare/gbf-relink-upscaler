@@ -800,13 +800,43 @@ msgstr "Aus: Diese Grafikkarte oder ihr Treiber kann das nicht ausführen."
 
 #. menu
 #, fuzzy
-msgid "Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."
-msgstr "Aus: Es war nicht genug Grafikspeicher frei. Niedrigere Einstellungen können helfen. Für einen neuen Versuch das Spiel neu starten."
+msgid "Off: it did not get the video memory it needs. Lower settings may help. To try again, choose Off and then switch it on."
+msgstr "Aus: Es war nicht genug Grafikspeicher frei. Niedrigere Einstellungen können helfen. Für einen neuen Versuch „Aus“ wählen und danach wieder einschalten."
 
 #. menu
 #, fuzzy
-msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again."
-msgstr "Aus: Nach einem Fehler beendet (siehe relink_hook.log). Das Spiel läuft ohne weiter. Für einen neuen Versuch das Spiel neu starten."
+msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. To try again, choose Off and then switch it on."
+msgstr "Aus: Nach einem Fehler beendet (siehe relink_hook.log). Das Spiel läuft ohne weiter. Für einen neuen Versuch „Aus“ wählen und danach wieder einschalten."
+
+#. menu
+#, fuzzy
+msgid "Off: nvngx_dlssg.dll was missing when the game started."
+msgstr "Aus: nvngx_dlssg.dll fehlte beim Start des Spiels."
+
+#. menu
+#, fuzzy
+msgid "Off: nvngx_dlssg.dll is damaged or not NVIDIA's original file."
+msgstr "Aus: nvngx_dlssg.dll ist beschädigt oder nicht NVIDIAs Originaldatei."
+
+#. menu
+#, fuzzy
+msgid "Off: DLSS frame generation needs a GeForce RTX 40 or newer and a current driver."
+msgstr "Aus: DLSS Frame Generation braucht eine GeForce RTX 40 oder neuer und einen aktuellen Treiber."
+
+#. menu
+#, fuzzy
+msgid "Off: amd_fidelityfx_framegeneration_dx12.dll was missing when the game started."
+msgstr "Aus: amd_fidelityfx_framegeneration_dx12.dll fehlte beim Start des Spiels."
+
+#. menu
+#, fuzzy
+msgid "Off: amd_fidelityfx_framegeneration_dx12.dll is damaged or not AMD's original file."
+msgstr "Aus: amd_fidelityfx_framegeneration_dx12.dll ist beschädigt oder nicht AMDs Originaldatei."
+
+#. menu
+#, fuzzy
+msgid "Off"
+msgstr "Aus"
 
 #. menu
 #, fuzzy
@@ -816,20 +846,22 @@ msgstr "Frame Generation (experimentell)"
 #. menu
 #, fuzzy
 msgid ""
-"Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). Meant for PCs that cannot reach 120 frames per second.\n\n"
-"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-"It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+"Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. Meant for PCs that cannot reach 120 frames per second.\n\n"
+"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+"You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+"It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
 "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
 msgstr ""
-"Zeigt zwischen je zwei Bildern, die das Spiel zeichnet, ein zusätzliches Bild (Intel XeSS Frame Generation). Gedacht für PCs, die keine 120 Bilder pro Sekunde erreichen.\n\n"
-"Bewegungen sehen flüssiger aus, aber die Steuerung reagiert nicht schneller: Die Verzögerung zwischen einem Tastendruck und dem sichtbaren Ergebnis steigt um etwa 10 ms (in einem Testprogramm auf einer einzigen RTX 5070 Ti gemessen). HUD und Schadenszahlen bewegen sich weiterhin mit der echten Bildrate des Spiels.\n\n"
-"Benötigt DLSS, FSR oder XeSS und das Spiel randlos oder im Fenster. NVIDIA Smooth Motion muss aus sein. Am besten ist ein Bildschirm mit 120 Hz oder mehr: Das Spiel selbst zeichnet dann höchstens halb so viele Bilder, wie der Bildschirm zeigt.\n\n"
+"Zeigt zwischen je zwei Bildern, die das Spiel zeichnet, ein zusätzliches Bild, erzeugt von Intel XeSS, NVIDIA DLSS oder AMD FSR. Gedacht für PCs, die keine 120 Bilder pro Sekunde erreichen.\n\n"
+"Bewegungen sehen flüssiger aus, aber die Steuerung reagiert nicht schneller: Die Verzögerung zwischen einem Tastendruck und dem sichtbaren Ergebnis steigt um etwa 10 bis 20 ms (in einem Testprogramm auf einer einzigen RTX 5070 Ti gemessen). HUD und Schadenszahlen bewegen sich weiterhin mit der echten Bildrate des Spiels.\n\n"
+"Lässt sich während des Spielens ein- und ausschalten. Dabei bleibt das Bild kurz stehen, beim ersten Mal einige Sekunden.\n\n"
+"Funktioniert mit jeder Auswahl im Tab „Bild“. Das Spiel muss randlos oder im Fenster laufen, und NVIDIA Smooth Motion muss aus sein. Am besten ist ein Bildschirm mit 120 Hz oder mehr: Das Spiel selbst zeichnet dann höchstens halb so viele Bilder, wie der Bildschirm zeigt.\n\n"
 "Nur auf einer einzigen RTX 5070 Ti in 4K getestet. AMD- und Intel-Grafikkarten sind nicht getestet."
 
 #. menu
 #, fuzzy
-msgid "Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."
-msgstr "Benötigt den optionalen Download „Frame Generation“: die Dateien libxess_fg.dll und libxell.dll daraus neben die anderen Dateien der Mod kopieren, dann das Spiel neu starten."
+msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
+msgstr "Benötigt den optionalen Download „Frame Generation“: die Dateien daraus neben die anderen Dateien der Mod kopieren, dann das Spiel neu starten."
 
 #. menu
 #, fuzzy
@@ -844,11 +876,6 @@ msgid ""
 msgstr ""
 "Wie viele Bilder pro Sekunde das Spiel selbst zeichnen darf, während Frame Generation läuft. Angezeigt werden etwa doppelt so viele.\n\n"
 "Automatisch: knapp unter der Hälfte der Bildwiederholrate des Bildschirms oder, falls niedriger, der NVIDIA-Einstellung „Max. Bildfrequenz“ (Max Frame Rate). Wenn ein anderes Programm die Bildrate begrenzt (zum Beispiel RivaTuner), hier knapp unter der Hälfte dieses Limits einstellen; sonst steigt die Verzögerung."
-
-#. menu
-#, fuzzy
-msgid "Restart the game to use this change."
-msgstr "Das Spiel neu starten, damit diese Änderung wirkt."
 
 #. menu
 #, c-format, fuzzy
@@ -867,8 +894,8 @@ msgstr "Pausiert: Das Spiel läuft im exklusiven Vollbild. In den Spieloptionen 
 
 #. menu
 #, fuzzy
-msgid "Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads."
-msgstr "Wartet: Startet, sobald DLSS, FSR oder XeSS läuft (Tab „Bild“), und pausiert, während das Spiel lädt."
+msgid "Waiting: it pauses while the game loads and in some menus."
+msgstr "Wartet: Pausiert, während das Spiel lädt, und in manchen Menüs."
 
 #. menu
 #, fuzzy
@@ -1261,6 +1288,11 @@ msgstr "FSR: Erstellen des D3D12-Geräts fehlgeschlagen ({1}) - DirectX-12-GPU n
 
 #. status line; keep every {n}, any order
 #, fuzzy
+msgid "FSR: its Direct3D 12 device was lost ({1}) - restart the game to use it again"
+msgstr "FSR: Das Direct3D-12-Gerät ging verloren ({1}) - für FSR das Spiel neu starten"
+
+#. status line; keep every {n}, any order
+#, fuzzy
 msgid "FSR: amd_fidelityfx_loader_dx12.dll not found next to the mod's DLL (error {1})"
 msgstr "FSR: amd_fidelityfx_loader_dx12.dll nicht neben der DLL der Mod gefunden (Fehler {1})"
 
@@ -1373,6 +1405,11 @@ msgstr "XeSS: libxess.dll konnte nicht geladen werden (Fehler {1})"
 #, fuzzy
 msgid "XeSS: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
 msgstr "XeSS: Erstellen des D3D12-Geräts fehlgeschlagen ({1}) - DirectX-12-GPU nötig"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: its Direct3D 12 device was lost ({1}) - restart the game to use it again"
+msgstr "XeSS: Das Direct3D-12-Gerät ging verloren ({1}) - für XeSS das Spiel neu starten"
 
 #. status line; keep every {n}, any order
 #, fuzzy

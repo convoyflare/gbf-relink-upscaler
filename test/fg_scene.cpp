@@ -26,6 +26,7 @@
 #include <pdhmsg.h>
 #include <timeapi.h>
 #include <tlhelp32.h>
+#include <psapi.h>
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
@@ -49,7 +50,8 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE, DWORD, REFIID, LPVOID*, 
 static LONGLONG Now() { LARGE_INTEGER q; QueryPerformanceCounter(&q); return q.QuadPart; }
 static double g_qpf = 1;                       // counts per millisecond
 static double Ms(LONGLONG d) { return (double)d / g_qpf; }
-static void Fail(const char* what, HRESULT hr) { printf("FAILED: %s 0x%08lX\n", what, hr); fflush(stdout); ExitProcess(3); }
+static ID3D11Device* g_failDev = nullptr;               // the scene's device, for the reason when Windows took it away
+static void Fail(const char* what, HRESULT hr) { printf("FAILED: %s 0x%08lX, device removed reason 0x%08lX\n", what, hr, g_failDev ? g_failDev->GetDeviceRemovedReason() : 0); fflush(stdout); ExitProcess(3); }
 #define CHECK(x) do { HRESULT h_ = (x); if (FAILED(h_)) Fail(#x, h_); } while (0)
 template <class T> static void Drop(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
@@ -550,6 +552,18 @@ float4 PSTruth(float4 p : SV_Position) : SV_Target // the same scene at output s
 struct O { float4 a : SV_Target0; float4 b : SV_Target1; };
 O PSTaa(float4 p : SV_Position) { int3 c = int3(p.xy, 0); O o; o.a = tHis.Load(c) * 0 + tZ0.Load(c) * 0 + tZ1.Load(c) * 0 + float4(tMv.Load(c), 0, 0) * 0; o.b = tCol.Load(c); return o; }
 float4 PSTup(float4 p : SV_Position) : SV_Target { return tTup.SampleLevel(smp, p.xy / size.xy, 0); }
+// The scene behind the quest text, as the real game shows it (measured): a shrunk copy, half size at the panel's edges, nearly a quarter in the
+// middle, a little darker. par: the panel, x y w h.
+float3 Four(float2 c) { return tCol.SampleLevel(smp, c / size.xy, 0).rgb; } // at a corner of four pixels: their mean
+float4 PSPanel(float4 p : SV_Position) : SV_Target
+{
+    float2 a = p.xy / 2 - 0.5, b = p.xy / 4 - 0.5, i = floor(a), j = floor(b), f = a - i, g = b - j; float3 h = 0, q = 0;
+    [unroll] for (int y = 0; y < 2; ++y) [unroll] for (int x = 0; x < 2; ++x) h += (x ? f.x : 1 - f.x) * (y ? f.y : 1 - f.y) * Four((i + float2(x, y)) * 2 + 1);
+    float4 wx = ((1 - g.x) * float4(1, 2, 1, 0) + g.x * float4(0, 1, 2, 1)) / 4, wy = ((1 - g.y) * float4(1, 2, 1, 0) + g.y * float4(0, 1, 2, 1)) / 4;
+    [unroll] for (int v = 0; v < 4; ++v) [unroll] for (int u = 0; u < 4; ++u) { float2 o = (j + float2(u, v) - 1) * 4;
+        q += wx[u] * wy[v] * (Four(o + float2(1, 1)) + Four(o + float2(3, 1)) + Four(o + float2(1, 3)) + Four(o + float2(3, 3))) / 4; }
+    float2 c = (p.xy - par.xy) / par.zw * 2 - 1; return float4(lerp(h, q, 0.9 * (1 - c.x * c.x) * (1 - c.y * c.y)) * 0.92, 1);
+}
 float4 PSBlend(float4 p : SV_Position) : SV_Target { int3 c = int3(p.xy, 0); return (tCol.Load(c) + tHis.Load(c)) * 0.5; }
 
 // HUD: rectangles and glyphs from an atlas, colours premultiplied
@@ -632,6 +646,9 @@ static void Text(std::vector<Quad>& q, int font, int x, int y, const char* s, fl
             if (pass == 8) { k.c[0] = r; k.c[1] = g; k.c[2] = b; } q.push_back(k); }
     }
 }
+// panel=1: a panel with a blurred scene behind it, like the game's quest text
+static bool g_panel = false;
+static D3D11_RECT PanelRect(UINT W, UINT H) { const LONG x = (LONG)(W * 0.76f), y = (LONG)(H * 0.23f); return { x, y, x + (LONG)(W * 0.22f), y + (LONG)(H * 0.28f) }; }
 // The HUD at moment m: fixed parts (small text on a see-through panel, bars, map frame, crosshair), moving parts
 // (damage numbers rising 2 px per half step, a name tag that follows a ball), and the bar code with m.
 static void BuildHud(int m, UINT W, UINT H, int parts, std::vector<Quad>& q, std::vector<Box>* boxes)
@@ -647,6 +664,7 @@ static void BuildHud(int m, UINT W, UINT H, int parts, std::vector<Quad>& q, std
         Text(q, 0, (int)W - 250, 270, "Zegagrande Plains", 1, 1, 1, true); Text(q, 1, (int)W - 420, (int)H - 90, "x3 CHAIN", 1, 0.8f, 0.2f, true);
         const float cx = W / 2.0f, cy = H / 2.0f; Rect(q, cx - 14, cy, 10, 1, 1, 1, 1, 1); Rect(q, cx + 5, cy, 10, 1, 1, 1, 1, 1); Rect(q, cx, cy - 14, 1, 10, 1, 1, 1, 1); Rect(q, cx, cy + 5, 1, 10, 1, 1, 1, 1);
     }
+    if (parts & kHudStatic && g_panel) { const D3D11_RECT r = PanelRect(W, H); Text(q, 0, r.left + 24, r.top + 24, "Defeat the stone golem", 1, 0.85f, 0.4f, false); Text(q, 1, r.left + 24, r.top + 60, "Quest 3/5", 1, 1, 1, true); }
     if (parts & kHudMoving) {
         for (int i = 0; i < 6; ++i) { // a number lives 80 half steps
             const int age = (m + i * 27) % 80, born = (m + i * 27) / 80; char s[16]; snprintf(s, sizeof(s), "%d", 1000 + (born * 7919 + i * 1543) % 98999);
@@ -669,7 +687,8 @@ struct Game {
     ID3D11Texture2D *col = nullptr, *his = nullptr, *his2 = nullptr, *z0 = nullptr, *z1 = nullptr, *mot = nullptr, *B = nullptr, *C = nullptr, *Cprev = nullptr, *X = nullptr;
     ID3D11RenderTargetView *rCol = nullptr, *rMot = nullptr, *rHis2 = nullptr, *rB = nullptr, *rC = nullptr, *rX = nullptr; ID3D11DepthStencilView* dsv = nullptr;
     ID3D11ShaderResourceView *sTaa[5] = {}, *sB = nullptr, *sC = nullptr, *sCprev = nullptr;
-    ID3D11VertexShader *vs = nullptr, *vsHud = nullptr; ID3D11PixelShader *psScene = nullptr, *psTruth = nullptr, *psTaa = nullptr, *psTup = nullptr, *psBlend = nullptr, *psHud = nullptr;
+    ID3D11VertexShader *vs = nullptr, *vsHud = nullptr; ID3D11PixelShader *psScene = nullptr, *psTruth = nullptr, *psTaa = nullptr, *psTup = nullptr, *psBlend = nullptr, *psHud = nullptr, *psPanel = nullptr; ID3D11Texture2D* P = nullptr; ID3D11ShaderResourceView* sP = nullptr; // P: the scene the panel shows
+    bool frozen = false; int lastN = 0, lastM = 0; // frozen: the last frame again, with its constants and motion
     ID3D11Buffer *ring = nullptr, *cb = nullptr, *cbHud = nullptr, *qb = nullptr; ID3D11ShaderResourceView *sq = nullptr, *atlas = nullptr; ID3D11BlendState* over = nullptr; ID3D11RasterizerState* scissor = nullptr; ID3D11SamplerState* smp = nullptr;
     std::vector<Quad> quads;
 
@@ -682,7 +701,7 @@ struct Game {
     {
         for (auto** p : { &col, &his, &his2, &z0, &z1, &mot, &B, &C, &Cprev, &X }) Drop(*p);
         for (auto** p : { &rCol, &rMot, &rHis2, &rB, &rC, &rX }) Drop(*p);
-        Drop(dsv); for (auto& s : sTaa) Drop(s); Drop(sB); Drop(sC); Drop(sCprev);
+        Drop(dsv); for (auto& s : sTaa) Drop(s); Drop(sB); Drop(sC); Drop(sCprev); Drop(sP); Drop(P);
     }
     void makeTargets(UINT w, UINT h)
     {
@@ -705,7 +724,7 @@ struct Game {
         ID3DBlob* b;
 #define VSH(v, e) b = Compile(e, "vs_5_0"); CHECK(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &v)); b->Release()
 #define PSH(v, e) b = Compile(e, "ps_5_0"); CHECK(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &v)); b->Release()
-        VSH(vs, "VS"); VSH(vsHud, "VSHud"); PSH(psScene, "PSScene"); PSH(psTruth, "PSTruth"); PSH(psTaa, "PSTaa"); PSH(psTup, "PSTup"); PSH(psBlend, "PSBlend"); PSH(psHud, "PSHud");
+        VSH(vs, "VS"); VSH(vsHud, "VSHud"); PSH(psScene, "PSScene"); PSH(psTruth, "PSTruth"); PSH(psTaa, "PSTaa"); PSH(psTup, "PSTup"); PSH(psBlend, "PSBlend"); PSH(psHud, "PSHud"); PSH(psPanel, "PSPanel");
         D3D11_BUFFER_DESC bd{ 65536, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 }; CHECK(dev->CreateBuffer(&bd, nullptr, &ring));
         bd.ByteWidth = sizeof(SceneCb); CHECK(dev->CreateBuffer(&bd, nullptr, &cb)); bd.ByteWidth = 16; CHECK(dev->CreateBuffer(&bd, nullptr, &cbHud));
         bd.ByteWidth = 4096 * sizeof(Quad); bd.BindFlags = D3D11_BIND_SHADER_RESOURCE; bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED; bd.StructureByteStride = sizeof(Quad); CHECK(dev->CreateBuffer(&bd, nullptr, &qb));
@@ -763,7 +782,8 @@ struct Game {
     void truth(ID3D11DeviceContext* c, double t, ID3D11RenderTargetView* to, int spp) { const SceneCb s = MakeCb(t, t, W, H, 0, 0, spp, 0); put(c, cb, &s, sizeof(s)); c->PSSetConstantBuffers(1, 1, &cb); full(c, psTruth, to, W, H); }
     void render(int m) // one game frame into C: scene, TAA, upscale, HUD, on a deferred context like the game
     {
-        const int n = seq++, i = n & 63; const double t = m * 0.5, tp = (m - step) * 0.5; const float jx = HaltonF(i, 2) - 0.5f, jy = HaltonF(i, 3) - 0.5f;
+        if (!frozen) { lastN = seq++; lastM = m; }
+        const int n = lastN, i = n & 63; m = lastM; const double t = m * 0.5, tp = (m - step) * 0.5; const float jx = HaltonF(i, 2) - 0.5f, jy = HaltonF(i, 3) - 0.5f;
         const UINT first = writeView(n, t, tp, jx, jy), num = 48; rec->ClearState();
         rec->VSSetConstantBuffers1(0, 1, &ring, &first, &num); rec->PSSetConstantBuffers1(0, 1, &ring, &first, &num);
         const SceneCb s = MakeCb(t, tp, RW, RH, jx, jy, 1, load); put(rec, cb, &s, sizeof(s)); rec->PSSetConstantBuffers(1, 1, &cb);
@@ -779,7 +799,14 @@ struct Game {
         ID3D11ShaderResourceView* none[5] = {}; rec->PSSetShaderResources(0, 5, none);
         const SceneCb s2 = MakeCb(t, tp, W, H, 0, 0, 1, 0); put(rec, cb, &s2, sizeof(s2)); rec->PSSetConstantBuffers(1, 1, &cb); rec->PSSetSamplers(0, 1, &smp);
         rec->OMSetRenderTargets(1, &rC, nullptr); rec->PSSetShaderResources(8, 1, &sB); full(rec, psTup, nullptr, W, H);  // upscale: the mod's upscaler replaces the result
-        rec->PSSetShaderResources(8, 1, none); hud(rec, m, kHudAll, rC, nullptr); rec->CopyResource(z1, z0);
+        rec->PSSetShaderResources(8, 1, none);
+        if (g_panel) {
+            if (!P) { P = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE, W, H); CHECK(dev->CreateShaderResourceView(P, nullptr, &sP)); }
+            const D3D11_RECT r = PanelRect(W, H); SceneCb s3 = s2; s3.par[0] = (float)r.left; s3.par[1] = (float)r.top; s3.par[2] = (float)(r.right - r.left); s3.par[3] = (float)(r.bottom - r.top);
+            rec->OMSetRenderTargets(0, nullptr, nullptr); rec->CopyResource(P, C); put(rec, cb, &s3, sizeof(s3)); rec->OMSetRenderTargets(1, &rC, nullptr); rec->PSSetShaderResources(0, 1, &sP);
+            rec->RSSetState(scissor); rec->RSSetScissorRects(1, &r); full(rec, psPanel, nullptr, W, H); rec->RSSetState(nullptr); rec->PSSetShaderResources(0, 1, none);
+        }
+        hud(rec, m, kHudAll, rC, nullptr); rec->CopyResource(z1, z0);
         ID3D11CommandList* l = nullptr; CHECK(rec->FinishCommandList(FALSE, &l));
         if (execGo) { execList = l; SetEvent(execGo); WaitForSingleObject(execDone, INFINITE); } else ctx->ExecuteCommandList(l, FALSE);
         l->Release();
@@ -791,7 +818,7 @@ struct Game {
     void close()
     {
         ctx->ClearState(); dropTargets(); g_ringPresent.flush(ctx); g_ringPresent.free(); g_ringGame.flush(ctx); g_ringGame.free();
-        Drop(vs); Drop(vsHud); for (auto** p : { &psScene, &psTruth, &psTaa, &psTup, &psBlend, &psHud }) Drop(*p);
+        Drop(vs); Drop(vsHud); for (auto** p : { &psScene, &psTruth, &psTaa, &psTup, &psBlend, &psHud, &psPanel }) Drop(*p);
         for (auto** p : { &ring, &cb, &cbHud, &qb }) Drop(*p); Drop(sq); Drop(atlas); Drop(over); Drop(scissor); Drop(smp); Drop(rec);
         if (waitable) CloseHandle(waitable); waitable = nullptr;
         ctx->Flush(); const ULONG r = sc ? sc->Release() : 0; sc = nullptr; printf("swap chain released (%lu references left)\n", r); ctx->Flush();
@@ -854,6 +881,19 @@ static void ResolveFull(Game& g) // whole pictures: GPU -> memory
     g_pend11.clear();
 }
 static std::string g_out;
+// Is a file of this name loaded from the program's own folder? NVIDIA's driver brings a nvngx_dlssg.dll of its own, loaded with DLSS.
+static bool OwnFile(const char* name)
+{
+    static HMODULE m[1024]; DWORD need = 0; char exe[MAX_PATH] = "", p[MAX_PATH]; bool own = false;
+    GetModuleFileNameA(nullptr, exe, MAX_PATH); const size_t dir = strrchr(exe, '\\') - exe + 1;
+    if (!K32EnumProcessModules(GetCurrentProcess(), m, sizeof(m), &need)) return true;
+    for (DWORD i = 0; i < need / sizeof(HMODULE) && i < 1024; ++i) {
+        if (!GetModuleFileNameA(m[i], p, MAX_PATH)) continue;
+        const char* base = strrchr(p, '\\'); if (!base || _stricmp(base + 1, name)) continue;
+        if (_strnicmp(p, exe, dir) == 0 && (size_t)(base + 1 - p) == dir) own = true; else printf("%s loaded from %s\n", name, p);
+    }
+    return own;
+}
 static void Save(const char* name, const void* p, size_t n) { FILE* f = nullptr; fopen_s(&f, (g_out + "\\" + name).c_str(), "wb"); if (!f) { printf("FAILED: cannot write %s\n", name); ExitProcess(3); } fwrite(p, 1, n, f); fclose(f); }
 
 // ---------------------------------------------------------------- results
@@ -875,7 +915,7 @@ static void WriteCommon(FILE* f, const Game& g, const char* mode)
     fprintf(f, "{\"mode\":\"%s\",\"gpu\":\"%s\",\"w\":%u,\"h\":%u,\"sim\":%d,\"step\":%d,\"qpc_per_ms\":%.3f,\n", mode, g_gpu, g.W, g.H, (int)g_sim, g.step, g_qpf);
     MONITORINFOEXW mi{}; mi.cbSize = sizeof(mi); GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi); DEVMODEW dm{}; dm.dmSize = sizeof(dm); EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm);
     fprintf(f, "\"screen\":{\"w\":%lu,\"h\":%lu,\"hz\":%lu},\"wait_timeouts\":%ld,\"stats_hr\":%lu,\"stats_disjoint\":%ld,\n", dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency, g.waitTimeouts, (unsigned long)g_statHr, g_statDisjoint);
-    fprintf(f, "\"modules\":{\"xess_fg\":%d,\"xell\":%d,\"d3d12\":%d,\"rtss\":%d,\"nvpresent\":%d},\n\"swapchains\":[", GetModuleHandleA("libxess_fg.dll") != nullptr, GetModuleHandleA("libxell.dll") != nullptr, GetModuleHandleA("d3d12.dll") != nullptr, GetModuleHandleA("RTSSHooks64.dll") != nullptr, GetModuleHandleA("NvPresent64.dll") != nullptr);
+    fprintf(f, "\"modules\":{\"xess_fg\":%d,\"xell\":%d,\"dlssg\":%d,\"fsrfg\":%d,\"d3d12\":%d,\"rtss\":%d,\"nvpresent\":%d},\n\"swapchains\":[", GetModuleHandleA("libxess_fg.dll") != nullptr, GetModuleHandleA("libxell.dll") != nullptr, OwnFile("nvngx_dlssg.dll"), GetModuleHandleA("amd_fidelityfx_framegeneration_dx12.dll") != nullptr, GetModuleHandleA("d3d12.dll") != nullptr, GetModuleHandleA("RTSSHooks64.dll") != nullptr, GetModuleHandleA("NvPresent64.dll") != nullptr);
     for (size_t i = 0; i < g_scLog.size(); ++i) fprintf(f, "%s\"%s\"", i ? "," : "", g_scLog[i].c_str());
     fprintf(f, "],\n\"frames\":["); // m, input ms, present start, present end, readable
     const LONGLONG z = g_frames.empty() ? 0 : g_frames[0]->input;
@@ -900,7 +940,7 @@ static int RunTime(Game& g, UINT w, UINT h, HANDLE stat)
     const double secs = atof(Arg("secs", "6")); int m = 0;
     g_phase = "start at 1920x1080"; for (int i = 0; i < 30; ++i, m += g.step) Frame(g, m, false);
     g_phase = "resize"; g.resize(w, h);
-    g_phase = "warm-up"; for (LONGLONG e = Now() + (LONGLONG)(2000 * g_qpf); Now() < e; m += g.step) Frame(g, m, false);
+    g_phase = "warm-up"; for (LONGLONG e = Now() + (LONGLONG)(1000 * atof(Arg("warm", "2")) * g_qpf); Now() < e; m += g.step) Frame(g, m, false);
     const GpuUse u0 = ReadGpuUse(); const LONGLONG tu0 = Now(); const size_t fu0 = g_frames.size();
     for (int i = 0; i < 30; ++i, m += g.step) Frame(g, m, false);
     g_phase = "measuring"; const size_t f0 = g_frames.size();
@@ -919,15 +959,18 @@ static int RunTime(Game& g, UINT w, UINT h, HANDLE stat)
 static int RunQuality(Game& g, UINT w, UINT h, HANDLE stat)
 {
     // three looks: slowest turn (sideways walk), fastest turn, in between. Four real frames each = three gaps to fill.
+    const bool freeze = ArgI("freeze", 0) != 0;
     const int looks[3] = { 2 * 200, 2 * 240, 2 * 264 }, real = 4, per = 2 / g.step; int m = 0, look = 0; std::vector<int> want;
     g_phase = "start at 1920x1080"; for (int i = 0; i < 30; ++i, m += g.step) Frame(g, m, false);
     g_phase = "resize"; g.resize(w, h);
     g_phase = "moving scene";
     while (look < 3) {
         const int k = m - looks[look];
-        const bool in = k >= 0 && k <= 2 * (real - 1); if (k == 0) InterlockedExchange(&g_armed, 4 * real * per);
+        const bool in = k >= 0 && k <= 2 * (real - 1);
+        if (freeze && k == 0) { Frame(g, m, false); g.frozen = true; for (int i = 0; i < 40; ++i) Frame(g, m, false); } // this frame again and again, like a game that waits for a key; until the upscaler has settled
+        if (k == 0) InterlockedExchange(&g_armed, 4 * real * per);
         Frame(g, m, in);
-        if (k >= 2 * (real - 1)) { Frame(g, m += g.step, false); InterlockedExchange(&g_armed, 0); ResolveFull(g); for (int i = 0; i <= 2 * (real - 1); ++i) want.push_back(looks[look] + i); ++look; }
+        if (k >= 2 * (real - 1)) { Frame(g, m += g.step, false); InterlockedExchange(&g_armed, 0); g.frozen = false; ResolveFull(g); for (int i = 0; i <= 2 * (real - 1); ++i) want.push_back(looks[look] + i); ++look; }
         m += g.step;
     }
     FlushIds(g); StopStats(stat);
@@ -945,7 +988,9 @@ static int RunQuality(Game& g, UINT w, UINT h, HANDLE stat)
         for (size_t i = 0; i < b.size(); ++i) { snprintf(t, sizeof(t), "%s[%d,%d,%d,%d,%d]", i ? "," : "", b[i].id, b[i].x, b[i].y, b[i].w, b[i].h); boxes += t; } boxes += "]";
     }
     g.ctx->ClearRenderTargetView(g.rX, none); g.hud(g.ctx, 0, kHudStatic, g.rX, nullptr); grab("hstatic.raw"); st->Release();
-    FILE* f = OpenOut("quality.json"); WriteCommon(f, g, "quality"); fprintf(f, ",\n\"id_area\":[%u,%u,%d,%d],\"looks\":[", g_idX, g_idY, kIdW, kIdH);
+    FILE* f = OpenOut("quality.json"); WriteCommon(f, g, "quality"); fprintf(f, ",\n\"id_area\":[%u,%u,%d,%d],", g_idX, g_idY, kIdW, kIdH);
+    if (g_panel) { const D3D11_RECT r = PanelRect(w, h); fprintf(f, "\"panel\":[%ld,%ld,%ld,%ld],", r.left, r.top, r.right - r.left, r.bottom - r.top); }
+    fprintf(f, "\"looks\":[");
     for (int i = 0; i < 3; ++i) { const Pose a = PoseAt(looks[i] * 0.5), b = PoseAt(looks[i] * 0.5 + 1); const float wall[3] = { 0, 3, -40 }, post[3] = { 0, 2, -12 }; float p[4][2]; ToPixel(a, wall, w, h, p[0]); ToPixel(b, wall, w, h, p[1]); ToPixel(a, post, w, h, p[2]); ToPixel(b, post, w, h, p[3]);
         fprintf(f, "%s{\"m\":%d,\"wall_px\":%.1f,\"post_px\":%.1f}", i ? "," : "", looks[i], hypotf(p[1][0] - p[0][0], p[1][1] - p[0][1]), hypotf(p[3][0] - p[2][0], p[3][1] - p[2][1])); }
     fprintf(f, "],\"full_fmt\":["); for (size_t i = 0; i < g_full.size(); ++i) fprintf(f, "%s%d", i ? "," : "", (int)g_full[i]->fmt);
@@ -967,8 +1012,9 @@ static HRESULT STDMETHODCALLTYPE Late_Present(IDXGISwapChain* sc, UINT sync, UIN
 static void DummySwapChain(IDXGIAdapter1* a)
 {
     ID3D11Device* d = nullptr; ID3D11DeviceContext* c = nullptr; CHECK(D3D11CreateDevice(a, a ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &d, nullptr, &c));
-    HWND w = CreateWindowExW(0, L"STATIC", L"dummy", WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr); IDXGIFactory2* f = nullptr; CHECK(CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&f));
-    DXGI_SWAP_CHAIN_DESC1 sd{}; sd.Width = sd.Height = 64; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    const int dw = ArgI("dummyw", 64), dh = ArgI("dummyh", 64);
+    HWND w = CreateWindowExW(0, L"STATIC", L"dummy", WS_OVERLAPPEDWINDOW, 0, 0, dw, dh, nullptr, nullptr, nullptr, nullptr); IDXGIFactory2* f = nullptr; CHECK(CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&f));
+    DXGI_SWAP_CHAIN_DESC1 sd{}; sd.Width = dw; sd.Height = dh; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     IDXGISwapChain1* sc = nullptr; CHECK(f->CreateSwapChainForHwnd(d, w, &sd, nullptr, nullptr, &sc)); printf("dummy swap chain made\n");
     sc->Release(); f->Release(); c->ClearState(); c->Flush(); c->Release(); d->Release(); DestroyWindow(w);
 }
@@ -997,6 +1043,7 @@ static int RunLife(Game& g, UINT w, UINT h, HANDLE stat)
             if (d5) { d5->RemoveDevice(); printf("D3D12 device removed: 0x%08lX\n", d5->GetDeviceRemovedReason()); d5->Release(); } else printf("NOTE: no D3D12 device to remove\n");
             for (const LONGLONG t = Now(); Ms(Now() - t) < ArgI("hold", 0) + 500; m += g.step) Frame(g, m, false);
         }
+        else if (what == "wait") for (const LONGLONG t = Now(); Ms(Now() - t) < ArgI("hold", 0) + 500; m += g.step) Frame(g, m, false); // only frames, while the overlay above still holds on
         else if (what == "hook") Patch(&(*(void***)g.sc)[8], (void*)&Late_Present, (void**)&g_latePresent); // the table this swap chain uses by now, as overlays do
         else if (what == "monitor") {                                          // to another display
             struct F { HMONITOR now, to; } mf{ MonitorFromWindow(g_wnd, MONITOR_DEFAULTTOPRIMARY), nullptr };
@@ -1077,6 +1124,7 @@ int main(int argc, char** argv)
     setvbuf(stdout, nullptr, _IONBF, 0); LARGE_INTEGER qf; QueryPerformanceFrequency(&qf); g_qpf = qf.QuadPart / 1000.0; timeBeginPeriod(1);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const std::string mode = Arg("mode", "time"), sim = Arg("sim", "none"); g_out = Arg("out", ".");
+    g_panel = ArgI("panel", 0) != 0;
     g_sim = sim == "blend" ? kBlend : sim == "perfect" ? kPerfect : sim == "dup" ? kDup : sim == "burst" ? kBurst : kNone;
     if (mode == "busy") { // percent of the card and of the processors used by other programs
         const GpuUse a = ReadGpuUse(); const LONGLONG t = Now(); Sleep(1000); const GpuUse b = ReadGpuUse(); StopGpuUse();
@@ -1091,12 +1139,16 @@ int main(int argc, char** argv)
     RECT r{ 0, 0, 960, 540 }; const DWORD style = fullWin ? WS_POPUP : WS_OVERLAPPEDWINDOW; if (fullWin) r = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) }; else AdjustWindowRect(&r, style, FALSE);
     g_wnd = CreateWindowExW(0, wc.lpszClassName, L"frame generation test", style, fullWin ? 0 : 40, fullWin ? 0 : 40, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
     ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    if (ArgI("front", 0)) { // the window the player uses: only that one gets the variable refresh rate. Windows lets a program in the background do that after a key press
+        INPUT in[2]{}; in[0].type = in[1].type = INPUT_KEYBOARD; in[0].ki.wVk = in[1].ki.wVk = VK_MENU; in[1].ki.dwFlags = KEYEVENTF_KEYUP; SendInput(2, in, sizeof(INPUT)); SetForegroundWindow(g_wnd);
+        printf("in front: %d\n", GetForegroundWindow() == g_wnd);
+    }
     int rc = 0;
     if (mode == "selfcap") rc = RunSelfCap();
     else {
         IDXGIFactory1* f = nullptr; CHECK(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f)); IDXGIAdapter1* a = PickAdapter(f); f->Release();
         Game g; g.load = ArgI("load", 0); g.sync = ArgI("sync", 0); g.step = Arg("step", "1")[0] == '0' ? 1 : 2; // step=0.5: twice as many real frames
-        CHECK(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &g.dev, nullptr, &g.ctx));
+        CHECK(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &g.dev, nullptr, &g.ctx)); g_failDev = g.dev;
         const int cap = ArgI("cap", 60); g_pace.step = cap > 0 ? g_qpf * 1000 / cap : 0;
         if (!strcmp(Arg("do", ""), "dummy")) DummySwapChain(a);
         g.makeSwapChain(); if (ArgI("threads", 0)) g.startExecThread(); if (!ArgI("wait", 1) && g.waitable) { CloseHandle(g.waitable); g.waitable = nullptr; } g.init(); if (a) a->Release();

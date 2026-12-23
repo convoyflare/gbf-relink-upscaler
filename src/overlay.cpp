@@ -49,8 +49,9 @@ struct Settings {
     int fpsLimit = 0;               // [latency] fps_limit: 0 = off, else 20..500
     int reflex = 0;                 // [latency] reflex: ReflexMode (NVIDIA)
     int antiLag2 = 0;               // [latency] antilag2: 1 = on (AMD)
-    int frameGen = 0;               // [framegen] mode: 1 = xefg (needs a restart)
-    int frameGenFps = 0;            // [framegen] fps_limit: 0 = automatic, else 20..500 (needs a restart)
+    int frameGen = 0;               // [framegen] mode, FgKind (framegen.h)
+    int frameGenFps = 0;            // [framegen] fps_limit: 0 = automatic, else 20..500
+    int frameGenLast = 0;           // [framegen] last: the one used last (FgKind); it gets ready while the game loads
     int taaPct = 100;
     DlssCalib cal{};
     int fsrMode = kDlssQuality;
@@ -326,13 +327,19 @@ static void SaveSettings()
         g_set.fpsLimit, kReflexKeys[Clamp(g_set.reflex, 0, 2)], g_set.antiLag2);
     fprintf(f,
         "[framegen]\n"
-        "; mode: off | xefg   (EXPERIMENTAL: Intel XeSS frame generation, one added picture for each one the game draws)\n"
-        "; xefg needs libxess_fg.dll and libxell.dll (an extra download) next to the mod. Takes effect at the next start.\n"
+        "; mode: off | xefg | dlssg | fsrfg   (EXPERIMENTAL: Intel XeSS / NVIDIA DLSS / AMD FSR frame generation, one added picture for each one the game draws)\n"
+        "; xefg needs libxess_fg.dll and libxell.dll (an extra download) next to the mod.\n"
+        "; dlssg needs nvngx_dlssg.dll next to the mod and a GeForce RTX 40 or newer.\n"
+        "; fsrfg needs amd_fidelityfx_framegeneration_dx12.dll next to the mod.\n"
+        "; The menu can switch it on and off while the game runs.\n"
         "mode=%s\n"
         "; fps_limit: limit for the frames the game itself draws while it runs: 0 = automatic (just under half the display's\n"
-        ";            refresh rate, or half of NVIDIA's Max Frame Rate if that is lower), else 20..500. Takes effect at the next start.\n"
-        "fps_limit=%d\n",
-        g_set.frameGen ? "xefg" : "off", g_set.frameGenFps);
+        ";            refresh rate, or half of NVIDIA's Max Frame Rate if that is lower), else 20..500\n"
+        "fps_limit=%d\n"
+        "; last: the one used last. It gets ready while the game loads (about 150 MB of memory), so that switching it on does not stop\n"
+        ";       the picture for two seconds. off = nothing gets ready\n"
+        "last=%s\n",
+        FrameGen_Key(g_set.frameGen), g_set.frameGenFps, FrameGen_Key(g_set.frameGenLast));
     const DlssCalib& c = g_set.cal;
     fprintf(f,
         "[dlss_calibration]\n"
@@ -355,9 +362,10 @@ void Overlay_Init()
     char path[MAX_PATH * 2]; WideCharToMultiByte(CP_ACP, 0, p, -1, path, sizeof(path), nullptr, nullptr);
     char v[64];
     // read here, before the first-run defaults below can be written: an ini with only [framegen] keeps it
-    GetPrivateProfileStringA("framegen", "mode", "off", v, sizeof(v), path); g_set.frameGen = _stricmp(v, "xefg") == 0;
+    auto fgKind = [&](const char* key) { GetPrivateProfileStringA("framegen", key, "off", v, sizeof(v), path); return FrameGen_FromKey(v); };
+    g_set.frameGen = fgKind("mode"); g_set.frameGenLast = fgKind("last"); FrameGen_UsedLast(g_set.frameGenLast);
     { const int fl = (int)GetPrivateProfileIntA("framegen", "fps_limit", 0, path); g_set.frameGenFps = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
-    FrameGen_Init(g_set.frameGen != 0, g_set.frameGenFps);
+    FrameGen_Choose(g_set.frameGen, g_set.frameGenFps);
     {   // menu key first: also read when the rest of the file is missing (a user who only wrote [menu])
         char mk[128] = "";
         const bool haveKey = GetPrivateProfileStringA("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
@@ -536,7 +544,8 @@ static Settings Effective()
 int Overlay_DlssMode() { return Effective().dlssMode; }
 int Overlay_DlssSharpenPct() { return Clamp(Effective().dlssSharpPct, 0, 100); }
 int Overlay_MovingSharpenPct() { return g_forceSharp >= 0 ? -1 : Clamp(g_applied.movingSharpPct, -1, 100); } // fixed-sharpness screenshots: same
-// Frame generation has its own limit (while it adds pictures) and works with XeLL: no Reflex or Anti-Lag 2 beside it.
+// Frame generation has its own limit (while it adds pictures), and no Reflex or Anti-Lag 2 beside it: they hang on the game's
+// Direct3D 11 device, which presents nothing then. With DLSS-FG in the game Reflex did not hold its limit: 30 -> 49 ms delay.
 int Overlay_FpsLimit() { const int gen = FrameGen_RealLimit(); return gen > 0 ? gen : g_applied.fpsLimit; }
 int Overlay_ReflexMode() { return FrameGen_Active() ? 0 : Clamp(g_applied.reflex, 0, 2); }
 bool Overlay_AntiLag2() { return !FrameGen_Active() && g_applied.antiLag2 != 0; }
@@ -1815,27 +1824,51 @@ static const char* const kFgWhyTexts[kFgWhyCount] = { "",
     N_("Off: the game is in exclusive full screen. Choose borderless or windowed in the game's options, then restart the game."),
     N_("Off: the game's picture is not in the normal 8-bit format (HDR?)."),
     N_("Off: this graphics card or its driver cannot run it."),
-    N_("Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."),
-    N_("Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again.") };
+    N_("Off: it did not get the video memory it needs. Lower settings may help. To try again, choose Off and then switch it on."),
+    N_("Off: it stopped after an error (see relink_hook.log). The game goes on without it. To try again, choose Off and then switch it on.") };
+
+static const char* FgWhyText(FgWhy why, FgKind kind)
+{
+    if (kind == kFgDlss) switch (why) {
+    case kFgFiles: return N_("Off: nvngx_dlssg.dll was missing when the game started.");
+    case kFgSignature: return N_("Off: nvngx_dlssg.dll is damaged or not NVIDIA's original file.");
+    case kFgCard: return N_("Off: DLSS frame generation needs a GeForce RTX 40 or newer and a current driver.");
+    default: break;
+    }
+    if (kind == kFgFsr) switch (why) {
+    case kFgFiles: return N_("Off: amd_fidelityfx_framegeneration_dx12.dll was missing when the game started.");
+    case kFgSignature: case kFgVersion: return N_("Off: amd_fidelityfx_framegeneration_dx12.dll is damaged or not AMD's original file.");
+    default: break;
+    }
+    return kFgWhyTexts[why];
+}
 
 static bool DrawFrameGen(float s)
 {
     bool changed = false;
-    const bool proton = Hook_WineVersion() != nullptr, missing = !proton && FrameGen_FilesMissing();
+    const bool proton = Hook_WineVersion() != nullptr;
+    bool gone[kFgKinds] = {}, none = true; for (int i = 1; i < kFgKinds; ++i) { gone[i] = FrameGen_FilesMissing(i); none = none && gone[i]; }
     FgStatus st; FrameGen_GetStatus(&st);
-    ImGui::BeginDisabled(proton || missing);         // the saved choice stays as it is
-    bool on = g_set.frameGen != 0;
-    if (ImGui::Checkbox(TL("Frame generation (experimental)"), &on)) { g_set.frameGen = on; changed = true; }
+    ImGui::BeginDisabled(proton || none); // the saved choice stays as it is
+    static const char* const kinds[kFgKinds] = { N_("Off"), "Intel XeSS", "NVIDIA DLSS", "AMD FSR" };
+    ImGui::SetNextItemWidth(320 * s);
+    if (ImGui::BeginCombo(TL("Frame generation (experimental)"), T(kinds[Clamp(g_set.frameGen, 0, kFgKinds - 1)]))) {
+        for (int i = 0; i < kFgKinds; ++i)
+            if (ImGui::Selectable(T(kinds[i]), g_set.frameGen == i, gone[i] ? ImGuiSelectableFlags_Disabled : 0)) { g_set.frameGen = i; changed = true; }
+        ImGui::EndCombo();
+    }
+    const bool on = g_set.frameGen != 0;
     ImGui::EndDisabled();
-    Help("Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). "
+    Help("Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. "
          "Meant for PCs that cannot reach 120 frames per second.\n\n"
          "Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by "
-         "about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-         "It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. "
+         "about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+         "You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+         "It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. "
          "A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
          "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested.");
     if (proton) { Dim(kFgWhyTexts[kFgProton]); return changed; }
-    if (missing) { Dim("Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."); return changed; }
+    if (none) { Dim("Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."); return changed; }
     if (on) {
         ImGui::SetNextItemWidth(320 * s);
         changed |= ImGui::SliderInt(TL("Limit for the game's own frames"), &g_set.frameGenFps, 0, 500, g_set.frameGenFps ? TF("%d fps") : TF("automatic"));
@@ -1843,13 +1876,12 @@ static bool DrawFrameGen(float s)
              "Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. "
              "If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up.");
     }
-    if (on != FrameGen_Wanted() || (on && g_set.frameGenFps != FrameGen_StartLimit())) ImGui::TextColored(Warn(), "%s", T("Restart the game to use this change."));
     if (st.active && st.generating) {
         ImGui::TextColored(Good(), TF("Running: the game draws %.0f fps, %.0f fps are shown."), st.real, st.shown);
         if (st.hintFps) ImGui::TextColored(Warn(), TF("The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."), st.hintFps);
     } else if (st.active && st.exclusive) Dim("Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options.");
-    else if (st.active) Dim("Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads.");
-    else if (FrameGen_Wanted() && st.why > kFgNone && st.why < kFgWhyCount) Red(kFgWhyTexts[st.why]);
+    else if (st.active) Dim("Waiting: it pauses while the game loads and in some menus.");
+    else if (on && st.why > kFgNone && st.why < kFgWhyCount) Red(FgWhyText(st.why, st.kind));
     return changed;
 }
 
@@ -2075,6 +2107,17 @@ static void RenderOverlay(IDXGISwapChain* sc)
             if (DevEnv(L"RELINK_TEST_PRESS", ev, 64))
                 for (wchar_t *ctx = nullptr, *t = wcstok_s(ev, L",", &ctx); t && nPresses < 8; t = wcstok_s(nullptr, L",", &ctx)) presses[nPresses++] = _wtoi(t);
         }
+        // RELINK_TEST_FGSEQ=<present>:off|xefg|dlssg|fsrfg|<number>[,...]: chooses frame generation, or its limit, as the menu does
+        static wchar_t fgSeq[256] = L"?"; if (fgSeq[0] == L'?' && !DevEnv(L"RELINK_TEST_FGSEQ", fgSeq, 256)) fgSeq[0] = 0;
+        for (const wchar_t* p = fgSeq; *p;) {
+            const int at = _wtoi(p); const wchar_t* c = wcschr(p, L':'); if (!c) break;
+            const size_t len = wcscspn(++c, L",");
+            if (at == g_presents) {
+                if (*c >= L'0' && *c <= L'9') g_set.frameGenFps = _wtoi(c); else g_set.frameGen = *c == L'x' ? kFgXe : *c == L'd' ? kFgDlss : *c == L'f' ? kFgFsr : kFgOff;
+                Log("test: frame generation %.*ls picked at present %d", (int)len, c, g_presents); g_dirty = true; g_dirtyTick = 0;
+            }
+            p = c + len; if (*p) ++p;
+        }
         // RELINK_TEST_LANGSEQ=<present>:<code>[,...]: picks a language in the menu's list at those Present numbers;
         // RELINK_TEST_REPORT=<present>: saves a problem report then
         static wchar_t seq[256] = L""; static int reportAt = -1;
@@ -2097,6 +2140,8 @@ static void RenderOverlay(IDXGISwapChain* sc)
     bool toast = g_toastEnd && GetTickCount64() < g_toastEnd;
 
     if (!g_menuOpen || !ImGui::IsAnyItemActive()) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
+    FrameGen_Choose(g_applied.frameGen, g_applied.frameGenFps);
+    if (g_applied.frameGen) g_set.frameGenLast = g_applied.frameGen; // saved with the choice itself
     if (g_dirty && !g_menuOpen) SaveSettings();
     else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !ImGui::IsAnyItemActive()) SaveSettings();
 
@@ -2192,7 +2237,9 @@ struct ScVt { void* orig[kScSlots]; void* vt[kScSlots]; };
 static ScVt* g_scv[16];            // private vtables made so far (never freed: a stale object may still point at one)
 static std::atomic<int> g_nScv{0};   // written under g_vtpLock
 static thread_local int t_present = 0;
+void Overlay_PassThroughThread() { t_present = 1; } // as if inside another Present: straight to the original
 static thread_local int t_scCreate = 0;
+void Overlay_OwnSwapChains(bool on) { t_scCreate += on ? 1 : -1; } // as if inside another creation: "another layer's own"
 
 static void* ScOrig(void* obj, int slot)
 {

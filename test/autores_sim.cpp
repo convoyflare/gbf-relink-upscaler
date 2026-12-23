@@ -136,7 +136,47 @@ int main()
         Check(ok, "the steps DLSS accepts, at five screen and range combinations");
         Check(top == 0.5 && c.Scale() == 1.0, "uses the whole range");
     }
-    // 11. Limits from the menu (whole percents) with no step, or exactly one, between them: one size, never back and forth.
+    // 12.-15. Frame generation: the game is held at 59 fps, the generator's work is part of the fixed share, and below the
+    // limit the GPU time reads a third too long (lower clock, gaps), as in the game: 15.5 ms at 67 % where about 12 were needed.
+    struct Fg { double fixedMs, pixelMs; };
+    struct FgRun { double at100 = -1, late = 0, secs = 0, lowest = 9, last = 0; int changes = 0; };
+    auto runFg = [](const char* name, double seconds, double start, double countFrom, double countTo, std::function<Fg(double)> world, bool unknownWhenLate) {
+        printf("%s\n", name);
+        AutoResCtl c; FgRun r; double t = 0; const double cap = 1000.0 / 59;
+        while (t < seconds) {
+            const Fg w = world(t); const double s = c.Scale(), gpu = w.fixedMs + w.pixelMs * s * s, f = gpu > cap ? gpu : cap;
+            double read = gpu > cap ? gpu : gpu * 1.33 < f * 0.96 ? gpu * 1.33 : f * 0.96;
+            if (unknownWhenLate && gpu > cap) read = -1;
+            const int before = c.cur;
+            if (c.Frame(t, cap, 0.5, 1.0, start, f, read)) { if (before >= 0) ++r.changes;
+                printf("  t=%6.1f s  %5.1f%% -> %5.1f%%  (%s%s)  frame %.2f ms, GPU %.2f ms\n", t, before >= 0 ? c.steps[before] * 100 : 0.0, c.Scale() * 100, c.why, c.trying ? ", a try" : "", c.lastF, c.lastG); }
+            if (c.Scale() > 0.99) { if (r.at100 < 0) r.at100 = t; } else r.at100 = -1;
+            if (t >= countFrom && t < countTo) { r.secs += f / 1000; if (f > cap * 1.04) r.late += f / 1000; if (c.Scale() < r.lowest) r.lowest = c.Scale(); }
+            t += f / 1000;
+        }
+        r.last = c.Scale(); return r; };
+    {
+        const FgRun r = runFg("12. Frame generation, calm place that fits at 100 %, starts at 50 %", 120, 0.5, 0, 120, [](double) { return Fg{ 4, 12 }; }, false);
+        Check(r.at100 > 0 && r.at100 < 60, "climbs to 100 % within a minute although the GPU time reads too long, and stays");
+        Check(r.late == 0, "always on the target");
+    }
+    {
+        const FgRun r = runFg("13. Frame generation, 85 % fits and 100 % does not", 600, 0.5, 60, 600, [](double) { return Fg{ 5, 14 }; }, false);
+        Check(r.last > 0.84 && r.last < 0.86 && r.lowest > 0.84, "settles at 85 %");
+        printf("  %d changes in 600 s, %.1f s of the last 540 below the target\n", r.changes, r.late);
+        Check(r.late < 540 * 0.02 && r.changes <= 20, "tries for more stay rare and short (less than 2 % of the time)");
+    }
+    {
+        const FgRun r = runFg("14. Frame generation, heavy fight 60..180 s, calm before and after", 330, 1.0, 75, 180, [](double t) { return t >= 60 && t < 180 ? Fg{ 6, 18 } : Fg{ 4, 12 }; }, false);
+        printf("  lowest %.0f %%, %.1f s of 105 below the target from 15 s into the fight, 100 %% again at %.0f s\n", r.lowest * 100, r.late, r.at100);
+        Check(r.lowest < 0.76 && r.late < 105 * 0.05, "goes lower in the fight and holds the target there");
+        Check(r.at100 > 180 && r.at100 < 180 + 45, "back at 100 % afterwards");
+    }
+    {
+        const FgRun r = runFg("15. Frame generation switched on while the card is already too busy: its share is not known yet", 40, 2.0 / 3.0, 5, 40, [](double) { return Fg{ 7, 28 }; }, true);
+        Check(r.last > 0.57 && r.last < 0.59 && r.late < 2, "goes lower without a GPU time (67 % needs 19.4 ms, 58 % fits)");
+    }
+    // 16. Limits from the menu (whole percents) with no step, or exactly one, between them: one size, never back and forth.
     {
         struct { double lo, hi, want; } r[] = { { 0.67, 0.67, 2.0 / 3.0 }, { 0.60, 0.65, 0.58 }, { 0.90, 0.95, 0.85 }, { 0.33, 0.33, 1.0 / 3.0 }, { 1.0, 1.0, 1.0 } };
         bool ok = true;
@@ -149,7 +189,7 @@ int main()
         for (int a = 33; a <= 100; ++a) for (int b = a; b <= 100; ++b) {
             AutoResCtl c; int n = 0; for (int i = 0; i < 20; ++i) n += c.Frame(i * 0.01, 1000.0 / 60, a / 100.0, b / 100.0, 0.5, 16, 10); if (n != 1) ++bad; }
         AutoResCtl c; double t = 0; while (t < 60) { c.Frame(t, 1000.0 / 60, 0.67, 1.0, 1.0, 5 + 25 * c.Scale(), 5 + 25 * c.Scale()); t += 0.02; }
-        printf("11. Limits without a step between them: %d of all whole-percent pairs keep changing; 67..100 %% under load ends at %.1f %%\n", bad, c.Scale() * 100);
+        printf("16. Limits without a step between them: %d of all whole-percent pairs keep changing; 67..100 %% under load ends at %.1f %%\n", bad, c.Scale() * 100);
         Check(ok && bad == 0, "one size when the limits leave no room");
         Check(c.Scale() == 2.0 / 3.0, "a lowest scale of 67 % includes Quality (66.7 %)");
     }

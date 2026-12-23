@@ -77,6 +77,8 @@ int    Overlay_DlssSharpenPct();                // sharpening after DLSS: 0 = of
 int    Overlay_MovingSharpenPct();              // sharpening on moving parts, all upscalers: -1 = same as still, 0..100
 int    Overlay_FramesShown();                   // frames shown per game frame: 2 with NVIDIA Smooth Motion, else 1
 bool   Overlay_SkipGamePasses();                // [upscaler] skip_game_passes
+void   Overlay_OwnSwapChains(bool on);          // this thread makes swapchains for frame generation now: the creation hooks leave them alone
+void   Overlay_PassThroughThread();             // this thread presents for frame generation: the Present hooks do nothing on it
 int    Overlay_FpsLimit();                      // frame rate limit, 0 = off
 int    Overlay_ReflexMode();                    // ReflexMode (latency.h)
 bool   Overlay_AntiLag2();                      // AMD Anti-Lag 2 on

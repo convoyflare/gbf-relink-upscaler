@@ -19,6 +19,9 @@ struct DlssCapture {
                                         // upscalers size their inputs to it once, so a render-size change re-creates nothing
 };
 
+// NGX is not thread-safe, and DLSS-FG starts on a thread of its own while the game loads: every start and every use of DLSS
+// takes this, after the immediate context's lock.
+struct NgxGuard { NgxGuard(); ~NgxGuard(); NgxGuard(const NgxGuard&) = delete; NgxGuard& operator=(const NgxGuard&) = delete; };
 bool Dlss_EnsureInit(ID3D11Device* dev);                   // NGX init on first use; false if unavailable
 bool Dlss_Ready();
 bool Dlss_Failed();                                        // tried and unavailable (no RTX GPU, driver, NGX error)                                         // init succeeded and no runtime failure

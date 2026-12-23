@@ -4,13 +4,13 @@
 
 Packages, <v> = RELINK_VERSION in src/overlay.h:
   RelinkUpscaler_<v>.7z / .zip                   the mod; the same files in both
-  RelinkUpscaler_<v>_FrameGeneration.7z / .zip   optional add-on: Intel's two frame generation DLLs, not in the main package
+  RelinkUpscaler_<v>_FrameGeneration.7z / .zip   optional add-on: Intel's, NVIDIA's and AMD's frame generation DLLs, not in the main package
   SHA256SUMS.txt                                 check with: sha256sum -c SHA256SUMS.txt
 The .zip files are for systems that cannot open .7z.
 
 It stops, and leaves no packages, when bin/dinput8.dll is not a release build of these sources (developer build, other
 version, older than a source file, or a user folder's path inside it), when another vendor's DLL is not byte for byte
-the SDK's own, or when a file read back from a finished package differs from the original. The packages hold the files
+the SDK's own or not named in the texts, or when a file read back from a finished package differs from the original. The packages hold the files
 listed here and nothing else, so .pdb, .lib and .exp files cannot get in; each package is checked for them anyway.
 """
 import argparse, hashlib, os, re, shutil, subprocess, sys, tempfile, zipfile
@@ -22,8 +22,10 @@ VENDOR = {'nvngx_dlss.dll': 'DLSS/lib/Windows_x86_64/rel', 'amd_fidelityfx_loade
           'amd_fidelityfx_upscaler_dx12.dll': FFX, 'libxess.dll': 'XeSS/bin'}
 TEXTS = ['INSTALL.md', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt']
 XESS_TEXTS = {'libxess_LICENSE.txt': 'XeSS/LICENSE.txt', 'libxess_third_party_programs.txt': 'XeSS/third-party-programs.txt'}
-FG_VENDOR = {'libxess_fg.dll': 'XeSS/bin', 'libxell.dll': 'XeSS/bin'}
-FG_TEXTS = {'libxess_fg_LICENSE.txt': 'XeSS/LICENSE.txt', 'libxess_fg_third_party_programs.txt': 'XeSS/third-party-programs.txt'} # own names: both packages go into one folder
+FG_VENDOR = {'libxess_fg.dll': 'XeSS/bin', 'libxell.dll': 'XeSS/bin', 'nvngx_dlssg.dll': 'DLSS/lib/Windows_x86_64/rel',
+             'amd_fidelityfx_framegeneration_dx12.dll': FFX}
+FG_TEXTS = {'libxess_fg_LICENSE.txt': 'XeSS/LICENSE.txt', 'libxess_fg_third_party_programs.txt': 'XeSS/third-party-programs.txt', # own names: both packages go into one folder
+            'nvngx_dlssg_LICENSE.txt': 'DLSS/LICENSE.txt', 'amd_fidelityfx_framegeneration_LICENSE.txt': 'FidelityFX/docs/license.md'}
 NEVER = ('.pdb', '.lib', '.exp', '.obj', '.ilk', '.log', '.ini', '.cmd', '.bat', '.ps1', '.exe')
 
 
@@ -125,6 +127,10 @@ def run(a):
     for name, folder in (VENDOR | FG_VENDOR).items():
         if sha(need(bin_ / name)) != sha(need(sdk / folder / name)):
             raise Refused(f'bin/{name} differs from the SDK copy')
+    for text, names in (('THIRD_PARTY_NOTICES.txt', [*VENDOR, *FG_VENDOR, *FG_TEXTS]), ('dist/FRAME_GENERATION.txt', [*FG_VENDOR, *FG_TEXTS])):
+        missing = [n for n in names if n not in need(ROOT / text).read_text(encoding='utf-8')]
+        if missing:
+            raise Refused(f'{text} does not name {", ".join(missing)}')
     main = {n: need(bin_ / n) for n in ('dinput8.dll', *VENDOR)} | {n: need(ROOT / n) for n in TEXTS}
     main |= {n: need(sdk / src) for n, src in XESS_TEXTS.items()}
     addon = {n: need(bin_ / n) for n in FG_VENDOR} | {n: need(sdk / src) for n, src in FG_TEXTS.items()}

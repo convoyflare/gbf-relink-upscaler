@@ -1,6 +1,6 @@
-// Signature check for the third-party DLLs the mod loads (nvngx_dlss.dll, amd_fidelityfx_*_dx12.dll, libxess.dll, libxess_fg.dll, libxell.dll): each must carry
-// a valid Authenticode signature whose signer organisation is the expected vendor. Offline only: no revocation
-// fetch, nothing goes over the network. Each file is kept open without write sharing from its check to the end of
+// Signature check for the third-party DLLs the mod loads (nvngx_dlss.dll, amd_fidelityfx_*_dx12.dll, libxess.dll, libxess_fg.dll, libxell.dll,
+// nvngx_dlssg.dll): each must carry a valid Authenticode signature whose signer organisation is the expected vendor.
+// Offline only: no revocation fetch, nothing goes over the network. Each file is kept open without write sharing from its check to the end of
 // the session, so it cannot be replaced between the check and the load. Under Wine the Windows root certificates are
 // not available, so the check is skipped there (and logged).
 #include <windows.h>
@@ -19,7 +19,7 @@ namespace {
 struct Entry {
     const wchar_t* file; const wchar_t* org;
     HANDLE h = INVALID_HANDLE_VALUE; // held for the session
-    bool ok = false; char why[160] = "not checked";
+    bool ok = false, tried = false; char why[160] = "not checked";
 };
 Entry g_ent[kVerCount] = {
     { L"nvngx_dlss.dll", L"NVIDIA Corporation" },
@@ -28,13 +28,15 @@ Entry g_ent[kVerCount] = {
     { L"libxess.dll", L"Intel Corporation" },
     { L"libxess_fg.dll", L"Intel Corporation" },
     { L"libxell.dll", L"Intel Corporation" },
+    { L"nvngx_dlssg.dll", L"NVIDIA Corporation" },
+    { L"amd_fidelityfx_framegeneration_dx12.dll", L"Advanced Micro Devices" },
 };
 HANDLE g_done = nullptr;              // manual-reset event: all checks finished
 volatile LONG g_started = 0;
 
 void Check(Entry& e)
 {
-    if (&e - g_ent >= kVerXefg && !FrameGen_Wanted()) return; // never loaded this session: no reason to hash or lock them
+    e.tried = true;
     if (Verify_Missing((VerifyFile)(&e - g_ent))) { strcpy_s(e.why, "not found next to the mod"); return; }
     wchar_t path[MAX_PATH]; swprintf_s(path, L"%s\\%s", g_dir, e.file);
     e.h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -67,7 +69,10 @@ void Check(Entry& e)
 DWORD WINAPI CheckAll(LPVOID)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); // the game is loading meanwhile
-    for (auto& e : g_ent) Check(e);
+    for (auto& e : g_ent) {
+        const int at = (int)(&e - g_ent);
+        if (at < kVerXefg || FrameGen_Kind() == (at == kVerDlssg ? kFgDlss : at == kVerFsrFg ? kFgFsr : kFgXe)) Check(e); // frame generation's: only the ones in use, see Verify_Wait
+    }
     SetEvent(g_done);
     return 0;
 }
@@ -100,7 +105,8 @@ bool Verify_Wait(VerifyFile f, char* why, size_t whyLen)
 {
     Verify_StartAsync();
     if (g_done) WaitForSingleObject(g_done, INFINITE);
-    const Entry& e = g_ent[f];
+    Entry& e = g_ent[f];
+    if (!e.tried) Check(e);           // frame generation, switched on while the game runs
     _snprintf_s(why, whyLen, _TRUNCATE, "%ls %s", e.file, e.why);
     return e.ok;
 }

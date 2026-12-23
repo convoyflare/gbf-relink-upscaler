@@ -23,6 +23,7 @@ namespace {
 struct Q { ID3D11Query* dj = nullptr; ID3D11Query* dj1 = nullptr; ID3D11Query* t0 = nullptr; ID3D11Query* t1 = nullptr; ID3D11Query* djm = nullptr; ID3D11Query* ta = nullptr; int state = 0; bool mid = false; }; // 0 free, 1 begun, 2 ended; mid: ta was taken
 Q g_q[6]; ID3D11Device* g_qDev = nullptr; bool g_qFailed = false; int g_open = -1;
 std::atomic<float> g_gpuMs{ 0.0f };
+bool g_wholeKnown = true;                      // false: frame generation runs and its share of the GPU time is not known yet
 float g_lastGpuSample = 0, g_lastBusySample = 0; // newest single-frame values (fed to the logic): whole frame; up to the end of the upscaler
 LARGE_INTEGER g_qpf{}, g_last{};
 AutoResCtl g_ctl;
@@ -66,7 +67,9 @@ void Poll(ID3D11DeviceContext* imm)
         }
 #endif
         if (dj.Disjoint || dj1.Disjoint || !dj.Frequency || dj1.Frequency != dj.Frequency || b < a) continue;
-        const float ms = (float)((b - a) * 1000.0 / dj.Frequency) + FrameGen_GpuMs(); // generation runs on a D3D12 queue, not in this interval
+        const float genMs = FrameGen_GpuMs();            // generation runs on a D3D12 queue, not in this interval; -1: not known yet
+        const float ms = (float)((b - a) * 1000.0 / dj.Frequency) + (genMs > 0 ? genMs : 0);
+        g_wholeKnown = genMs >= 0;
         if (ms <= 0 || ms > 1000) continue;
         g_lastGpuSample = ms;
         g_lastBusySample = mid && (counted || upMs > 0) ? (float)((ma - a) * 1000.0 / dj.Frequency) + upMs : 0;
@@ -107,6 +110,9 @@ void AutoRes_OnFrameEnd(ID3D11DeviceContext* imm)
 void AutoRes_OnUpscaler(ID3D11DeviceContext* imm)
 {
     if (g_qFailed || g_open < 0) return;
+    ID3D11Device* d = nullptr; imm->GetDevice(&d);
+    if (d) d->Release();
+    if (d != g_qDev) return;                         // queries of another device: Windows would take this one away
     Q& q = g_q[g_open];
     if (!q.mid) { imm->Begin(q.djm); imm->End(q.ta); imm->End(q.djm); q.mid = true; }
 }
@@ -205,12 +211,12 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
     g_target.store((float)fps);
     const double t = now.QuadPart / (double)g_qpf.QuadPart;
     const int before = g_ctl.cur;
-    if (g_ctl.Frame(t, 1000.0 * shown / fps, minS, maxS, start, frameMs, g_lastGpuSample, shown > 1 && g_lastBusySample > 0 ? g_lastBusySample : -1)) {
+    if (g_ctl.Frame(t, 1000.0 * shown / fps, minS, maxS, start, frameMs, g_wholeKnown ? g_lastGpuSample : -1, shown > 1 && g_lastBusySample > 0 ? g_lastBusySample : -1)) {
         g_scale.store(g_ctl.Scale());
         static int logs = 0;
         if (logs++ < 200)
-            Log("automatic resolution: %.1f%% -> %.1f%% (%s; target %.0f fps, last 0.5 s: %.2f ms per frame, GPU %.2f ms)",
-                before >= 0 ? g_ctl.steps[before] * 100 : 0.0, g_ctl.Scale() * 100, g_ctl.why, fps, g_ctl.lastF, g_ctl.lastG);
+            Log("automatic resolution: %.1f%% -> %.1f%% (%s%s; target %.0f fps, last 0.5 s: %.2f ms per frame, GPU %.2f ms)",
+                before >= 0 ? g_ctl.steps[before] * 100 : 0.0, g_ctl.Scale() * 100, g_ctl.why, g_ctl.trying ? ", a try" : "", fps, g_ctl.lastF, g_ctl.lastG);
     }
     snprintf(g_status, sizeof(g_status), "Now %.0f%% of your resolution. Target %.0f fps (%.1f ms); last: %.1f ms per frame, GPU %.1f ms. %s",
              g_ctl.Scale() * 100, fps, 1000.0 * shown / fps, g_ctl.lastF, g_ctl.lastG > 0 ? g_ctl.lastG : 0.0, g_ctl.why);

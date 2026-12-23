@@ -5,8 +5,12 @@ rem   test\run_fg.cmd              the test proves itself, generation off: all m
 rem                                refused, a perfect in-between picture is accepted
 rem   test\run_fg.cmd on           judge the mod's frame generation: off against on, picture quality, resize and so on,
 rem                                and the release build: on, off, its DLLs missing
-rem   test\run_fg.cmd on time      only one part (time, quality, life, break, release)
+rem   test\run_fg.cmd on time      only one part (time, heavy = only what an added picture costs, quality, panel = a blurred scene behind
+rem                                the quest text, freeze = the game repeats its last frame, life, break, switch, cost, release)
 rem   set RELINK_FG_INI=section:key=value[;section:key=value]   the ini switch that turns generation on
+rem   set RELINK_FG_ONLY=held           break and switch: only the cases whose name matches
+rem   set RELINK_FG_ENV=RELINK_TEST_FG_BEHIND=0;RELINK_TEST_FG_STILL=0   developer switches for every case (these two: without the
+rem                                 fixes for blurred panels and for a frozen picture, "panel" and "freeze" must then fail)
 rem   set RELINK_FG_SIZE=3840x2160    output size (default: 3840x2160 for time, 2560x1440 for the pictures)
 rem   set RELINK_FG_FULL=1            borderless over the main screen like the game (hides the desktop meanwhile)
 rem   set RELINK_FG_EXCLUSIVE=1       break part: also exclusive full screen (takes the whole screen for some seconds)

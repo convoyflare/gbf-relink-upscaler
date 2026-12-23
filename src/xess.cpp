@@ -400,6 +400,9 @@ bool Xess_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
 {
     if (g_state != kReady) return false;
     g_cap.valid = false;
+    // Frame generation works on the same Direct3D 12 device: an error there takes XeSS along, and its last picture would
+    // stay on the screen. Failing here leaves the picture to the game's TAA.
+    if (const HRESULT lost = g_d12->GetDeviceRemovedReason(); FAILED(lost)) return Fail("XeSS: its Direct3D 12 device was lost (0x%08X) - restart the game to use it again", (unsigned)lost);
     D3D11_TEXTURE2D_DESC cd{}, md{};
     if (!TexDesc(in.color, &cd) || !TexDesc(in.motion, &md)) return false;
     if (!Rgba8(cd.Format) || cd.Width < in.renderW || cd.Height < in.renderH) {

@@ -800,13 +800,43 @@ msgstr "关：此显卡或其驱动无法运行该功能。"
 
 #. menu
 #, fuzzy
-msgid "Off: it did not get the video memory it needs. Lower settings may help. Restart the game to try again."
-msgstr "关：未能获得所需的显存。降低设置可能有帮助。重启游戏可再次尝试。"
+msgid "Off: it did not get the video memory it needs. Lower settings may help. To try again, choose Off and then switch it on."
+msgstr "关：未能获得所需的显存。降低设置可能有帮助。要再次尝试，请先选择“关闭”，然后重新开启。"
 
 #. menu
 #, fuzzy
-msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. Restart the game to try again."
-msgstr "关：出错后已停止（见 relink_hook.log）。游戏会在没有该功能的情况下继续运行。重启游戏可再次尝试。"
+msgid "Off: it stopped after an error (see relink_hook.log). The game goes on without it. To try again, choose Off and then switch it on."
+msgstr "关：出错后已停止（见 relink_hook.log）。游戏会在没有该功能的情况下继续运行。要再次尝试，请先选择“关闭”，然后重新开启。"
+
+#. menu
+#, fuzzy
+msgid "Off: nvngx_dlssg.dll was missing when the game started."
+msgstr "关：游戏启动时缺少 nvngx_dlssg.dll。"
+
+#. menu
+#, fuzzy
+msgid "Off: nvngx_dlssg.dll is damaged or not NVIDIA's original file."
+msgstr "关：nvngx_dlssg.dll 已损坏，或不是 NVIDIA 的原始文件。"
+
+#. menu
+#, fuzzy
+msgid "Off: DLSS frame generation needs a GeForce RTX 40 or newer and a current driver."
+msgstr "关：DLSS 帧生成需要 GeForce RTX 40 或更新的显卡以及最新驱动。"
+
+#. menu
+#, fuzzy
+msgid "Off: amd_fidelityfx_framegeneration_dx12.dll was missing when the game started."
+msgstr "关：游戏启动时缺少 amd_fidelityfx_framegeneration_dx12.dll。"
+
+#. menu
+#, fuzzy
+msgid "Off: amd_fidelityfx_framegeneration_dx12.dll is damaged or not AMD's original file."
+msgstr "关：amd_fidelityfx_framegeneration_dx12.dll 已损坏，或不是 AMD 的原始文件。"
+
+#. menu
+#, fuzzy
+msgid "Off"
+msgstr "关闭"
 
 #. menu
 #, fuzzy
@@ -816,20 +846,22 @@ msgstr "帧生成（实验性）"
 #. menu
 #, fuzzy
 msgid ""
-"Shows one added picture between every two pictures the game draws (Intel XeSS frame generation). Meant for PCs that cannot reach 120 frames per second.\n\n"
-"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-"It needs DLSS, FSR or XeSS, and the game in borderless or windowed mode. NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
+"Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. Meant for PCs that cannot reach 120 frames per second.\n\n"
+"Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
+"You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+"It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
 "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
 msgstr ""
-"在游戏绘制的每两帧之间额外显示一帧（Intel XeSS 帧生成）。适合达不到每秒 120 帧的电脑。\n\n"
-"画面看起来更流畅，但操作反应不会变快：从按下按键到在屏幕上看到结果之间的延迟会增加约 10 ms（在一块 RTX 5070 Ti 上用测试程序测得）。HUD 和伤害数字仍按游戏的实际帧率移动。\n\n"
-"需要使用 DLSS、FSR 或 XeSS，并且游戏处于无边框或窗口模式。必须关闭 NVIDIA Smooth Motion。最好使用 120 Hz 或更高的屏幕：此时游戏自身绘制的帧数最多为屏幕显示帧数的一半。\n\n"
+"在游戏绘制的每两帧之间额外显示一帧（由 Intel XeSS、NVIDIA DLSS 或 AMD FSR 生成）。适合达不到每秒 120 帧的电脑。\n\n"
+"画面看起来更流畅，但操作反应不会变快：从按下按键到在屏幕上看到结果之间的延迟会增加约 10 至 20 ms（在一块 RTX 5070 Ti 上用测试程序测得）。HUD 和伤害数字仍按游戏的实际帧率移动。\n\n"
+"可以在游戏过程中随时开启或关闭。切换时画面会短暂停顿（首次会停顿几秒）。\n\n"
+"可与“画面”选项卡中的所有选项一起使用。游戏必须处于无边框或窗口模式。必须关闭 NVIDIA Smooth Motion。最好使用 120 Hz 或更高的屏幕：此时游戏自身绘制的帧数最多为屏幕显示帧数的一半。\n\n"
 "仅在一块 RTX 5070 Ti 上以 4K 测试过。未在 AMD 和 Intel 显卡上测试。"
 
 #. menu
 #, fuzzy
-msgid "Needs the optional Frame Generation download: copy its files libxess_fg.dll and libxell.dll next to the mod's other files, then restart the game."
-msgstr "需要可选下载“Frame Generation”：把其中的 libxess_fg.dll 和 libxell.dll 复制到本模组的其他文件旁边，然后重启游戏。"
+msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
+msgstr "需要可选下载“Frame Generation”：把其中的文件复制到本模组的其他文件旁边，然后重启游戏。"
 
 #. menu
 #, fuzzy
@@ -844,11 +876,6 @@ msgid ""
 msgstr ""
 "帧生成运行时，游戏自身每秒最多可绘制多少帧。实际显示的约为两倍。\n\n"
 "自动：略低于屏幕刷新率的一半；如果 NVIDIA 的“最大帧速率”（Max Frame Rate）设置更低，则略低于该值的一半。如果有其他程序限制帧率（例如 RivaTuner），请把此处设为略低于该上限的一半，否则延迟会增加。"
-
-#. menu
-#, fuzzy
-msgid "Restart the game to use this change."
-msgstr "重启游戏后此更改才会生效。"
 
 #. menu
 #, c-format, fuzzy
@@ -867,8 +894,8 @@ msgstr "已暂停：游戏处于独占全屏。请在游戏选项中选择无边
 
 #. menu
 #, fuzzy
-msgid "Waiting: it starts when DLSS, FSR or XeSS is running (Picture tab), and pauses while the game loads."
-msgstr "等待中：DLSS、FSR 或 XeSS 运行时开始（“画面”选项卡），游戏加载时暂停。"
+msgid "Waiting: it pauses while the game loads and in some menus."
+msgstr "等待中：游戏加载时和部分菜单中会暂停。"
 
 #. menu
 #, fuzzy
@@ -1261,6 +1288,11 @@ msgstr "FSR：创建 D3D12 设备失败 ({1}) - 需要支持 DirectX 12 的 GPU"
 
 #. status line; keep every {n}, any order
 #, fuzzy
+msgid "FSR: its Direct3D 12 device was lost ({1}) - restart the game to use it again"
+msgstr "FSR：它的 Direct3D 12 设备已丢失 ({1}) - 重启游戏后可再次使用"
+
+#. status line; keep every {n}, any order
+#, fuzzy
 msgid "FSR: amd_fidelityfx_loader_dx12.dll not found next to the mod's DLL (error {1})"
 msgstr "FSR：在模组 DLL 旁未找到 amd_fidelityfx_loader_dx12.dll（错误 {1}）"
 
@@ -1373,6 +1405,11 @@ msgstr "XeSS：无法加载 libxess.dll（错误 {1}）"
 #, fuzzy
 msgid "XeSS: D3D12 device creation failed ({1}) - DirectX 12 GPU needed"
 msgstr "XeSS：创建 D3D12 设备失败 ({1}) - 需要支持 DirectX 12 的 GPU"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "XeSS: its Direct3D 12 device was lost ({1}) - restart the game to use it again"
+msgstr "XeSS：它的 Direct3D 12 设备已丢失 ({1}) - 重启游戏后可再次使用"
 
 #. status line; keep every {n}, any order
 #, fuzzy

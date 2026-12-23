@@ -4,7 +4,7 @@
 // Signature check of the third-party DLLs the mod loads. The checks run on a background thread started with the
 // game (hashing ~120 MB takes a few hundred ms), so the render thread never waits for them in practice.
 enum VerifyFile { kVerDlss, kVerFfxLoader, kVerFfxUpscaler, kVerXess,
-                  kVerXefg, kVerXell,   // frame generation (framegen.cpp): an extra download, checked only when it is on
+                  kVerXefg, kVerXell, kVerDlssg, kVerFsrFg, // frame generation (framegen.cpp): an extra download, checked only when it is on
                   kVerCount };
 
 void Verify_StartAsync();                                   // idempotent; called when the mod starts

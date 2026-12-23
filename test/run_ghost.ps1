@@ -5,10 +5,12 @@
 # Groups: a 48x48 solid square at 4 and 12 render px per frame on a still background; a 16x24 digit-like outline at
 # 2 px per frame; the square at 4 px per frame over a background scrolling 1 px per frame with correct motion vectors.
 # Measurement only: it fails on crashes or missing log lines, not on the trail values.
+# RELINK_TEST_ONLY=<regex> runs just the cases whose name matches: with a folder of its own for each part (-Dir), the
+# parts can run side by side (all of it one after the other takes ten minutes).
 param([string]$Dir)
 $ErrorActionPreference = 'Stop'
 $fail = 0
-$frames = '400'
+$frames = '400'; $only = "$env:RELINK_TEST_ONLY"
 function Run-One([string]$Name, [string]$Ini, [hashtable]$Env, [string[]]$Expect) {
     Set-Content -Encoding ascii (Join-Path $Dir 'relink_hook.ini') $Ini
     $log = Join-Path $Dir 'relink_hook.log'
@@ -58,11 +60,12 @@ foreach ($g in $groups) {
     if ($g[3] -ne '0') { $env1.FAKE_PAN = $g[3]; $env0.FAKE_PAN = $g[3] }
     $pairs = @()
     foreach ($c in $cases) {
-        if ($g[4] -notcontains $c[0]) { continue }
+        if ($g[4] -notcontains $c[0] -or $c[0] -notmatch $only) { continue }
         $o = Run-One "$($c[0])_$tag" $c[1] $env1 $c[2]
         $r = Run-One "$($c[0])_${tag}_ref" $c[1] $env0 $c[2]
         $pairs += "$($c[0])=$o,$r"
     }
+    if (-not $pairs.Count) { continue }
     & python -I $py $g[1] $frames $g[2] $g[3] @pairs
     if ($LASTEXITCODE -ne 0) { $fail++ }
 }

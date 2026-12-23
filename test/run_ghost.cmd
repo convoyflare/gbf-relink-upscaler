@@ -2,6 +2,7 @@
 rem Ghosting measurement (fake game "jit" mode with a moving square that has no motion vectors, NVIDIA GPU).
 rem Needs build.cmd run first. Builds fake_game.exe into testrun_ghost\ next to the developer build (bin\dev) and
 rem runs test\run_ghost.ps1, which prints how much trail each upscaler / "Reduce ghosting" setting leaves.
+rem It takes ten minutes; RELINK_TEST_ONLY=<regex> runs just the upscalers whose name matches.
 setlocal
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 cd /d "%~dp0.."

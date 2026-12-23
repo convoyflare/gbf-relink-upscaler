@@ -1,5 +1,5 @@
 """Judges frame generation (see test\\run_fg.cmd, which builds fg_scene.exe and starts this).
-usage: fg_check.py <project folder> [self | on] [time] [quality] [life] [break] [release]
+usage: fg_check.py <project folder> [self | on] [time] [heavy] [quality] [panel] [freeze] [life] [break] [switch] [cost] [release]
 self (default): generation stays off. Every measurement runs, and the judge is tested on itself: pictures made by a
      plain blend, a repeated picture, badly placed HUD text must be refused, a perfect one accepted.
 on:  the mod's generation (ini switch in RELINK_FG_INI) against off.
@@ -9,9 +9,12 @@ import numpy as np
 
 ROOT = sys.argv[1]
 ARGS = sys.argv[2:]
-RUN, SDK = os.path.join(ROOT, 'testrun_fg'), os.path.join(ROOT, '..', 'sdk')
+RUN, SDK = os.environ.get('RELINK_FG_RUN') or os.path.join(ROOT, 'testrun_fg'), os.path.join(ROOT, '..', 'sdk')
+ONLY = os.environ.get('RELINK_FG_ONLY') or ''   # break and switch parts: only the cases whose name matches
 FG_INI = os.environ.get('RELINK_FG_INI') or 'framegen:mode=xefg'
 KEEP = os.environ.get('RELINK_FG_KEEP') == '1'
+KIND = re.search(r'mode=(\w+)', FG_INI).group(1); OTHER = {'xefg': 'dlssg', 'dlssg': 'fsrfg', 'fsrfg': 'xefg'}[KIND]   # the generator to judge, and another one
+FILES = {'xefg': 'libxell.dll', 'dlssg': 'nvngx_dlssg.dll', 'fsrfg': 'amd_fidelityfx_framegeneration_dx12.dll'}   # a file each of them needs
 CREATE_NO_WINDOW = 0x08000000
 fails, unsure, notes = [], [], []
 sys.stdout.reconfigure(line_buffering=True)
@@ -20,11 +23,17 @@ sys.stdout.reconfigure(line_buffering=True)
 SCENE_OK, WORST_OK = 0.35, 0.60        # whole scene / worst 1 % of its 16x16 blocks
 MOVING_OK = 0.35                       # damage numbers and name tag, same scale
 STATIC_OK = 2.0                        # fixed HUD text: extra error in levels of 255 (blocks: 95 % point)
+PANEL_OK = 0.35                        # the blurred scene behind the quest text, same scale as the scene
+FREEZE_OK = 1.0                        # pictures added while the game repeats its last frame: difference to that frame, levels of 255
+READY = (f'framegen:last={KIND}',)       # used before: it gets ready while the program starts
 FG_NO_LIMIT = ('framegen:fps_limit=500',)  # the heavy scene: the card is the limit, not the mod
 CAP = 59                                # not 60: the rhythm then drifts against the screen's, so the delay is an average over all phases
-HEAVY = 12000                           # extra scene work that keeps an RTX 5070 Ti fully busy at 4K (clock speed as in play)
+HEAVY = 20000                           # extra scene work that keeps an RTX 5070 Ti fully busy at 4K. Twice its frame rate must stay below every limit
+                                        # (screen, NVIDIA "Max Frame Rate" 120): held by one, the card clocks down and its time reads too long
 QUIET_GPU, QUIET_CPU = 10, 40            # % of the card / the processors used by other programs up to which timing counts
-GPU_OK, HITCH_OK, LAG_FRAMES = 2.0, 5.0, 1.25  # ms per game frame at 4K, % of overlong gaps, game frames of added delay
+GPU_OK, HITCH_OK, LAG_FRAMES = 4.5, 5.0, 1.25  # ms per game frame at 4K, % of overlong gaps, game frames of added delay
+# GPU_OK: NVIDIA's guide gives 2.84 ms for one added picture at 4K on an RTX 5080; measured on the RTX 5070 Ti with the card
+# fully busy, all copies included: 3.7 ms with NVIDIA's generator, 4.1 ms with Intel's (2026-12-22). More means something got slower.
 
 
 def verdict(ok, text):
@@ -35,7 +44,10 @@ def verdict(ok, text):
 
 # ---------------------------------------------------------------- running a case
 def prepare(build):
-    d = RUN if build == 'dev' else os.path.join(RUN, build)                      # rel; rel_none, rel_one: without both / one of the two DLLs
+    built = os.path.join(ROOT, 'testrun_fg', 'fg_scene.exe')
+    own = os.path.join(RUN, 'fg_scene.exe')                                  # RELINK_FG_RUN: a folder of its own, with the newest test program
+    if not os.path.exists(own) or not os.path.samefile(built, own) and os.path.getmtime(own) != os.path.getmtime(built): os.makedirs(RUN, exist_ok=True); shutil.copy2(built, own)
+    d = RUN if build == 'dev' else os.path.join(RUN, build)                      # rel; rel_none: without any frame generation file, rel_one: without one that the chosen generator needs
     os.makedirs(d, exist_ok=True)
     src = os.path.join(ROOT, 'bin', 'dev' if build == 'dev' else '')
     for f in os.listdir(src):
@@ -43,7 +55,7 @@ def prepare(build):
     for f in ('libxess_fg.dll', 'libxell.dll'):
         p = os.path.join(SDK, 'XeSS', 'bin', f)
         if os.path.exists(p) and not os.path.exists(os.path.join(d, f)): shutil.copy(p, d)
-    for f in {'rel_none': ('libxess_fg.dll', 'libxell.dll'), 'rel_one': ('libxell.dll',)}.get(build, ()): os.remove(os.path.join(d, f))
+    for f in {'rel_none': ('libxess_fg.dll', *FILES.values()), 'rel_one': (FILES[KIND],)}.get(build, ()): os.remove(os.path.join(d, f))
     if build != 'dev': shutil.copy(os.path.join(RUN, 'fg_scene.exe'), d)
     return d
 
@@ -51,9 +63,8 @@ def prepare(build):
 def ini(on, more=()):
     s = {'upscaler': ['mode=' + (os.environ.get('RELINK_FG_UPSCALER') or 'dlss'), 'dlss_quality=performance'], 'xess': ['quality=performance'],
          'fsr': ['quality=performance'], 'latency': ['fps_limit=0', 'reflex=off']}
-    if on:
-        for part in FG_INI.split(';') + list(more):
-            sec, kv = part.split(':', 1); s.setdefault(sec, []).append(kv)
+    for part in (FG_INI.split(';') if on else []) + list(more):
+        sec, kv = part.split(':', 1); s.setdefault(sec, []).append(kv)
     return ''.join(f'[{k}]\r\n' + ''.join(x + '\r\n' for x in v) for k, v in s.items())
 
 
@@ -65,7 +76,7 @@ def run(name, on=False, build='dev', env_add=None, no_results=False, more=(), **
     log = os.path.join(d, 'relink_hook.log')
     if os.path.exists(log): os.remove(log)
     if os.environ.get('RELINK_FG_FULL') == '1': args.setdefault('full', 1)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(('RELINK_TEST_', 'RELINK_HOOK_', 'FAKE_')) or k == 'FAKE_ADAPTER'}; env.update(env_add or {})
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('RELINK_TEST_', 'RELINK_HOOK_', 'FAKE_')) or k == 'FAKE_ADAPTER'}; env.update(env_add or {}); env.update(x.split('=', 1) for x in (os.environ.get('RELINK_FG_ENV') or '').split(';') if x)  # RELINK_FG_ENV: a developer switch for every case, NAME=value;...
     cmd = [os.path.join(d, 'fg_scene.exe')] + [f'{k}={v}' for k, v in args.items()] + ['out=' + out]
     p = subprocess.Popen(cmd, cwd=d, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=CREATE_NO_WINDOW | 0x80)  # high priority: less disturbed by other programs
     try: text = p.communicate(timeout=240)[0].decode('utf-8', 'replace')
@@ -168,12 +179,17 @@ def timing_verdict(w, free, text):
 def size(default): return dict(zip('wh', (os.environ.get('RELINK_FG_SIZE') or default).split('x')))
 
 
+def at_limit(t):
+    """The lowest limit for shown pictures that the mod wrote to its log (screen, NVIDIA Max Frame Rate), or None"""
+    m = re.search(r'display (\d+) Hz(?:, NVIDIA Max Frame Rate (\d+))?', t.get('log') or ''); return min(int(x) for x in m.groups() if x) if m else None
+
+
 def time_case(name, label, on=False, build='dev', more=(), **a):
     j = run(name, on, build, mode='time', more=more, **{**size('3840x2160'), **a})
     if not j: return None, None
     t = timing(j)
     if not t: verdict(False, f'{name}: too few pictures seen on the screen (frame statistics {j["stats_hr"]:#x})'); return j, None
-    show_timing(label, t)
+    t['log'] = j['log']; show_timing(label, t)
     if not calm(t): notes.append(f'{name}: other programs were busy (graphics card {t["others"]:.0f} %, processor {t["cpu"]:.0f} %), its timing is less certain')
     return j, t
 
@@ -213,6 +229,19 @@ def over(scene, *huds):
     return scene
 
 
+def panel(t, rect):
+    """The scene t the way the game shows it behind its quest text, see PSPanel in fg_scene.cpp."""
+    x0, y0, w, h = rect; X0, Y0 = (x0 // 4 - 3) * 4, (y0 // 4 - 3) * 4; c = t[Y0:((y0 + h) // 4 + 4) * 4, X0:((x0 + w) // 4 + 4) * 4]
+    shrink = lambda a: a.reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, 3).mean((1, 3)); half = shrink(c); q = np.pad(shrink(half), ((1, 1), (1, 1), (0, 0)), mode='edge')
+    q = (q[:-2] + 2 * q[1:-1] + q[2:]) / 4; q = (q[:, :-2] + 2 * q[:, 1:-1] + q[:, 2:]) / 4
+    x, y = np.arange(w) + x0 + 0.5, np.arange(h) + y0 + 0.5
+    def large(a, n):
+        u, v = (x - X0) / n - 0.5, (y - Y0) / n - 0.5; i, j = u.astype(int), v.astype(int); f, g = (u - i)[None, :, None], (v - j)[:, None, None]
+        r = a[:, i] * (1 - f) + a[:, i + 1] * f; return r[j] * (1 - g) + r[j + 1] * g
+    k = 0.9 * (1 - ((x - x0) / w * 2 - 1) ** 2)[None, :, None] * (1 - ((y - y0) / h * 2 - 1) ** 2)[:, None, None]
+    return (large(half, 2) * (1 - k) + large(q, 4) * k) * 0.92
+
+
 class Gap:
     """One gap between two real frames: everything known about it, and the judge for a picture that should fill it."""
     def __init__(s, P, m0, r0, r1, ignore):
@@ -221,10 +250,13 @@ class Gap:
         x, y, w, h = P.j['id_area']; code = np.zeros((P.H, P.W), bool); code[y - 4:y + 12, x - 4:x + w + 4] = True
         mov = grow((s.h[0][..., 3] > 0) | (s.h[1][..., 3] > 0) | (s.h[2][..., 3] > 0), 3)
         stat = grow(s.st[..., 3] > 0, 3); text = s.st[..., 3] > 235   # solid HUD pixels: nothing of the scene shows through
-        s.free = ~(mov | stat | code | ignore); s.text = text & ~(mov | code | ignore); s.ignore = ignore | code
+        s.rect = P.j.get('panel'); pan = np.zeros((P.H, P.W), bool)
+        if s.rect: x, y, w, h = s.rect; s.at = (slice(y, y + h), slice(x, x + w)); pan[y - 3:y + h + 3, x - 3:x + w + 3] = True; s.see = (s.st[s.at][..., 3] < 20) & ~(mov | ignore)[s.at]
+        s.free = ~(mov | stat | code | ignore | pan); s.text = text & ~(mov | code | ignore); s.ignore = ignore | code
         s.base = [s.scene_err(r0, s.t[0]), s.scene_err(r1, s.t[2])]; s.base = np.mean(s.base, 0)
         s.blend = (r0 + r1) / 2; s.bad = s.scene_err(s.blend, s.t[1])
         s.sbase = s.static_err(r1, s.t[2])
+        if s.rect: s.pbase = (s.panel_err(r0, s.t[0]) + s.panel_err(r1, s.t[2])) / 2; s.pbad = s.panel_err(s.blend, s.t[1])
         b = [{q[0]: q[1:] for q in P.j['boxes'][str(m0 + k)]} for k in range(3)]
         s.items = {i: s.region([q[i] for q in b]) for i in b[0] if i in b[1] and i in b[2]}
         s.mbase = {i: s.moving_err(r1, s.t[2], i)[0] for i in s.items}; s.mbad = {i: s.moving_err(s.blend, s.t[1], i)[0] for i in s.items}
@@ -232,6 +264,7 @@ class Gap:
         x0, y0 = max(0, min(b[0] for b in bs) - 6), max(0, min(b[1] for b in bs) - 6); x1, y1 = max(b[0] + b[2] for b in bs) + 6, max(b[1] + b[3] for b in bs) + 6
         return (slice(y0, min(y1, s.P.H)), slice(x0, min(x1, s.P.W)))
     def scene_err(s, a, t): e = np.abs(a - t).mean(2); b = blocks(e, s.free, 0.5); return np.array([e[s.free].mean(), np.percentile(b, 99)])
+    def panel_err(s, a, t): return float(np.abs(a[s.at] - panel(t, s.rect)).mean(2)[s.see].mean())
     def static_err(s, a, t): e = np.abs(a - over(t, s.st)).mean(2); return float(np.percentile(blocks(e, s.text, 0.05), 95))
     def moving_err(s, a, t, i): # the numbers may be where they were in either frame or in between, but in one place only
         r = s.items[i]; ok = ~s.ignore[r]
@@ -241,23 +274,25 @@ class Gap:
         e = s.scene_err(g, s.t[1]); sc = (e - s.base) / np.maximum(s.bad - s.base, 0.05)
         near = int(np.argmin([s.scene_err(g, t)[0] for t in s.t]))
         mv = [(s.moving_err(g, s.t[1], i)[0] - s.mbase[i]) / max(s.mbad[i] - s.mbase[i], 0.5) for i in s.items]
-        return dict(scene=sc[0], worst=sc[1], err=e[0], near=near, static=s.static_err(g, s.t[1]) - s.sbase, moving=float(np.mean(mv)) if mv else 0.0)
+        pan = (s.panel_err(g, s.t[1]) - s.pbase) / max(s.pbad - s.pbase, 0.05) if s.rect else 0.0
+        return dict(scene=sc[0], worst=sc[1], err=e[0], near=near, static=s.static_err(g, s.t[1]) - s.sbase, moving=float(np.mean(mv)) if mv else 0.0, panel=pan)
 
 
 def ruling(rs):
     """Averages over all gaps; the list of complaints is empty for an acceptable generator."""
-    a = {k: float(np.mean([r[k] for r in rs])) for k in ('scene', 'worst', 'err', 'static', 'moving')}; w = []
+    a = {k: float(np.mean([r[k] for r in rs])) for k in ('scene', 'worst', 'err', 'static', 'moving', 'panel')}; w = []
     if a['scene'] > SCENE_OK: w.append('scene')
     if a['worst'] > WORST_OK: w.append('worst places')
     if a['static'] > STATIC_OK: w.append('fixed HUD text')
     if a['moving'] > MOVING_OK: w.append('moving numbers')
+    if a['panel'] > PANEL_OK: w.append('blurred panel')
     if sum(r['near'] != 1 for r in rs) * 3 > len(rs): w.append('wrong moment')
     return a, w
 
 
 def show_quality(label, rs):
     a, w = ruling(rs)
-    print(f'  {label:<34} scene {a["scene"]:5.2f}, worst places {a["worst"]:5.2f} (0 = like a real frame, 1 = plain blend; error {a["err"]:.2f}/255) | fixed HUD text +{max(a["static"], 0):.2f}/255 | moving numbers {a["moving"]:5.2f}'
+    print(f'  {label:<34} scene {a["scene"]:5.2f}, worst places {a["worst"]:5.2f} (0 = like a real frame, 1 = plain blend; error {a["err"]:.2f}/255) | fixed HUD text +{max(a["static"], 0):.2f}/255 | moving numbers {a["moving"]:5.2f}{" | blurred panel " + format(a["panel"], "5.2f") if a["panel"] else ""}'
           f' | {"refused: " + ", ".join(w) if w else "accepted"} ({len(rs)} pictures)')
     return w
 
@@ -310,6 +345,20 @@ def quality_case(name, label, on=False, extra=None, env_add=None, **a):
     return w, made
 
 
+def freeze_case(name, label, env_add=None):
+    """Loading tips: until a key is pressed the game shows its last frame again and again, with the motion vectors of the last movement."""
+    j = run(name, True, mode='quality', freeze=1, env_add=env_add, **size('2560x1440'))
+    if not j: return
+    P = Pictures(j); fr, pr = j['frames'], j['presents']; d = []
+    for look in j['looks']:
+        t0, t1 = next(f[2] for f in fr if f[0] == look['m']), next(f[1] for f in fr if f[0] == look['m'] + 8); seen = [P.full(p[7]) for p in pr if p[7] >= 0 and t0 <= p[0] < t1]
+        d += [float(np.abs(a - b).mean()) for a, b in zip(seen, seen[1:])]          # one to the next: real and added ones take turns
+    if not KEEP:
+        for f in os.listdir(j['dir']):
+            if f.endswith('.raw'): os.remove(os.path.join(j['dir'], f))
+    verdict(len(d) >= 5 and max(d) <= FREEZE_OK, f'{label}: {len(d) + 3} pictures while the game stands still, at most {max(d) if d else 0:.2f} of 255 between two in a row (allowed {FREEZE_OK})')
+
+
 def shift(a, dx, dy): return np.roll(a, (dy, dx), (0, 1))
 
 
@@ -349,10 +398,11 @@ def life_case(name, on=False, sim=None, build='dev'):
 
 
 # ---------------------------------------------------------------- attempts to break it
-FELL_BACK = r'frame generation: off for this session, .*normal swapchain -> 0x00000000'
+FELL_BACK = r'frame generation: stopped, .*normal swapchain -> 0x00000000'
 BREAK = [  # name, what fg_scene does or which step fails, what must follow: 'added' = generation goes on, 'plain' = every real frame in a normal swap chain
     ('threads', dict(do='none', threads=1), {}, 'added', None), ('late_overlay', dict(do='hook'), {}, 'added', None), ('dummy_later', dict(do='dummylate'), {}, 'added', None),
-    ('dummy_first', dict(do='dummy'), {}, 'either', None), ('render_size', dict(do='res'), {}, 'added', None), ('window_gone', dict(do='window'), {}, 'added', None),
+    ('dummy_later_auto', dict(do='dummylate', more=('upscaler:auto_resolution=1',)), {}, 'added', None), ('dummy_later_big', dict(do='dummylate', dummyw=1280, dummyh=720), {}, 'added', 'only one swapchain at a time'),
+    ('dummy_first', dict(do='dummy'), {}, 'added', None), ('dummy_first_big', dict(do='dummy', dummyw=1280, dummyh=720), {}, 'either', None), ('render_size', dict(do='res'), {}, 'added', None), ('window_gone', dict(do='window'), {}, 'added', None),
     ('other_display', dict(do='monitor'), {'RELINK_TEST_FG_HZ2': '100'}, 'added', None),
     ('menu_open', dict(do='none'), {'RELINK_TEST_PRESS': '150'}, 'added', 'overlay: menu opened'), ('device_lost', dict(do='lost'), {}, 'plain', FELL_BACK),
     ('device_lost_threads', dict(do='lost', threads=1), {}, 'plain', FELL_BACK), ('device_lost_held', dict(do='lost', hold=300), {}, 'plain', FELL_BACK),
@@ -367,31 +417,124 @@ def break_part(on, build='dev'):
     for name, a, env, want, text in BREAK + ([('full_screen', dict(do='fullscreen'), {}, 'added', None)] if os.environ.get('RELINK_FG_EXCLUSIVE') == '1' else []):
         if not on and (env or name.startswith('device')): continue
         if build != 'dev' and env and name != 'other_display': continue           # no test switches there
-        j = run('break_' + name, on, build, mode='life', env_add=env, **{**size('2560x1440'), **a})
-        if not j: continue
-        pics = pictures(j); fr = j['frames']; p = next(x for x in j['phases'] if x['name'] == 'afterwards'); a, b = p['frames']; sub = pics[p['presents'][0]:p['presents'][1]]
-        got = 100 * len({q[4] for q in sub if q[5] == 'real'} & {f[0] for f in fr[a:b]}) / (b - a); add = sum(q[5] == 'added' for q in sub); bad = []
-        kind = want if want != 'either' else ('added' if add else 'plain')
-        if not on: kind = 'plain'
-        if got < 95: bad.append(f'only {got:.0f} % of the real frames reached the screen')
-        if kind == 'added' and add < 0.9 * (b - a): bad.append(f'only {add} pictures added in {b - a} frames')
-        if kind == 'plain' and (add or {q[3] for q in sub} != {11}): bad.append(f'not a normal swap chain ({add} added, D3D{"/".join(str(q) for q in sorted({q[3] for q in sub}))})')
-        if text and not re.search(text, j['log']): bad.append(f'the log does not say /{text}/')
-        if name == 'other_display' and on and build == 'dev' and 'other display' in j['text'] and len(re.findall(r'at most \d+ frames per second drawn', j['log'])) != 2: bad.append('the limit did not follow the window to the other display')
-        if p['max_ms'] > 500: bad.append(f'one frame took {p["max_ms"]:.0f} ms')
-        if j['wait_timeouts'] > 2: bad.append(f'the waitable object did not signal {j["wait_timeouts"]} times')
-        if 'swap chain released (0 references left)' not in j['text']: bad.append('the swap chain was not freed at the end')
-        verdict(not bad, f'{name}: {got:.0f} % real frames, {add} added in {b - a} frames, longest just after {max(x["max_ms"] for x in j["phases"][2:]):.0f} ms' + (': ' + '; '.join(bad) if bad else ''))
+        life_or_break(name, on, a, env, want if on else 'plain', text, build)
     for name, what in (('exit', 'exit'), ('exit_other_thread', 'exit2')):
+        if ONLY and not re.search(ONLY, name): continue
         for k in range(3 if build == 'dev' else 1):
             t = time.time(); j = run(f'break_{name}{k}', on, build, mode='life', no_results=True, **{**size('2560x1440'), 'do': what}); t = time.time() - t
             if j is not None and not verdict(t < 25, f'{name}, try {k + 1}: the program ended by itself ({t:.0f} s in all)'): break
 
 
+def life_or_break(name, on, a, env, want, text, build='dev'):
+    """Something happens (or is picked in the menu) in the middle; the 150 frames after it are judged."""
+    if ONLY and not re.search(ONLY, name): return
+    j = run(name if name.startswith('switch') else 'break_' + name, on, build, mode='life', env_add=env, **{**size('2560x1440'), **a})
+    if not j: return
+    pics = pictures(j); fr = j['frames']; p = next(x for x in j['phases'] if x['name'] == 'afterwards'); a, b = p['frames']; sub = pics[p['presents'][0]:p['presents'][1]]
+    got = 100 * len({q[4] for q in sub if q[5] == 'real'} & {f[0] for f in fr[a:b]}) / (b - a); add = sum(q[5] == 'added' for q in sub); bad = []
+    kind = want if want != 'either' else ('added' if add else 'plain')
+    if got < 95: bad.append(f'only {got:.0f} % of the real frames reached the screen')
+    if kind == 'added' and add < 0.9 * (b - a): bad.append(f'only {add} pictures added in {b - a} frames')
+    if kind == 'plain' and (add or {q[3] for q in sub} != {11}): bad.append(f'not a normal swap chain ({add} added, D3D{"/".join(str(q) for q in sorted({q[3] for q in sub}))})')
+    if text and not re.search(text, j['log']): bad.append(f'the log does not say /{text}/')
+    if name == 'other_display' and on and build == 'dev' and 'other display' in j['text'] and len(re.findall(r'at most \d+ frames per second drawn', j['log'])) != 2: bad.append('the limit did not follow the window to the other display')
+    if p['max_ms'] > 500: bad.append(f'one frame took {p["max_ms"]:.0f} ms')
+    if j['wait_timeouts'] > 2: bad.append(f'the waitable object did not signal {j["wait_timeouts"]} times')
+    if 'swap chain released (0 references left)' not in j['text']: bad.append('the swap chain was not freed at the end')
+    verdict(not bad, f'{name}: {got:.0f} % real frames, {add} added in {b - a} frames, longest just after {max(x["max_ms"] for x in j["phases"][2:]):.0f} ms' + (': ' + '; '.join(bad) if bad else ''))
+
+
+# ---------------------------------------------------------------- switched in the menu while the program runs
+def seq(*steps): return {'RELINK_TEST_FGSEQ': ','.join(f'{at}:{what}' for at, what in steps)}
+
+
+SWITCH = [  # name, on at the start, what fg_scene does, picks (present number: choice), what must follow, what the log must say. Frames: 90 at 1920x1080, resize, 90, <do>, 20, then 150 that are judged
+    ('switch_on', False, dict(do='none'), seq((185, KIND)), 'added', r'switched on in \d'), ('switch_on_threads', False, dict(do='none', threads=1), seq((185, KIND)), 'added', r'switched on in \d'),
+    ('switch_ready', False, dict(do='none', more=READY), seq((185, KIND)), 'added', r'(?s)is ready to be switched on.*switched on in \d'), ('switch_ready_threads', False, dict(do='none', threads=1, more=READY), seq((185, KIND)), 'added', r'(?s)is ready to be switched on.*switched on in \d'),
+    ('switch_off', True, dict(do='none'), seq((185, 'off')), 'plain', r'switched off in \d'), ('switch_off_threads', True, dict(do='none', threads=1), seq((185, 'off')), 'plain', r'switched off in \d'),
+    ('switch_off_on', True, dict(do='none'), seq((100, 'off'), (185, KIND)), 'added', r'switched off in \d[^$]*switched on in \d'), ('switch_on_off', False, dict(do='none'), seq((40, KIND), (185, 'off')), 'plain', r'switched on in \d[^$]*switched off in \d'),
+    ('switch_other', True, dict(do='none'), seq((185, OTHER)), 'added', r'switched on in \d'), ('switch_many', False, dict(do='none', threads=1), seq(*((41 + 12 * i, 'off' if i % 2 else KIND) for i in range(13))), 'added', r'(?s)(switched on in \d.*){7}'),
+    ('switch_never', False, dict(do='none', threads=1), {}, 'plain', 'can be switched on in the menu'),
+    ('switch_late_overlay', False, dict(do='hook'), seq((185, KIND)), 'added', r'switched on in \d'), ('switch_new_window', False, dict(do='dummylate'), seq((185, KIND)), 'added', r'switched on in \d'),
+    ('switch_on_held', False, dict(do='wait', hold=300), seq((182, KIND)), 'added', r'switched on in \d'), ('switch_off_held', True, dict(do='wait', hold=300), seq((182, 'off')), 'plain', r'switched off in \d'),
+    ('switch_on_held_long', False, dict(do='wait', hold=4000), seq((182, KIND)), 'plain', 'not switched on, another program holds the normal swapchain'),
+    ('switch_off_held_long', True, dict(do='wait', hold=3000), seq((182, 'off')), 'plain', 'the normal swapchain is there now'),
+    ('switch_lost', False, dict(do='lost'), seq((40, KIND)), 'plain', FELL_BACK), ('switch_lost_again', True, dict(do='lost'), seq((195, 'off'), (200, KIND)), 'plain', '(?s)stopped, .*not switched on, '),
+    ('switch_window_gone', False, dict(do='window'), seq((100, KIND)), 'added', r'switched on in \d'), ('switch_render_size', False, dict(do='res'), seq((185, KIND)), 'added', r'switched on in \d')]
+
+
+def switch_life():
+    """Resize, minimise, covered and so on, with a change in the middle of nearly each of them."""
+    steps = [(120, KIND), (210, 'off'), (285, KIND), (420, 'off'), (510, KIND), (600, 'off'), (690, KIND), (770, 'off')]
+    want = {'start 1920x1080': 0, 'resized': 1, 'two resizes in a row': 0, 'resized every 3 frames': 1, 'resized back': 1, 'minimised': 0, 'restored': 1, 'covered, focus lost': 0, 'focus back': 1, 'window made smaller': 0, 'after 1.5 s without frames': 0}
+    j = run('switch_life', env_add=seq(*steps), mode='life', more=READY, **size('2560x1440'))
+    if not j: return
+    pics = pictures(j); fr = j['frames']; bad = []
+    for p in j['phases']:
+        a, b = p['frames']; e0, e1 = p['presents']; sub = pics[e0:e1]; got = 100 * len({q[4] for q in sub if q[5] == 'real'} & {f[0] for f in fr[a:b]}) / max(1, b - a)
+        last = {f[0] for f in fr[b - 21:b - 1]}; end = [q for q in sub if min(last) <= q[4] <= max(last) + 1]; add = sum(q[5] == 'added' for q in end)
+        print(f'    {p["name"]}: {got:.0f} % real frames, {add} added in its last 20 frames, longest {p["max_ms"]:.0f} ms')
+        if p['max_ms'] > 1500 and p is not j['phases'][0]: bad.append(f'{p["name"]}: one frame took {p["max_ms"]:.0f} ms')  # first phase: DLSS starts there
+        if p['hidden']: continue
+        if got < 90: bad.append(f'{p["name"]}: only {got:.0f} % of the real frames reached the screen')
+        if (add < 15) if want[p['name']] else add: bad.append(f'{p["name"]}: {add} pictures added at its end, it should be {"on" if want[p["name"]] else "off"}')
+    if len(re.findall(r'switched on in \d', j['log'])) != 4 or len(re.findall(r'switched off in \d', j['log'])) != 4: bad.append('not switched on and off four times each')
+    if j['wait_timeouts'] > 2: bad.append(f'the waitable object did not signal {j["wait_timeouts"]} times')
+    if 'swap chain released (0 references left)' not in j['text']: bad.append('the swap chain was not freed at the end')
+    verdict(not bad, 'switch_life: changed while resizing, minimised, covered' + (': ' + '; '.join(bad) if bad else ''))
+
+
+SPARE_MS, SPARE_LAG = 0.35, 1.5         # ready but off: GPU ms per game frame at 4K and ms of delay it may cost against a mod without the files
+
+
+def switch_time():
+    """Off but ready to be switched on must be as good as no frame generation at all, before and after it was used; switched on later as good as from the start."""
+    print('What being ready costs, and what is left after switching')
+    none = dict(env_add={'RELINK_TEST_FG_NOFILES': '1'})
+    for k in range(2):
+        r = {}
+        for name, label, on, a in (('none', 'no frame generation files', False, none), ('ready', 'off, ready to be switched on', False, dict(more=READY)), ('again', 'switched on and off again', False, dict(more=READY, warm=5, env_add=seq((40, KIND), (100, 'off')))),
+                                   ('start', 'on from the start', True, {}), ('later', 'switched on while running', False, dict(more=READY, warm=5, env_add=seq((60, KIND))))):
+            quiet(); r[name] = time_case('switch_time_' + name, label, on, cap=CAP, **a)
+        for name, label, a in (('none120', 'no files, game at 120', none), ('ready120', 'ready, game at 120', dict(more=READY))): quiet(); r[name] = time_case('switch_time_' + name, label, cap=120, **a)
+        for name, label, a in (('noneheavy', 'no files, heavy scene, no limit', none), ('readyheavy', 'ready, heavy scene, no limit', dict(more=READY))): quiet(); r[name] = time_case('switch_time_' + name, label, cap=0, load=HEAVY, **a)
+        if any(t is None for _, t in r.values()): return verdict(False, 'switching: a measurement is missing')
+        t = {n: v[1] for n, v in r.items()}; w = []
+        for x, base, what in (('ready', 'none', f'ready, {CAP} fps'), ('again', 'none', 'off again'), ('ready120', 'none120', 'ready, 120 fps')):
+            d = t[x]['lag'] - t[base]['lag']
+            if d > SPARE_LAG: w.append(f'{what}: {d:+.1f} ms of delay')
+            if t[x]['game_fps'] < 0.98 * t[base]['game_fps']: w.append(f'{what}: {t[x]["game_fps"]:.1f} instead of {t[base]["game_fps"]:.1f} fps')
+            if t[x]['hitch'] > t[base]['hitch'] + 3: w.append(f'{what}: {t[x]["hitch"]:.0f} % of the gaps are overlong')
+        g = t['readyheavy']['gpu'] - t['noneheavy']['gpu']
+        if g > SPARE_MS: w.append(f'{g:.2f} ms of GPU time per frame')
+        if t['later']['shown'] < 0.97 * t['start']['shown']: w.append(f'switched on later: {t["later"]["shown"]:.0f} pictures per second shown instead of {t["start"]["shown"]:.0f}')
+        if t['later']['lag'] > t['start']['lag'] + 2: w.append(f'switched on later: {t["later"]["lag"] - t["start"]["lag"]:+.1f} ms of delay')
+        if not w: break
+        if not k: print('  repeated, because: ' + '; '.join(w))
+    for n in ('ready', 'again', 'ready120'): untouched_presents(r[n][0], n)
+    timing_verdict(w, calm(*t.values()), f'ready but off: {g:+.2f} ms GPU time per frame with the card fully busy, {t["ready"]["lag"] - t["none"]["lag"]:+.1f} ms of delay at {CAP} fps, {t["ready120"]["lag"] - t["none120"]["lag"]:+.1f} ms at 120; '
+                   f'off again {t["again"]["lag"] - t["none"]["lag"]:+.1f} ms; switched on later {t["later"]["shown"]:.0f} pictures per second against {t["start"]["shown"]:.0f}, {t["later"]["lag"] - t["start"]["lag"]:+.1f} ms')
+
+
+def untouched_presents(j, what):
+    f0, f1 = j['measure']; t0, t1 = j['frames'][f0][1], j['frames'][f1 - 1][1]; p = [x for x in j['presents'] if t0 <= x[0] < t1]; n = f1 - 1 - f0
+    verdict(all(x[4] == 11 and x[10] for x in p) and abs(len(p) - n) <= 1, f'{what}: every picture is the game\'s own, Direct3D 11, from its own thread ({len(p)} presents, {n} frames)')
+
+
+def switch_part():
+    print(f'Switched on and off while the program runs ({KIND})')
+    for c in SWITCH: life_or_break(*c)
+    if not ONLY or re.search(ONLY, 'switch_life'): switch_life()
+    for name, what, s in (('switch_exit', 'exit', seq((170, KIND))), ('switch_exit_off', 'exit2', seq((60, KIND), (170, 'off'))), ('switch_exit_never', 'exit2', {})):
+        if ONLY and not re.search(ONLY, name): continue
+        t = time.time(); j = run(name, mode='life', env_add=s, no_results=True, **{**size('2560x1440'), 'do': what}); t = time.time() - t
+        if j is not None: verdict(t < 25, f'{name}: the program ended by itself ({t:.0f} s in all)')
+
+
 # ---------------------------------------------------------------- the two programmes
-def untouched(j, what):
+def untouched(j, what, files=('xess_fg', 'xell', 'dlssg', 'fsrfg')):
     """Without generation the presents must be the game's own: D3D11, its thread, its one swap chain, one per frame."""
-    p = j['presents']; added = sum(x[5] != 'real' for x in pictures(j)[5:]); ok = all(x[4] == 11 and x[10] for x in p) and len(j['swapchains']) == 1 and len(p) == len(j['frames']) and not added and not j['modules']['xess_fg'] and not j['modules']['xell']
+    p = j['presents']; added = sum(x[5] != 'real' for x in pictures(j)[5:]); ok = all(x[4] == 11 and x[10] for x in p) and len(j['swapchains']) == 1 and len(p) == len(j['frames']) and not added and not any(j['modules'][k] for k in files)
     return verdict(ok, f'{what}: one D3D11 picture per game frame, nothing added, no frame generation file loaded' + ('' if ok else f' ({len(p)} presents, {len(j["frames"])} frames, {added} not real, {j["swapchains"]}, {j["modules"]})'))
 
 
@@ -444,11 +587,12 @@ def release(on):
         j, r = time_case('release_on', 'release build, on', True, 'rel', cap=CAP, secs=3)
         if j: verdict(r['added'] > 0.9 * CAP, f'release build: {r["added"]:.0f} pictures per second added to {r["game_fps"]:.0f}')
         life_case('release_life', True, build='rel'); break_part(True, 'rel')
-        for b, what in (('rel_none', 'both DLLs missing'), ('rel_one', 'libxell.dll missing')):
+        for b, what in (('rel_none', 'no frame generation file'), ('rel_one', 'one of its files missing')):
             j, _ = time_case('release_' + b, 'release build, on, ' + what, True, b, cap=CAP, secs=3)
-            if j: untouched(j, 'release build, on, ' + what)
+            others = KIND == 'xefg' or KIND == 'fsrfg' and b == 'rel_one'     # NVIDIA's file is still there then, and DLSS itself loads it when it starts
+            if j: untouched(j, 'release build, on, ' + what, ('xess_fg', 'xell', 'fsrfg') if others else ('xess_fg', 'xell', 'dlssg', 'fsrfg'))
     j, _ = time_case('release', 'release build, off', False, 'rel', cap=CAP, secs=3)
-    if j: untouched(j, 'release build, off')
+    if j: untouched(j, 'release build, off', ('xess_fg', 'xell', 'fsrfg'))   # DLSS itself loads the other one when it starts
 
 
 def trial(parts):
@@ -460,22 +604,38 @@ def trial(parts):
         # as in the real game: it caps itself at 120 and only the mod's own limit slows it down. For the comparison, not judged.
         quiet(); _, o120 = time_case('time_off120', 'off, game at 120 (its own limit)', cap=120); quiet(); _, n120 = time_case('time_on120', 'on, game at 120, slowed by the mod', True, cap=120)
         if o120 and n120: print(f'  for comparison: input to picture {o120["lag"]:.1f} ms at plain {o120["game_fps"]:.0f} fps, {n120["lag"]:.1f} ms with generation ({n120["game_fps"]:.0f} drawn, {n120["shown"]:.0f} shown)')
-        quiet(); _, foff = time_case('time_off_heavy', 'off, heavy scene, no limit', cap=0, load=HEAVY); quiet(); _, fon = time_case('time_on_heavy', 'on, heavy scene, no limit', True, cap=0, load=HEAVY, more=FG_NO_LIMIT)
         if jo: print('  swap chains with generation on: ' + '; '.join(jo['swapchains']))
         if off and on:
             seen |= on['added'] > 5; timing_verdict(w, free or on['added'] <= 5, f'timing: {off["shown"]:.0f} -> {on["shown"]:.0f} pictures per second, {on["lag"] - off["lag"]:+.1f} ms from input to picture')
-        if foff and fon:
-            d = fon['gpu'] - foff['gpu']; timing_verdict([] if d <= GPU_OK else ['too much'], calm(foff, fon), f'GPU time per game frame, card fully busy: {foff["gpu"]:.2f} -> {fon["gpu"]:.2f} ms ({d:+.2f}, allowed {GPU_OK:+.1f}); game frames {foff["game_fps"]:.0f} -> {fon["game_fps"]:.0f} per second')
+    if 'time' in parts or 'heavy' in parts:  # what a generated picture costs
+        quiet(); _, foff = time_case('time_off_heavy', 'off, heavy scene, no limit', cap=0, load=HEAVY); quiet(); _, fon = time_case('time_on_heavy', 'on, heavy scene, no limit', True, cap=0, load=HEAVY, more=FG_NO_LIMIT)
+        quiet(); _, foff2 = time_case('time_off_heavy2', 'off, heavy scene once more', cap=0, load=HEAVY)  # a cool card is faster: off before and after, so warming up does not count as a cost
+        if foff and fon and foff2:
+            seen |= fon['added'] > 5
+            before = (foff['gpu'] + foff2['gpu']) / 2
+            d = fon['gpu'] - before; text = f'GPU time per game frame, card fully busy: {before:.2f} -> {fon["gpu"]:.2f} ms ({d:+.2f}, allowed {GPU_OK:+.1f}); game frames {foff["game_fps"]:.0f} -> {fon["game_fps"]:.0f} per second'
+            limit = min(x for x in (at_limit(fon), 1e9) if x)
+            if 2 * fon['game_fps'] > 0.97 * limit: unsure.append(text); print(f'  UNCERTAIN: {text}: a limit of {limit:.0f} shown pictures holds it back, so the card clocks down and its time reads too long')
+            else: timing_verdict([] if d <= GPU_OK else ['too much'], calm(foff, fon, foff2), text)
+    if 'quick' in parts:                     # one minute, for tuning: no verdict, only the numbers
+        seen = True; time_case('time_off', f'off, game at {CAP}', cap=CAP); time_case('time_on', f'on, game at {CAP}', True, cap=CAP); time_case('time_on120', 'on, game at 120, slowed by the mod', True, cap=120)
+        time_case('time_on_heavy', 'on, heavy scene, no limit', True, cap=0, load=HEAVY, more=FG_NO_LIMIT)
     if 'quality' in parts:
         print('Picture quality'); w, _ = quality_case('quality_on', 'on', True); seen |= w is not None
         verdict(w == [], 'added pictures: ' + ('none seen' if w is None else 'refused: ' + ', '.join(w) if w else 'accepted') + r' (worst one: testrun_fg\out_quality_on\worst_*.png)')
+    if 'panel' in parts:
+        print('A panel with a blurred scene behind it'); w, _ = quality_case('panel_on', 'on', True, panel=1); seen |= w is not None
+        verdict(w == [], 'added pictures: ' + ('none seen' if w is None else 'refused: ' + ', '.join(w) if w else 'accepted'))
+    if 'freeze' in parts: print('The game repeats its last frame'); freeze_case('freeze_on', 'added pictures')
     if 'life' in parts: print('Resize, minimise, focus, exit'); life_case('life_on', True)
     if 'break' in parts: break_part(True)
+    if 'switch' in parts: seen = True; switch_part()
+    if 'cost' in parts: seen = True; switch_time()
     if 'release' in parts: release(True)
     return seen or not {'time', 'quality'} & set(parts)
 
 
-known = ('time', 'quality', 'life', 'break', 'release'); mode = 'on' if 'on' in ARGS else 'self'
+known = ('time', 'heavy', 'quick', 'quality', 'panel', 'freeze', 'life', 'break', 'switch', 'cost', 'release'); mode = 'on' if 'on' in ARGS else 'self'
 if [a for a in ARGS if a not in known + ('on', 'self')]: raise SystemExit(__doc__)
 parts = [a for a in ARGS if a in known] or list(known)
 seen = trial(parts) if mode == 'on' else (self_test(parts), True)[1]

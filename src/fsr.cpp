@@ -347,6 +347,9 @@ static bool Amd_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool pr
 {
     if (g_state != kReady) return false;
     g_cap.valid = false;
+    // Frame generation works on the same Direct3D 12 device: an error there takes FSR along, and its last picture would
+    // stay on the screen. Failing here makes the built-in FSR take over (or the game's TAA, if this one was picked by hand).
+    if (const HRESULT lost = g_d12->GetDeviceRemovedReason(); FAILED(lost)) return Fail("FSR: its Direct3D 12 device was lost (0x%08X) - restart the game to use it again", (unsigned)lost);
     D3D11_TEXTURE2D_DESC cd{}, md{};
     if (!TexDesc(in.color, &cd) || !TexDesc(in.motion, &md)) return false;
     if (!Rgba8(cd.Format) || cd.Width < in.renderW || cd.Height < in.renderH) {

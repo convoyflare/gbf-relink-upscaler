@@ -122,9 +122,14 @@ static bool Fail(const char* fmt, ...)
     return false;
 }
 
+static SRWLOCK g_ngxLock = SRWLOCK_INIT;
+NgxGuard::NgxGuard() { AcquireSRWLockExclusive(&g_ngxLock); }
+NgxGuard::~NgxGuard() { ReleaseSRWLockExclusive(&g_ngxLock); }
+
 bool Dlss_EnsureInit(ID3D11Device* dev)
 {
     if (g_state != kNotTried) return g_state == kReady;
+    NgxGuard ngx;
     { wchar_t ev[4]; ev[0] = 0; if (DevEnv(L"RELINK_TEST_FAIL_DLSS", ev, 4) && ev[0] == L'1') return Fail("DLSS: switched off for a test (RELINK_TEST_FAIL_DLSS)");
       if (ev[0] == L'2') return Fail("DLSS: NGX init failed (0x%08X) - NVIDIA RTX GPU and driver required", 0xBAD00001u); } // =2: a real failure's text
     g_dev = dev; g_dev->AddRef();
@@ -206,6 +211,7 @@ bool Dlss_Failed() { return g_state == kFailed; }
 
 void Dlss_ReleaseFeature()
 {
+    NgxGuard ngx;
     if (g_feature) { NVSDK_NGX_D3D11_ReleaseFeature(g_feature); g_feature = nullptr; Log("DLSS: feature released"); }
     g_key = {};
     MotionSharp_Release();
@@ -443,6 +449,7 @@ int Dlss_AutoPreset() { return Overlay_AutoRes() || Hook_OlderRtx() ? NVSDK_NGX_
 bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
 {
     if (g_state != kReady || !g_cap.valid) return false;
+    NgxGuard ngx;
     g_cap.valid = false; // one evaluate per capture
     D3D11_TEXTURE2D_DESC od{};
     if (!TexDesc(output, &od) || !Rgba8(od.Format) || od.Width < g_cap.renderW || od.Height < g_cap.renderH) {

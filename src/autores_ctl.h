@@ -28,7 +28,14 @@ struct AutoResCtl {
     double winStart = -1, sumF = 0, sumG = 0, sumB = 0; int nF = 0, nG = 0, nB = 0;
     int slowWins = 0, fastWins = 0;
     double lastChange = -1e9, holdUntil = -1, noDownUntil = -1, noUpUntil = -1, lastUp = -1e9, downPause = 30, upPause = 30;
+    double upG = 0, failedG = 0; int upFrom = -1, failedFrom = -1, lightWins = 0; // the GPU time and the step before the last step up, and before the last one that did not hold
     bool checking = false; double checkBeforeMs = 0; int checkFrom = -1;
+    // On the target, but by the GPU time read the next higher step would not fit. Below a frame limit the card clocks down
+    // and waits for commands in between, so that time reads up to a third too long (seen in the game: 15.5 ms read, about
+    // 12 needed). So the step is tried: too slow right after it means back again, then a pause until the next try (30, 60,
+    // 120 s), which ends early when the scene has become clearly lighter.
+    static constexpr double kTryHold = 1.0, kReadsTooMuch = 1.35;
+    bool trying = false; int calmWins = 0;
     double lastF = 0, lastG = -1;         // last window's averages (for the status line)
     char why[128] = "starting";
 
@@ -38,14 +45,24 @@ struct AutoResCtl {
     int Nearest(double s) const { int b = 0; for (int i = 1; i < kSteps; ++i) if ((steps[i] - s) * (steps[i] - s) < (steps[b] - s) * (steps[b] - s)) b = i; return b; }
 
     void ResetWindow(double now) { winStart = now; sumF = sumG = sumB = 0; nF = nG = nB = 0; }
-    void Stop() { cur = -1; checking = false; slowWins = fastWins = 0; snprintf(why, sizeof(why), "off"); }
+    void Stop() { cur = -1; checking = trying = false; slowWins = fastWins = calmWins = lightWins = 0; snprintf(why, sizeof(why), "off"); }
     void Change(int to, double now, const char* reason)
     {
         if (to == cur) return;
         if (to < cur) lastUp = now;
-        cur = to; lastChange = now; holdUntil = now + kHold; slowWins = fastWins = 0;
+        cur = to; lastChange = now; holdUntil = now + kHold; slowWins = fastWins = calmWins = lightWins = 0; trying = false;
         ResetWindow(now);
         snprintf(why, sizeof(why), "%s", reason);
+    }
+    void Up(double now, double g)
+    {
+        if (now < noUpUntil) { noUpUntil = -1; upPause = 30; } // a lighter scene: the failed step says nothing about it
+        upG = g; upFrom = cur; Change(cur - 1, now, "headroom: higher resolution");
+    }
+    void UpFailed(double now)
+    {
+        noUpUntil = now + upPause; upPause = upPause * 2 > 120 ? 120 : upPause * 2;
+        failedG = upG; failedFrom = upFrom; lastUp = -1e9;
     }
 
     // Called once per frame. Returns true when the scale changed. busyMs: GPU work up to the end of the upscaler, given
@@ -84,26 +101,37 @@ struct AutoResCtl {
             }
             downPause = 30;
         }
+        if (trying) {
+            trying = false;
+            if (f > targetMs * 1.04) {
+                UpFailed(now);
+                Change(cur + 1, now, "below the target frame rate: lower resolution");
+                return true;
+            }
+        }
         const bool slow = f > targetMs * 1.05 && (g < 0 || g > targetMs * 0.80);
-        bool fast = false;
+        bool fast = false, calm = false;
         if (cur > hi) {
             const double ratio = steps[cur - 1] / steps[cur], grow = 1 + 0.75 * (ratio * ratio - 1); // next step up
             fast = b > 0 ? b * grow < targetMs * 0.85 && f <= targetMs * 1.05 : g > 0 ? g * grow < targetMs * 0.95 && f <= targetMs * 1.05 : f * grow < targetMs * 0.88;
+            calm = b <= 0 && g > 0 && g < f * 0.97 && f <= targetMs * 1.03 && g * grow < targetMs * 0.95 * kReadsTooMuch;
         }
         if (lastUp > -1e8 && now - lastUp > 60) upPause = 30;   // the last step up held
         slowWins = slow ? slowWins + 1 : 0;
         fastWins = fast ? fastWins + 1 : 0;
+        calmWins = calm ? calmWins + 1 : 0;
+        lightWins = cur == failedFrom && g > 0 && g < failedG * 0.92 ? lightWins + 1 : 0;
         if (slowWins >= 3 && cur < lo && now >= noDownUntil && now - lastChange >= kMinGap) {
-            if (now - lastUp < 10) { noUpUntil = now + upPause; upPause = upPause * 2 > 600 ? 600 : upPause * 2; }
+            if (now - lastUp < 10) UpFailed(now);
             checking = true; checkBeforeMs = f; checkFrom = cur;
             Change(cur + 1, now, "below the target frame rate: lower resolution");
             return true;
         }
         // full size is by far the largest set of render targets (the longest frames when it comes and goes): 10 s
-        if (fastWins >= (steps[cur > 0 ? cur - 1 : 0] > 0.99 ? 20 : 6) && cur > hi && now >= noUpUntil && now - lastChange >= kMinGap) {
-            Change(cur - 1, now, "headroom: higher resolution");
-            return true;
-        }
+        const int need = steps[cur > 0 ? cur - 1 : 0] > 0.99 ? 20 : 6;
+        const bool may = cur > hi && now - lastChange >= kMinGap;
+        if (may && fastWins >= need && (now >= noUpUntil || lightWins >= need)) { Up(now, g); return true; }
+        if (may && calmWins >= 20 && (now >= noUpUntil || lightWins >= 20)) { Up(now, g); trying = true; holdUntil = now + kTryHold; return true; }
         return false;
     }
 };
