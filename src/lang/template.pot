@@ -900,6 +900,32 @@ msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see
 msgstr ""
 
 #. menu
+msgid "Reset settings"
+msgstr ""
+
+#. menu
+msgid ""
+"For when the game got slow or the picture looks wrong and you don't remember what you changed.\n\n"
+"Everything on the Picture and Frame rate tabs goes back to how it was right after installing. The Menu / Language tab stays as it is."
+msgstr ""
+
+#. menu
+msgid "Done."
+msgstr ""
+
+#. menu
+msgid "Put everything on the Picture and Frame rate tabs back to how it was right after installing?"
+msgstr ""
+
+#. menu
+msgid "Yes"
+msgstr ""
+
+#. menu
+msgid "No"
+msgstr ""
+
+#. menu
 msgid "Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."
 msgstr ""
 

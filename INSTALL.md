@@ -90,6 +90,7 @@ While Reflex or Anti-Lag 2 is on, the driver does the frame rate limit. With NVI
 - **Language**, **text size** (75 to 200%) and **colours** (Dark, Light, Classic, High contrast).
 - **Open with a controller** (EXPERIMENTAL): see [below](#open-the-menu-with-a-controller-experimental).
 - **Screenshot key:** see [below](#screenshots-to-compare).
+- **Reset settings:** everything on the Picture and Frame rate tabs goes back to how it was right after installing. It asks first.
 - **Save a problem report:** see [Something wrong?](#something-wrong)
 
 ### Screenshots to compare
@@ -219,6 +220,7 @@ While it runs, the menu shows the real and the shown frames per second. The slid
 
 **Without a GitHub account:** attach the same file to your post on the [Nexus page](https://www.nexusmods.com/granbluefantasyrelink/mods/909). Say what you saw (crash, black screen, blurry picture...) and when, and which other mods and tools you use.
 
+- **You changed something, and now the game is slow or looks wrong?** Open the menu, go to the **Help** tab and press **Reset settings**. If the game is too slow for that, close it, delete `relink_hook.ini` in the game folder and start it again. That resets everything, also your menu key, controller buttons, language and text size.
 - **The game crashed?** Start it again and save the report then: it includes the session that crashed.
 - **You can't open the menu?** Attach `relink_hook.log` (the last session) and `relink_hook.prev.log` (the one before) from the game folder instead.
 - **You use ReShade?** Attach `ReShade.log` too.
@@ -275,6 +277,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 
 - Automatic resolution now also works with XeSS. If you already had it switched on, it takes effect with this version.
 - The menu can be opened and used with a controller (EXPERIMENTAL). You can choose the buttons.
+- New button **Reset settings** on the Help tab: puts the picture and frame rate settings back to how they were right after installing.
 - Fixed: with AMD's FSR, automatic resolution could leave small picture errors for a moment after it changed the resolution. I saw this in a test only, never in the game.
 
 **v23.1**

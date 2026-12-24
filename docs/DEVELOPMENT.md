@@ -212,7 +212,7 @@ All new options are off by default and live in the menu and in `relink_hook.ini`
 - **Shift+F8:** the F8 set plus DLSS sharpening 50 / 100 %, mip bias off and 16x anisotropic filtering, all at the current DLSS level (`Overlay_ForceExtras`). The base images in that set use sharpening 0, mip bias on, the game's filtering.
 - **Other frame generation tools** (the mod's own is described under "Frame generation"): tested alongside the mod: Lossless Scaling 3.3, LSFG 4.0 at 2x. RTSS does not hook Lossless Scaling's output window and screenshots don't capture it, so the output rate was counted from ETW instead (`logman` session on `Microsoft-Windows-DXGI`, Present start events per process, no admin rights needed): with the mod's limit at 60 the game presented 60.0 times per second and `LosslessScaling.exe` 120.0. In the same run DLSS evaluated every frame with no failures and the menu took mouse clicks through Lossless Scaling's window. AMD Fluid Motion Frames: not tested.
 
-## Next version: automatic resolution with XeSS, the menu with a controller
+## Next version: automatic resolution with XeSS, the menu with a controller, a reset button
 
 Measured on one PC (RTX 5070 Ti, driver 621.01, Windows 11, 3840x2160 output, libxess 2.0.2), without the game unless it says so.
 
@@ -229,7 +229,8 @@ Measured on one PC (RTX 5070 Ti, driver 621.01, Windows 11, 3840x2160 output, li
   - ImGui's own controller reading is compiled out (`IMGUI_IMPL_WIN32_DISABLE_GAMEPAD`): it knows only the first controller, and only if it is there at the start. In the menu, left and right move a slider directly, and the new value applies when they are let go of, as with the mouse.
   - On by default: a player without a keyboard could not switch it on otherwise.
   - **In the game** (development build with the same code, 8BitDo Ultimate 3C+, title screen, NVIDIA's frame generation and automatic resolution on): opened and closed, a setting saved in between, no error in the log. Not tried in a fight yet.
-- **Tests:** `test\run_pad.cmd` (the rule by itself, then the fake game with a pretend `xinput9_1_0.dll`: what opens and closes the menu, and what the game gets to see), `test\run_xess.cmd` (new: one context for all sizes; rubbish beside the picture changes nothing with DLSS, FSR and XeSS), `test\run_autores.cmd` (new: XeSS), `test\run_soak.cmd` (new: `auto_dlss`, `auto_fsr`, `auto_xess`, `auto_fg`).
+- **"Reset settings" on the Help tab** (`ResetSettings` in `src/overlay.cpp`): the same values as after a first start, with the upscaler on automatic. What the menu itself needs is kept (menu key, controller buttons, screenshot key, language, text size, colours): a player without an Insert key could not open the menu any more. `[framegen] last` is only saved while that generator is still the chosen one. Otherwise the one that is just being switched off by the reset would be remembered again.
+- **Tests:** `test\run_pad.cmd` (the rule by itself, then the fake game with a pretend `xinput9_1_0.dll`: what opens and closes the menu, what the game gets to see, and that a reset leaves the settings file of a first start except for the menu's own settings), `test\run_xess.cmd` (new: one context for all sizes; rubbish beside the picture changes nothing with DLSS, FSR and XeSS), `test\run_autores.cmd` (new: XeSS), `test\run_soak.cmd` (new: `auto_dlss`, `auto_fsr`, `auto_xess`, `auto_fg`).
 - **Developer build:** `RELINK_TEST_BESIDE=1` paints rubbish beside the picture before the inputs are copied, `=2` also over what the mod does about it, which shows that the test would see it. `RELINK_TEST_PAD=1` makes the controller count although the window is not in front.
 
 ## v23.1: no long delay after a stutter with frame generation

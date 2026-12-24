@@ -1176,9 +1176,11 @@ static void EnsureWndProc()
     Log("overlay: window %p subclassed (%s), previous wndproc %p", g_hwnd, g_unicodeWnd ? "unicode" : "ansi", g_origWndProc);
 }
 
+static int g_resetStep = 0;            // "Reset settings" on the Help tab: 1 = it asks, 2 = done; 0 again when the tab or the menu is left
 static void SetMenuOpen(bool open, bool byPad = false)
 {
     if (open == g_menuOpen) return;
+    g_resetStep = 0;
     ImGuiIO& io = ImGui::GetIO();
     if (open) {
         POINT p; GetCursorPos(&p); // our own import: the real cursor
@@ -2253,9 +2255,42 @@ static bool DrawMenuTab(float s)
     return changed;
 }
 
-static void DrawHelpTab(const HookStatus& hs)
+// The Picture and Frame rate tabs as they are right after installing. What the menu itself needs stays: somebody without an Insert key
+// could not open it any more.
+static void ResetSettings()
+{
+    Settings d; d.upscaler = kUpAuto;
+    AcquireSRWLockExclusive(&g_padLock);             // the thread that reads the controllers looks at pad
+    strcpy_s(d.menuKey, g_set.menuKey); d.pad = g_set.pad; d.shotKey = g_set.shotKey;
+    d.menuTextPct = g_set.menuTextPct; d.menuTheme = g_set.menuTheme; strcpy_s(d.language, g_set.language);
+    g_set = d;
+    ReleaseSRWLockExclusive(&g_padLock);
+    Log("menu: the picture and frame rate settings were reset");
+}
+static bool DrawReset() // true: they were reset
+{
+    static bool back = false;
+    if (ImGui::Button(TL("Reset settings"))) g_resetStep = 1;
+    if (back) { back = false; ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow()); ImGui::SetNavCursorVisible(true); } // keyboard or controller: the button that was pressed is gone
+    if (g_resetStep != 1)                            // it would cover the question
+        Help("For when the game got slow or the picture looks wrong and you don't remember what you changed.\n\n"
+             "Everything on the Picture and Frame rate tabs goes back to how it was right after installing. The Menu / Language tab stays as it is.");
+    if (g_resetStep == 2) ImGui::TextColored(Good(), "%s", T("Done."));
+    if (g_resetStep != 1) return false;
+    ImGui::TextUnformatted(T("Put everything on the Picture and Frame rate tabs back to how it was right after installing?"));
+    const ImVec2 size(ImGui::GetFontSize() * 5, 0);
+    const bool yes = ImGui::Button(TL("Yes"), size); ImGui::SameLine();
+    const bool no = ImGui::Button(TL("No"), size);
+    if (yes) ResetSettings();
+    if (yes || no) { g_resetStep = yes ? 2 : 0; back = ImGui::GetCurrentContext()->NavCursorVisible; }
+    return yes;
+}
+
+static bool DrawHelpTab(const HookStatus& hs)
 {
     ImGui::TextUnformatted(T("Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."));
+    ImGui::Spacing();
+    const bool reset = DrawReset();
     ImGui::Spacing();
     Dim("Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report.");
     if (hs.adapter[0] && (Hook_AdapterVendor() != 0x10DE || Hook_WineVersion()))
@@ -2281,6 +2316,7 @@ static void DrawHelpTab(const HookStatus& hs)
     ImGui::TextDisabled(TF("relink_hook %s: unofficial mod, not made or endorsed by Cygames, NVIDIA, AMD or Intel."), RELINK_VERSION);
     Dim("Uses NVIDIA DLSS (NVIDIA Corporation), AMD FidelityFX Super Resolution (Advanced Micro Devices) and Intel XeSS (Intel Corporation).");
     Dim("Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download.");
+    return reset;
 }
 
 static bool g_padBusy = false;        // last frame: a list was open, a number was being typed or a slider being moved
@@ -2342,6 +2378,7 @@ static void DrawMenu(const HookStatus& hs)
     ImGui::Spacing();
     bool changed = false;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * s, 6 * s)); // larger tabs: easier to hit
+    const bool appearing = ImGui::IsWindowAppearing();                                     // the menu was just opened
     const bool tabs = ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_DrawSelectedOverline);
     ImGui::PopStyleVar();
     if (tabs) {
@@ -2359,14 +2396,14 @@ static void DrawMenu(const HookStatus& hs)
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * s, 6 * s));
             const bool on = ImGui::BeginTabItem(label, nullptr, want == i ? ImGuiTabItemFlags_SetSelected : 0);
             ImGui::PopStyleVar();
-            if (on && shownTab != i) { shownTab = i; if (g_padInUse) ImGui::NavInitWindow(ImGui::GetCurrentWindow(), true); } // its first setting gets selected
+            if (on && (shownTab != i || appearing)) { shownTab = i; g_resetStep = 0; if (g_padInUse) ImGui::NavInitWindow(ImGui::GetCurrentWindow(), true); } // its first setting gets selected
             if (on) ImGui::Spacing();
             return on;
         };
         if (Tab(0, TL("Picture"))) { changed |= DrawPictureTab(s, hs, shown, vendor); ImGui::EndTabItem(); }
         if (Tab(1, TL("Frame rate"))) { changed |= DrawPerformanceTab(s, vendor); ImGui::EndTabItem(); }
         if (Tab(2, menuTab)) { changed |= DrawMenuTab(s); ImGui::EndTabItem(); }
-        if (Tab(3, TL("Help"))) { DrawHelpTab(hs); ImGui::EndTabItem(); }
+        if (Tab(3, TL("Help"))) { changed |= DrawHelpTab(hs); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
     ImGui::Separator();
@@ -2496,7 +2533,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
     const bool sliding = ImGui::IsAnyItemActive() || g_padSliding;
     if (!g_menuOpen || !sliding) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
     FrameGen_Choose(g_applied.frameGen, g_applied.frameGenFps);
-    if (const int on = FrameGen_Running(); on && on != g_set.frameGenLast) { g_set.frameGenLast = on; g_dirty = true; g_dirtyTick = GetTickCount64(); } // it works here, so it gets ready with the game from now on
+    if (const int on = FrameGen_Running(); on && on == g_set.frameGen && on != g_set.frameGenLast) { g_set.frameGenLast = on; g_dirty = true; g_dirtyTick = GetTickCount64(); } // it works here, so it gets ready with the game from now on
     if (g_dirty && !g_menuOpen) SaveSettings();
     else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !sliding) SaveSettings();
 

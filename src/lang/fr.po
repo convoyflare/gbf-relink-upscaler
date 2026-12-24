@@ -1139,6 +1139,40 @@ msgstr "Touche du menu : %s. Pour utiliser une autre touche, modifiez menu_key 
 
 #. menu
 #, fuzzy
+msgid "Reset settings"
+msgstr "Réinitialiser les réglages"
+
+#. menu
+#, fuzzy
+msgid ""
+"For when the game got slow or the picture looks wrong and you don't remember what you changed.\n\n"
+"Everything on the Picture and Frame rate tabs goes back to how it was right after installing. The Menu / Language tab stays as it is."
+msgstr ""
+"Pour les cas où le jeu est devenu lent ou l'image n'est pas correcte et que vous ne savez plus ce que vous avez changé.\n\n"
+"Tout ce qui se trouve dans les onglets Image et Fréquence d'images redevient comme juste après l'installation. L'onglet Menu / Language reste tel quel."
+
+#. menu
+#, fuzzy
+msgid "Done."
+msgstr "C'est fait."
+
+#. menu
+#, fuzzy
+msgid "Put everything on the Picture and Frame rate tabs back to how it was right after installing?"
+msgstr "Remettre tout ce qui se trouve dans les onglets Image et Fréquence d'images comme juste après l'installation ?"
+
+#. menu
+#, fuzzy
+msgid "Yes"
+msgstr "Oui"
+
+#. menu
+#, fuzzy
+msgid "No"
+msgstr "Non"
+
+#. menu
+#, fuzzy
 msgid "Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."
 msgstr "Texte trop petit ou difficile à lire ? Changez Taille du texte et Couleurs dans l'onglet Menu / Language."
 

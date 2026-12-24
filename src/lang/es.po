@@ -1139,6 +1139,40 @@ msgstr "Tecla del menú: %s. Para usar otra tecla, cambia menu_key en relink_hoo
 
 #. menu
 #, fuzzy
+msgid "Reset settings"
+msgstr "Restablecer ajustes"
+
+#. menu
+#, fuzzy
+msgid ""
+"For when the game got slow or the picture looks wrong and you don't remember what you changed.\n\n"
+"Everything on the Picture and Frame rate tabs goes back to how it was right after installing. The Menu / Language tab stays as it is."
+msgstr ""
+"Para cuando el juego va lento o la imagen se ve mal y no recuerdas qué cambiaste.\n\n"
+"Todo lo que hay en las pestañas Imagen y FPS vuelve a estar como justo después de la instalación. La pestaña Menú / Language se queda como está."
+
+#. menu
+#, fuzzy
+msgid "Done."
+msgstr "Hecho."
+
+#. menu
+#, fuzzy
+msgid "Put everything on the Picture and Frame rate tabs back to how it was right after installing?"
+msgstr "¿Volver a dejar todo en las pestañas Imagen y FPS como estaba justo después de la instalación?"
+
+#. menu
+#, fuzzy
+msgid "Yes"
+msgstr "Sí"
+
+#. menu
+#, fuzzy
+msgid "No"
+msgstr "No"
+
+#. menu
+#, fuzzy
 msgid "Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."
 msgstr "¿Texto demasiado pequeño o difícil de leer? Cambia Tamaño del texto y Colores en la pestaña Menú / Language."
 

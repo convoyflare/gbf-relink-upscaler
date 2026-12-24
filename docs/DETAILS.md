@@ -131,7 +131,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **Frame rate limit** | At 60 fps |
 | **NVIDIA Reflex** | On and On + Boost, confirmed by the driver. The delay was only measured in the [test program](#nvidia-reflex) |
 | **AMD Anti-Lag 2** (experimental) | Never seen running: no Radeon card here |
-| **Menu** | All tabs, help popups, text size 150% and 200%, High contrast, the graph. English, German, French, Japanese, Korean and Simplified Chinese; the other languages only in a test program. With a controller (8BitDo Ultimate 3C+): opened and closed at the title screen, the rest only in a test program |
+| **Menu** | All tabs, help popups, text size 150% and 200%, High contrast, the graph. English, German, French, Japanese, Korean and Simplified Chinese; the other languages and *Reset settings* only in a test program. With a controller (8BitDo Ultimate 3C+): opened and closed at the title screen, the rest only in a test program |
 | **Comparison screenshots, problem report** | All three sets (45 of 45 images in the largest) and the report. The screenshot key set to F8, to F9 and to Off. Not tested in the game: the button "Show in folder" |
 | **ReShade 6.7.3** | As `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects. No upscaling failures, and depth effects follow the camera |
 | **NVIDIA Smooth Motion** | On and off, with DLSS, the menu and the Steam overlay |

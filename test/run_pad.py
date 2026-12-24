@@ -216,6 +216,62 @@ def off_in_the_menu(name):
     if '\ncontroller=off\n' not in ini: bad.append('not in the settings file: ' + next((l for l in ini.splitlines() if l.startswith('controller=')), 'nothing'))
     return bad + ([] if menu(log) == ['opened', 'closed'] else [f'menu: {menu(log)}'])
 
+def settings(ini):
+    """The settings file -> {(section, key): value}"""
+    sec, got = '', {}
+    for l in ini.splitlines():
+        if l.startswith('['): sec = l.strip()[1:-1]
+        elif '=' in l and not l.startswith(';'): got[(sec, l.split('=', 1)[0])] = l.split('=', 1)[1]
+    return got
+
+# Every setting different from a new one's. The Menu / Language tab stays as it is, the rest goes back.
+STAYS = {'menu': 'menu_key=home controller=lb+menu screenshot_key=f9 text_size=110 theme=light language=de'}
+GOES = {'menu': 'frame_graph=1 frame_graph_corner=bottom_left',
+        'upscaler': 'mode=fsr dlss_quality=custom dlss_custom_percent=55 dlss_preset=M dlss_sharpening=30 moving_sharpening=20 taa_scale_percent=80 mip_bias=0 mip_bias_offset=0.50 '
+                    'anisotropic_16x=1 skip_game_passes=1 auto_resolution=1 auto_target_fps=90 auto_min_percent=41 auto_max_percent=90',
+        'fsr': 'quality=performance custom_percent=55 version=3 backend=builtin sharpening=40 reduce_ghosting=2 srgb_input=0 camera_near=0.200 camera_far=20000.0 camera_fov_deg=60.0',
+        'xess': 'quality=custom custom_percent=55 sharpening=20', 'latency': 'fps_limit=200 reflex=boost antilag2=1', 'framegen': 'mode=off fps_limit=100 last=fsrfg',
+        'dlss_calibration': 'flip_jitter_x=1 flip_jitter_y=1 flip_motion_x=1 flip_motion_y=1 no_jitter=1 depth=1 jitter_frame_offset=1'}
+def changed(new, **other):
+    """The settings file of a first start with every setting changed -> (the file, what is wrong: a setting without another value here)."""
+    want = {(s, l.split('=')[0]): l.split('=')[1] for part in (STAYS, GOES) for s, ls in part.items() for l in ls.split() if (s, l.split('=')[0]) in new}
+    bad = [f'[{s}] {k} is missing in this test' for s, k in new if (s, k) not in want] + [f'[{s}] {k}={v} is the same as in a new file' for (s, k), v in want.items() if new[s, k] == v and k not in ('controller', 'mode')]
+    want |= {('framegen', k): v for k, v in other.items()}
+    return want, ''.join(f'[{s}]\n' + ''.join(f'{k}={v}\n' for (t, k), v in want.items() if t == s) for s in dict.fromkeys(s for s, _ in want)), bad
+def first_start(name):
+    bad, log, ini, *_ = go(name + '_first', None, START, frames=60)
+    return settings(ini), bad + ([] if 'writing defaults' in log else ['this was no first start'])
+def differ(got, want): return [f'[{s}] {k} is {got.get((s, k))} instead of {want.get((s, k))}' for s, k in {**want, **got} if got.get((s, k)) != want.get((s, k))]
+RESET = 'menu: the picture and frame rate settings were reset'
+
+@case
+def resets_settings(name, env=None, start=150, **framegen):
+    """Help tab, "Reset settings", Yes: everything as after a first start, only the Menu / Language tab is as it was. One question, one reset, and the menu goes on from the same place."""
+    new, bad = first_start(name); before, ini, b = changed(new, **framegen); bad += b
+    more, at = presses(start, 'rb rb rb a down a:20 a down right a b') # the second time: No
+    b, log, ini, seen, *_ = go(name, ini, START + both(start - 130) + more, env, at + 40)
+    stays = {(s, l.split('=')[0]) for s, ls in STAYS.items() for l in ls.split()}
+    bad += b + differ(settings(ini), {k: before[k] if k in stays else v for k, v in new.items()})
+    if log.count(RESET) != 1: bad.append(f'{log.count(RESET)} resets')
+    if framegen and not 0 < log.find('frame generation: on (') < log.find(RESET): bad.append('frame generation was not on before')
+    return bad + ([] if menu(log) == ['opened', 'closed'] else [f'menu: {menu(log)}'])
+
+@case
+def resets_with_frame_generation(name):
+    """It goes off with the rest, and the next start does not get it ready any more."""
+    return resets_settings(name, dict(FAKE_GAMESC='1', FAKE_HUD='1', FAKE_PAD_PAUSE='200:6000'), 390, mode='dlssg', last='dlssg') # the pause: time to load it
+
+@case
+def reset_only_after_yes(name):
+    """No: nothing changes. Closed with the question open: it is gone the next time, the button is selected again and the problem report comes after it. The text size is changed so that the file gets written."""
+    new, bad = first_start(name); before, ini, b = changed(new); bad += b
+    more, at = presses(150, 'rb rb rb a down right a a b'); then, end = presses(at + 150, 'down a:20 lb down right b')
+    b, log, ini, *_ = go(name, ini, START + both(20) + more + both(at + 20) + then, None, end + 40)
+    bad += b + differ(settings(ini), before | {('menu', 'text_size'): '111'})
+    if RESET in log: bad.append('a reset without a yes')
+    if not (out / name / 'relink_hook_report.txt').exists(): bad.append('no problem report: the question was still there?')
+    return bad + ([] if menu(log) == ['opened', 'closed'] * 2 else [f'menu: {menu(log)}'])
+
 @case
 def finished_file(name):
     """The file without test switches: it finds the controller and hides the press. The menu opens only if the test's window happens to be in front."""
