@@ -11,8 +11,7 @@ rem   esc        Esc closes the menu; the game does not see that press, but the 
 rem   shotset    screenshot_key=f9: only F9 starts the comparison screenshots (default: no key, F8 does nothing)
 rem   shotold    the folder relink_shots is there from an older version: F8 stays the key, and the ini gets it
 rem   shotsame   the same key for the menu and the screenshots: the menu wins
-rem   report     Help tab: the problem report names the system, and "Report on GitHub" opens the right address (the browser
-rem              is replaced by a program that does nothing); reportbad: the browser cannot be opened
+rem   report     Help tab: the problem report names the system
 rem   graphbl    frame_graph_corner=bottom_left is used and kept; graphbad: an unknown corner falls back to top_right
 rem Developer build cases also run the key-filter self-test (RELINK_TEST_KEYFILTER: the menu key is removed from
 rem DirectInput keyboard state / buffered data, other keys untouched) and simulate two presses of the menu key at
@@ -96,19 +95,8 @@ call :log shotsame "screenshot key: Home, not used: it opens the menu"
 call :log shotsame "test: key 36 pressed, the screenshot key is 0"
 set RELINK_TEST_SHOTKEY=
 set RELINK_TEST_REPORT=30
-set RELINK_TEST_WEB=%SystemRoot%\System32\rundll32.exe
-rem the test programs may not start others, except here
-set RELINK_TEST_UPDATER=1
 call :case report dev "" "Insert (default)" "menu_key=insert"
-set RELINK_TEST_UPDATER=
-call :log report "report: opening https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose?gpu="
-findstr /r /c:"&system=Windows.201[01].20build" %ROOT%\report\relink_hook.log >nul || (echo   FAIL: the address lacks the system & set /a FAILS+=1)
-call :log report "report: browser opened"
 findstr /b /c:"system: Windows 1" %ROOT%\report\relink_hook_report.txt || (echo   FAIL: the report does not name the system & set /a FAILS+=1)
-set RELINK_TEST_WEB=%SystemRoot%\System32\not_there.exe
-call :case reportbad dev "" "Insert (default)" "menu_key=insert"
-call :log reportbad "report: browser NOT opened"
-set RELINK_TEST_WEB=
 set RELINK_TEST_REPORT=
 
 :done

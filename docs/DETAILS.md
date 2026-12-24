@@ -126,7 +126,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **NVIDIA Reflex** | On and On + Boost, confirmed by the driver. The delay was only measured in the [test program](#nvidia-reflex) |
 | **AMD Anti-Lag 2** (experimental) | Never seen running: no Radeon card here |
 | **Menu** | All tabs, help popups, text size 150% and 200%, High contrast, the graph. English, German, French, Japanese, Korean and Simplified Chinese; the other languages only in a test program |
-| **Comparison screenshots, problem report** | All three sets (45 of 45 images in the largest) and the report. Not tested in the game: another key than F8, and the buttons "Show in folder" and "Report on GitHub" |
+| **Comparison screenshots, problem report** | All three sets (45 of 45 images in the largest) and the report. Not tested in the game: another key than F8, and the button "Show in folder" |
 | **ReShade 6.7.3** | As `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects. No upscaling failures, and depth effects follow the camera |
 | **NVIDIA Smooth Motion** | On and off, with DLSS, the menu and the Steam overlay |
 | **Lossless Scaling 3.3** | LSFG 4.0 at 2x, with the game capped at 60 fps by the mod: 120 frames per second sent to the screen, and DLSS and the mod's menu kept working |
@@ -134,7 +134,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **Ultimate ASI Loader 10.1.2** | As `dinput8.dll` with this mod as `relink_upscaler.asi`, and as `winmm.dll` with this mod as `dinput8.dll` |
 | **Online co-op** | It works |
 
-**Only in a test program, not in the game:** the input delay of frame generation and Reflex, that frame generation stays off with ReShade, the choice of the screenshot key, "Report on GitHub", the built-in FSR under DXVK (the graphics layer Proton uses), and FSR 3.1 and XeSS on the integrated AMD graphics of a Ryzen 7000. Its driver doesn't offer Anti-Lag 2: the mod said so and used its own limiter.
+**Only in a test program, not in the game:** the input delay of frame generation and Reflex, that frame generation stays off with ReShade, the choice of the screenshot key, the built-in FSR under DXVK (the graphics layer Proton uses), and FSR 3.1 and XeSS on the integrated AMD graphics of a Ryzen 7000. Its driver doesn't offer Anti-Lag 2: the mod said so and used its own limiter.
 
 **Only simulated:** a game update that changes the `.exe`. No real one has been released since the mod came out.
 

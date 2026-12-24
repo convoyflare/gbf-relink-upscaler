@@ -1129,25 +1129,6 @@ msgstr ""
 
 #. menu
 #, fuzzy
-msgid "Report on GitHub"
-msgstr "Segnala su GitHub"
-
-#. menu
-#, fuzzy
-msgid ""
-"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
-"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
-msgstr ""
-"Salva il rapporto e apre la pagina GitHub della mod nel browser. Scegli lì un modulo e aggiungi relink_hook_report.txt dalla cartella del gioco. La scheda grafica e il sistema sono già compilati.\n\n"
-"Il rapporto viene inviato solo quando lo aggiungi e invii il modulo. Serve un account GitHub gratuito."
-
-#. menu
-#, fuzzy
-msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
-msgstr "Impossibile aprire il browser. L'indirizzo è github.com/convoyflare/gbf-relink-upscaler/issues"
-
-#. menu
-#, fuzzy
 msgid "Could not write the report (see relink_hook.log)."
 msgstr "Impossibile scrivere il rapporto (vedi relink_hook.log)."
 

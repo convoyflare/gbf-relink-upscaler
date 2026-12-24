@@ -10,22 +10,22 @@ body:
     id: report
     attributes:
       label: Report file
-      description: "`relink_hook_report.txt` from the game folder. It shows what really ran. Your Windows user name is removed from it."
+      description: "`relink_hook_report.txt` from the game folder. It shows your graphics card, your system and what really ran, so you don't have to type that. Your Windows user name is removed from it."
     validations:
       required: true
       accept: ".txt,.log"
-  - type: input
-    id: gpu
+  - type: dropdown
+    id: pc
     attributes:
-      label: Graphics card
-      placeholder: "Example: Radeon RX 7800 XT, Arc B580, Steam Deck OLED"
-    validations:
-      required: true
-  - type: input
-    id: system
-    attributes:
-      label: System
-      placeholder: Windows 11, Windows 10, Steam Deck or Linux
+      label: What do you play on?
+      description: You can choose more than one.
+      multiple: true
+      options:
+        - AMD Radeon graphics card
+        - Intel Arc graphics card
+        - Graphics built into an AMD or Intel processor
+        - Steam Deck or another handheld
+        - Linux PC
     validations:
       required: true
   - type: checkboxes

@@ -70,6 +70,6 @@ cl %CFLAGS% /Fdobj/%1/ %~3 %INC% /Foobj\%1\ %SRC% %~4 ^
    obj\imgui_nd\imgui.obj obj\imgui_nd\imgui_draw.obj obj\imgui_nd\imgui_tables.obj obj\imgui_nd\imgui_widgets.obj ^
    obj\imgui_nd\imgui_impl_dx11.obj obj\imgui_nd\imgui_impl_win32.obj obj\%1\lang.res ^
    /link /DEBUG:FULL /OPT:REF /OPT:ICF /PDB:%2/dinput8.pdb /PDBALTPATH:dinput8.pdb /DLL /DEF:src\dinput8.def /OUT:%2\dinput8.dll /GUARD:CF /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT ^
-   user32.lib d3d11.lib dxgi.lib d3dcompiler.lib imm32.lib dwmapi.lib advapi32.lib shell32.lib ^
+   user32.lib d3d11.lib dxgi.lib d3dcompiler.lib imm32.lib dwmapi.lib advapi32.lib ^
    "%NGX%\lib\Windows_x86_64\x64\nvsdk_ngx_s.lib" || exit /b 1
 exit /b 0

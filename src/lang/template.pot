@@ -892,20 +892,6 @@ msgid ""
 msgstr ""
 
 #. menu
-msgid "Report on GitHub"
-msgstr ""
-
-#. menu
-msgid ""
-"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
-"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
-msgstr ""
-
-#. menu
-msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
-msgstr ""
-
-#. menu
 msgid "Could not write the report (see relink_hook.log)."
 msgstr ""
 

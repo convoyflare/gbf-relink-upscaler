@@ -1,5 +1,5 @@
 name: Something doesn't work
-description: Crash, black screen, blurry picture, stutter and so on. Takes about two minutes.
+description: Crash, black screen, blurry picture, stutter and so on. Most of the form is filled in already.
 title: "Problem: "
 labels:
   - bug
@@ -11,7 +11,7 @@ body:
         2. In the game, press **Insert**, open the **Help** tab and press **Save a problem report**.
         3. Add the file `relink_hook_report.txt` from the game folder below.
 
-        Reports without the file can't be looked into.
+        Your graphics card, your system and your settings are in that file, so you don't have to type them. Reports without the file can't be looked into.
   - type: upload
     id: report
     attributes:
@@ -20,32 +20,33 @@ body:
     validations:
       required: true
       accept: ".txt,.log"
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - The game crashes or doesn't start
+        - The mod's menu doesn't open
+        - Black screen, flickering or wrong picture
+        - Blurry picture or ghosting
+        - Stutter or low frame rate
+        - Frame generation doesn't work
+        - Something else
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
-      label: What happened?
-      description: What did you see, and when? What did you do just before?
+      label: Tell me more
+      description: Just add to the three lines.
+      value: |
+        What I saw:
+
+        When it happens:
+
+        Other mods and tools I use (ReShade, MSI Afterburner...):
     validations:
       required: true
-  - type: input
-    id: gpu
-    attributes:
-      label: Graphics card
-      placeholder: "Example: Radeon RX 7800 XT"
-    validations:
-      required: true
-  - type: input
-    id: system
-    attributes:
-      label: System
-      placeholder: Windows 11, Windows 10, Steam Deck or Linux
-    validations:
-      required: true
-  - type: input
-    id: mods
-    attributes:
-      label: Other mods and tools you use
-      placeholder: None, or for example ReShade, MSI Afterburner
   - type: upload
     id: pictures
     attributes:

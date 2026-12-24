@@ -1129,25 +1129,6 @@ msgstr ""
 
 #. menu
 #, fuzzy
-msgid "Report on GitHub"
-msgstr "在 GitHub 上回報"
-
-#. menu
-#, fuzzy
-msgid ""
-"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
-"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
-msgstr ""
-"儲存報告，並在瀏覽器中開啟模組的 GitHub 頁面。請在那裡選擇一份表單，並加入遊戲資料夾中的 relink_hook_report.txt。你的顯示卡和系統已經填好。\n\n"
-"只有當你自己加入報告並送出表單時，它才會被傳送。需要一個免費的 GitHub 帳號。"
-
-#. menu
-#, fuzzy
-msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
-msgstr "無法開啟瀏覽器。網址是 github.com/convoyflare/gbf-relink-upscaler/issues"
-
-#. menu
-#, fuzzy
 msgid "Could not write the report (see relink_hook.log)."
 msgstr "無法寫入報告（請參閱 relink_hook.log）。"
 

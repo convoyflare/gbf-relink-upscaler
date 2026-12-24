@@ -36,7 +36,6 @@
 #include <intrin.h>
 #include <string>
 #include <share.h>
-#include <shellapi.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -1237,34 +1236,6 @@ static void ShowInExplorer()
     else Log("report: could not start Explorer (error %lu)", GetLastError());
 }
 
-// The mod's GitHub page with its report forms, in the player's browser. The forms take the graphics card and the system from the
-// address (fields "gpu" and "system" in .github/ISSUE_TEMPLATE). On its own thread: the browser can take seconds to answer.
-static std::atomic<bool> g_webBusy{ false }, g_webFailed{ false };
-static void OpenGitHub()
-{
-    if (g_webBusy.exchange(true)) return;
-    auto escaped = [](const std::string& s) {
-        std::string o; char h[4];
-        for (const unsigned char c : s) if (isalnum(c) || strchr("-_.", c)) o += (char)c; else { snprintf(h, sizeof(h), "%%%02X", c); o += h; }
-        return o; };
-    HookStatus hs{}; Hook_GetStatus(&hs);
-    char gpu[400] = ""; WideCharToMultiByte(CP_UTF8, 0, hs.adapter, -1, gpu, sizeof(gpu), nullptr, nullptr);
-    static std::string url; url = "https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose?gpu=" + escaped(gpu) + "&system=" + escaped(SystemName());
-    Log("report: opening %s", url.c_str());
-#ifdef RELINK_DEV
-    if (char t[MAX_PATH]; GetEnvironmentVariableA("RELINK_TEST_WEB", t, sizeof(t))) url = t; // a program that stands in for the browser
-#endif
-    g_webFailed = false;
-    const HANDLE t = CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
-        const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-        const INT_PTR r = (INT_PTR)ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (SUCCEEDED(co)) CoUninitialize();
-        Log("report: browser %s (%d)", r > 32 ? "opened" : "NOT opened", (int)r);
-        g_webFailed = r <= 32; g_webBusy = false;
-        return 0; }, nullptr, 0, nullptr);
-    if (t) CloseHandle(t); else { g_webFailed = true; g_webBusy = false; }
-}
-
 static void Help(const char* text);
 static void Tip(const char* text, bool show);
 
@@ -2115,12 +2086,6 @@ static void DrawHelpTab(const HookStatus& hs)
              "your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
              "Your Windows user name and computer name are removed from it.\n\n"
              "If the game crashed, start it again and save the report then: it includes the session that crashed.");
-        ImGui::SameLine();
-        if (ImGui::Button(TL("Report on GitHub"))) { failed = !SaveReport(saved, sizeof(saved)); OpenGitHub(); }
-        Help("Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. "
-             "Your graphics card and system are already filled in.\n\n"
-             "The report is only sent when you add it and send the form yourself. You need a free GitHub account.");
-        if (g_webFailed) Red("Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues");
         if (failed) Red("Could not write the report (see relink_hook.log).");
         else if (saved[0]) {
             ImGui::TextColored(Good(), TF("Saved: %s"), saved);
@@ -2318,7 +2283,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
             if (at == g_presents && len < 12) { char code[12]; for (size_t k = 0; k <= len; ++k) code[k] = k < len ? (char)c[k] : 0; Log("test: language '%s' picked at present %d", code, g_presents); strcpy_s(g_set.language, code); g_langReload = g_dirty = true; g_dirtyTick = 0; }
             p = c + len; if (*p) ++p;
         }
-        if (reportAt && reportAt == g_presents) { static char shown[MAX_PATH * 2]; Log("test: problem report %s", SaveReport(shown, sizeof(shown)) ? "saved" : "NOT saved"); if (GetEnvironmentVariableA("RELINK_TEST_WEB", nullptr, 0)) OpenGitHub(); }
+        if (reportAt && reportAt == g_presents) { static char shown[MAX_PATH * 2]; Log("test: problem report %s", SaveReport(shown, sizeof(shown)) ? "saved" : "NOT saved"); }
     }
 #endif
     if (ins && !prevIns) SetMenuOpen(!g_menuOpen);

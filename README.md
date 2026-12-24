@@ -105,11 +105,11 @@ The folder `relink_shots` holds your comparison screenshots, if you took any.
 
 This mod is provided as is. Fixes are made when time allows. Updates for future game patches are not guaranteed.
 
-Report problems [here on GitHub](https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose) or on the [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909):
+Report problems [with the form here on GitHub](https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose) or on the [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909):
 
 1. Remove your other mods and check that the problem still happens.
-2. In the game, press **Insert**, open the **Help** tab and press **Report on GitHub**. That saves a report and opens the right page. (For Nexus: **Save a problem report**.)
-3. Attach `relink_hook_report.txt` from the game folder and say what you saw and when.
+2. In the game, press **Insert**, open the **Help** tab and press **Save a problem report**.
+3. Add `relink_hook_report.txt` from the game folder and say what you saw and when. Your graphics card, your system and your settings are in that file.
 
 If the game doesn't start, attach `relink_hook.log` and `relink_hook.prev.log` instead. **Reports without one of these files can't be looked into.**
 

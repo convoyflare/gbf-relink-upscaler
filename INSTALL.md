@@ -88,7 +88,7 @@ While Reflex or Anti-Lag 2 is on, the driver does the frame rate limit. With NVI
 
 - **Language**, **text size** (75 to 200%) and **colours** (Dark, Light, Classic, High contrast).
 - **Screenshot key:** see [below](#screenshots-to-compare).
-- **Save a problem report** and **Report on GitHub:** see [Something wrong?](#something-wrong)
+- **Save a problem report:** see [Something wrong?](#something-wrong)
 
 ### Screenshots to compare
 
@@ -202,10 +202,10 @@ While it runs, the menu shows the real and the shown frames per second. The slid
 ## Something wrong?
 
 1. **Remove your other mods** and check that the problem still happens. There is no support with other mods that change the game: gameplay mods, trainers, other DLL or ASI mods, mod loaders. Skin and texture mods haven't caused problems in my own play, but they aren't guaranteed either.
-2. In the game, open the menu, go to the **Help** tab and press **Report on GitHub**. It saves a report and opens the right page in your browser, with your graphics card and system already filled in. You need a free GitHub account.
-3. Choose a form there and add `relink_hook_report.txt` from the game folder. Say what you saw (crash, black screen, blurry picture...) and when, and which other mods and tools you use.
+2. In the game, open the menu, go to the **Help** tab and press **Save a problem report**. That writes `relink_hook_report.txt` into the game folder.
+3. Open the [form on GitHub](https://github.com/convoyflare/gbf-relink-upscaler/issues/new?template=1-problem.yml), add that file and say what you saw and when. Your graphics card, your system and your settings are in the file, so you don't have to type them. You need a free GitHub account.
 
-**Without a GitHub account:** press **Save a problem report** instead, and attach the same file to your post on the [Nexus page](https://www.nexusmods.com/granbluefantasyrelink/mods/909).
+**Without a GitHub account:** attach the same file to your post on the [Nexus page](https://www.nexusmods.com/granbluefantasyrelink/mods/909). Say what you saw (crash, black screen, blurry picture...) and when, and which other mods and tools you use.
 
 - **The game crashed?** Start it again and save the report then: it includes the session that crashed.
 - **You can't open the menu?** Attach `relink_hook.log` (the last session) and `relink_hook.prev.log` (the one before) from the game folder instead.
@@ -217,7 +217,7 @@ While it runs, the menu shows the real and the shown frames per second. The slid
 
 **What the files contain:** the mod version, your Windows/Proton version, your graphics card, its video memory and its driver, the names of other DLL/ASI files in the game folder, and what the mod did. The report also has your mod settings; your Windows user name, user folder and computer name are removed from it. The two log files include the game's folder path, which may contain your user name. Together they stay under 1 MB.
 
-**What is sent, and when:** nothing by itself. The page that **Report on GitHub** opens has the names of your graphics card and system in its address. The report is only sent when you add it and send the form. GitHub reports are public: everyone can read them.
+**What is sent, and when:** nothing by itself. The file only leaves your PC when you add it to a form or a post. Both are public: everyone can read them.
 
 ## Steam Deck / Linux (Proton)
 
@@ -249,7 +249,7 @@ The exact technical requirements are [here](https://github.com/convoyflare/gbf-r
 
 - **Game updates:** the mod reads a few values from the game's memory, and their places belong to the current Steam build. At every start it checks the game's code there. If an update has changed the game's `.exe`, DLSS / FSR switch themselves off, the game keeps working with its own anti-aliasing, and the menu says "Game build not recognised". The upscaling comes back with an updated version of the mod. Updates that only change game data don't matter.
 - **Online play:** it works in online co-op, but use it there at your own risk: Cygames hasn't published a policy on mods for this game. The mod only changes how the picture is drawn on your PC and doesn't touch save data, game files or network traffic. While the game runs, it redirects some of the game's graphics calls and changes some of its settings in memory (for example the render resolution).
-- **Safety:** the mod loads only the NVIDIA, AMD and Intel files from its download, and on Windows it checks their digital signatures first. It never loads other mods' files. The mod itself has no network code, no updater and no telemetry. The button *Report on GitHub* only opens a page in your browser. When DLSS starts, NVIDIA's part also starts the updater that belongs to your graphics driver (`nvngx_update.exe`).
+- **Safety:** the mod loads only the NVIDIA, AMD and Intel files from its download, and on Windows it checks their digital signatures first. It never loads other mods' files. The mod itself has no network code, no updater and no telemetry. When DLSS starts, NVIDIA's part also starts the updater that belongs to your graphics driver (`nvngx_update.exe`).
 - **No mod manager:** the mod changes how the picture is drawn, not the game's data files, so there is nothing for a manager to manage.
 - **Why its own menu?** Entries in the game's own options screens would mean patching its menu code and data, which are different in every game build.
 
@@ -265,7 +265,6 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 - Automatic resolution goes straight to the resolution that fits, instead of one step every 3 seconds, and comes back up more reliably.
 - The mod itself needs less processor time.
 - The screenshot key can be chosen in the menu or switched off. It is off until you choose one, because other mods use F8 too. If you already took comparison screenshots with an older version, F8 stays on.
-- New button on the Help tab: "Report on GitHub".
 - Fixed: with ReShade installed, frame generation said it was on, but added no pictures. Now it stays off there, and the menu says why.
 - Fixed: with frame generation on, the area behind the quest title and the quest box flickered.
 - Fixed: after a DirectX 12 error, FSR and XeSS kept showing their last picture. Now the built-in FSR or the game's own TAA takes over, and the menu says to restart the game.
