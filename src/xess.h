@@ -16,6 +16,7 @@ bool Xess_Failed();
 bool Xess_Capture(ID3D11DeviceContext* imm, const DlssCapture& c, bool preserveState);
 bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveState); // false: no capture or failure
 void Xess_ReleaseFeature();                // free the XeSS context and textures (XeSS not selected any more)
+bool Xess_AutoRange(double* minScale, double* maxScale); // render-scale range the context for automatic resolution accepts
 void Xess_GetStatus(char* buf, size_t n);
 float Xess_GpuMs();                        // XeSS GPU time per frame on its D3D12 queue, ms (average of 60 frames; 0 until measured)
 

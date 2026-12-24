@@ -10,7 +10,8 @@ Cases (each in the fake game, in a folder of its own, at most --max at once):
   fg_change                     the same, but every start is another generator than the last one; _na, _ni, _ai: only two of them in turn
   settings                      14 settings round and round: upscaler, quality level, model, sharpening, FSR version
   sizes_xefg, _dlssg, _fsrfg    the picture gets another size every 40 frames, with that kind of frame generation on
-  dyn_dlss, dyn_fsr, dyn_xess   the game's own resolution changes every 120 frames (as with automatic resolution)
+  dyn_dlss, dyn_fsr, dyn_xess   the game's own resolution changes every 120 frames, without automatic resolution: everything is made anew
+  auto_dlss, auto_fsr, auto_xess, auto_fg   the same with automatic resolution: nothing is made anew (fg: FSR with DLSS Frame Generation)
 What counts is the growth from the second third to the last third of the run, so that what is allocated once does not matter.
 """
 import ctypes as C, ctypes.wintypes as W, json, os, re, shutil, statistics, subprocess, sys, time
@@ -93,6 +94,8 @@ for g in ('xefg', 'dlssg', 'fsrfg'):
 CASES['dyn_dlss'] = dict(up='dlss', fg='off', env=lambda s: {'FAKE_DYN': '1'}, count=r'')
 CASES['dyn_fsr'] = dict(up='fsr', fg='off', env=lambda s: {'FAKE_DYN': '1'}, count=r'')
 CASES['dyn_xess'] = dict(up='xess', fg='off', env=lambda s: {'FAKE_DYN': '1'}, count=r'')
+for n, u, g in (('dlss', 'dlss', 'off'), ('fsr', 'fsr', 'off'), ('xess', 'xess', 'off'), ('fg', 'fsr', 'dlssg')):
+    CASES['auto_' + n] = dict(up=u, fg=g, env=lambda s: {'FAKE_DYN': '1', 'RELINK_TEST_MAXIN': '1'}, count=r'', more='auto_resolution=1\nauto_target_fps=60\nauto_min_percent=33\n')
 
 
 def start(name, seconds):
@@ -107,7 +110,7 @@ def start(name, seconds):
         else:
             os.link(f, t)
     shutil.copy2(ROOT / 'test' / 'fake_game.exe', d)
-    (d / 'relink_hook.ini').write_text(f'[menu]\nframe_graph=1\n[upscaler]\nmode={c["up"]}\ndlss_quality=performance\n[fsr]\nquality=performance\n[xess]\nquality=performance\n[framegen]\nmode={c["fg"]}\n', 'ascii')
+    (d / 'relink_hook.ini').write_text(f'[menu]\nframe_graph=1\n[upscaler]\nmode={c["up"]}\ndlss_quality=performance\n{c.get("more", "")}[fsr]\nquality=performance\n[xess]\nquality=performance\n[framegen]\nmode={c["fg"]}\n', 'ascii')
     for f in ('relink_hook.log',):
         (d / f).unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_'))}

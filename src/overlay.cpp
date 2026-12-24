@@ -12,6 +12,7 @@
 // swallowed. Releases (key-up, button-up) still reach the game so nothing stays stuck down.
 #define WIN32_LEAN_AND_MEAN
 #include "overlay.h"
+#include "pad.h"
 #include <dxgi1_4.h>
 #include <d3d11_4.h>
 #include <xinput.h>
@@ -67,13 +68,14 @@ struct Settings {
     int xessSharpPct = 0;               // the mod's RCAS sharpening after XeSS
     int af16 = 0;                       // [upscaler] anisotropic_16x
     int skipPasses = 0;                 // [upscaler] skip_game_passes: 1 = leave out the game's TAA / TUP draws while an upscaler runs (ini only)
-    int autoRes = 0;                    // [upscaler] auto_resolution: 1 = render scale picked to hold a frame rate (DLSS, FSR)
+    int autoRes = 0;                    // [upscaler] auto_resolution: 1 = render scale picked to hold a frame rate (DLSS, FSR, XeSS)
     int autoTarget = 0;                 // [upscaler] auto_target_fps: 0 = the frame rate limit if set, else the display's refresh rate, at most 120 (the game's own limit)
     int autoMinPct = 50, autoMaxPct = 100; // [upscaler] auto_min_percent / auto_max_percent (33..100)
     float camNear = 0.1f, camFar = 30000.0f, fovDeg = 50.0f; // the game's own in normal play
     int mipBias = 1;                // sharper texture mips when rendering below output resolution
     float mipBiasOffset = 0.0f;     // added to log2(render scale)
     char menuKey[64] = "insert";    // [menu] menu_key, canonical form ("insert", "home", "insert,home", ...)
+    PadKeys pad;                    // [menu] controller
     int shotKey = -1;               // [menu] screenshot_key: kMenuKeyDefs index, -1 = off
     int menuTextPct = 100;          // [menu] text_size: 75..200 % of the normal menu size
     int menuTheme = 0;              // [menu] theme: kThemeKeys index
@@ -257,6 +259,12 @@ static int KeyIndex(const char* v, const char* const* keys, int n, int def)
 }
 
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static std::string PadPair(bool ini = false) // "LB + Menu", in the settings file "lb+menu"
+{
+    const PadKeys& k = g_set.pad; if (!k.On()) return "off";
+    const PadButton &a = kPadButtons[k.hold], &b = kPadButtons[k.press];
+    return ini ? std::string(a.key) + "+" + b.key : std::string(a.label) + " + " + b.label;
+}
 
 // A mod manager keeps the file in a folder of its own, the one here is a link to it: it must stay one.
 static bool Linked(const wchar_t* p)
@@ -289,6 +297,10 @@ static void SaveSettings()
         "; key that opens and closes the menu: insert | home | end | delete | pageup | pagedown | pause | scrolllock | f1 .. f12\n"
         "; Several keys: menu_key=insert,home. The menu key is hidden from the game. Takes effect at the next start.\n"
         "menu_key=%s\n"
+        "; controller buttons that open and close the menu: keep the first pressed and hold the second for half a second. off, or two of\n"
+        ";   lb rb lt rt l3 r3 view menu a b x y up down left right   (PlayStation: LB is L1, LT is L2, View is Share or Create, Menu is Options)\n"
+        ";   With menu as the second one it does not get in the way of Relink's own buttons.\n"
+        "controller=%s\n"
         "; key that saves the same view with each upscaler, to compare them: off | one of the key names above\n"
         "screenshot_key=%s\n"
         "; menu text size in percent (75..200) and colours: dark | light | classic | high_contrast\n"
@@ -325,14 +337,14 @@ static void SaveSettings()
         "; skip_game_passes: 1 = do not draw the game's own anti-aliasing and upscaling while DLSS, FSR or XeSS replaces them\n"
         ";                   (EXPERIMENTAL, saves a little GPU time), 0 = off. Takes effect at the next start.\n"
         "skip_game_passes=%d\n"
-        "; auto_resolution: 1 = DLSS / FSR render scale changes by itself to hold a frame rate (experimental), 0 = off\n"
+        "; auto_resolution: 1 = the render scale of DLSS, FSR or XeSS changes by itself to hold a frame rate (experimental), 0 = off\n"
         "auto_resolution=%d\n"
         "; auto_target_fps: 0 = the frame rate limit if one is set, otherwise the display's refresh rate, at most 120 (the game's own limit); else 20..500\n"
         "auto_target_fps=%d\n"
         "; lowest and highest render scale automatic resolution may use, in percent (33..100)\n"
         "auto_min_percent=%d\n"
         "auto_max_percent=%d\n",
-        g_set.menuKey, g_set.shotKey < 0 ? "off" : kMenuKeyDefs[g_set.shotKey].name, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.language, g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.movingSharpPct, g_set.taaPct,
+        g_set.menuKey, PadPair(true).c_str(), g_set.shotKey < 0 ? "off" : kMenuKeyDefs[g_set.shotKey].name, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.language, g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.movingSharpPct, g_set.taaPct,
         g_set.mipBias, g_set.mipBiasOffset, g_set.af16, g_set.skipPasses, g_set.autoRes, g_set.autoTarget, g_set.autoMinPct, g_set.autoMaxPct);
     fprintf(f,
         "[fsr]\n"
@@ -442,6 +454,10 @@ void Overlay_Init()
         const bool haveKey = IniStr("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
         SetMenuKeys(haveKey ? mk : "insert", g_set.menuKey, sizeof(g_set.menuKey));
         Log("menu key: %s%s", g_menuKeyLabel, haveKey ? "" : " (default)");
+        const bool havePad = IniStr("menu", "controller", "", v, sizeof(v), path) > 0;
+        g_set.pad = {};
+        if (havePad && !PadParse(v, g_set.pad)) Log("relink_hook.ini: [menu] controller: '%s' is not two different buttons, using %s", v, PadPair().c_str());
+        Log("controller: %s%s", PadPair().c_str(), havePad ? "" : " (default)");
         // Off until one is chosen, other mods use such keys too. Up to v22.0 it was always F8: who has used it keeps it.
         const bool haveShot = IniStr("menu", "screenshot_key", "", v, sizeof(v), path) > 0;
         if (!haveShot) { wchar_t shots[MAX_PATH]; swprintf_s(shots, L"%s\\relink_shots", g_dir); strcpy_s(v, GetFileAttributesW(shots) != INVALID_FILE_ATTRIBUTES ? "f8" : "off"); }
@@ -457,7 +473,7 @@ void Overlay_Init()
         g_set.frameGraph = IniInt("menu", "frame_graph", 0, path) != 0;
         IniStr("menu", "frame_graph_corner", "top_right", v, sizeof(v), path);
         g_set.frameGraphCorner = KeyIndex(v, kCornerKeys, 4, 1);
-        if ((!haveKey || !haveShot) && IniStr("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // an older ini: add them
+        if ((!haveKey || !haveShot || !havePad) && IniStr("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // an older ini: add them
 #ifdef RELINK_DEV
         wchar_t ev[8];
         if (DevEnv(L"RELINK_TEST_KEYFILTER", ev, 8) && ev[0] == L'1') {
@@ -662,11 +678,11 @@ float Overlay_MipBias()
     return b < -3.0f ? -3.0f : b > 0.0f ? 0.0f : b;
 }
 
-// Automatic resolution applies to DLSS and FSR, never while screenshots or F9 force a setting, never when another
+// Automatic resolution applies to DLSS, FSR and XeSS, never while screenshots or F9 force a setting, never when another
 // tool wraps D3D11 (no upscaler then).
 static bool AutoResOn(const Settings& s)
 {
-    return s.autoRes && (s.upscaler == kUpDLSS || s.upscaler == kUpFSR) && g_forceUp < 0 && g_forceMode < 0 && !Hook_D3DWrapped();
+    return s.autoRes && (s.upscaler == kUpDLSS || s.upscaler == kUpFSR || s.upscaler == kUpXeSS) && g_forceUp < 0 && g_forceMode < 0 && !Hook_D3DWrapped();
 }
 bool Overlay_AutoRes() { return AutoResOn(Effective()); }
 bool Overlay_AutoResConfig(int* targetFps, int* minPct, int* maxPct, double* startScale)
@@ -776,6 +792,7 @@ static BOOL WINAPI H_SetCursorPos(int x, int y);
 static BOOL WINAPI H_GetCursorPos(LPPOINT p);
 static BOOL WINAPI H_ClipCursor(const RECT* r);
 static DWORD WINAPI H_XInputGetState(DWORD i, XINPUT_STATE* s);
+static void PadRead(DWORD i, XINPUT_STATE* s, bool game);
 static HRESULT WINAPI H_CreateDXGIFactory2(UINT flags, REFIID riid, void** out);
 static HRESULT WINAPI H_DirectInput8Create(HINSTANCE h, DWORD v, REFIID r, LPVOID* o, LPUNKNOWN u);
 
@@ -821,10 +838,126 @@ static BOOL WINAPI H_ClipCursor(const RECT* r)
 }
 static DWORD WINAPI H_XInputGetState(DWORD i, XINPUT_STATE* s)
 {
+    static std::atomic<bool> said{ false };          // for problem reports: "my controller does not open the menu"
+    if (!said.load(std::memory_order_relaxed) && !said.exchange(true)) Log("controllers: the game asks for them (XInputGetState)");
     DWORD r = ((DWORD(WINAPI*)(DWORD, XINPUT_STATE*))g_iat[kIatXInput].orig)(i, s);
     if (r == ERROR_SUCCESS) Latency_OnInputRead();
-    if (g_menuOpen && r == ERROR_SUCCESS && s) ZeroMemory(&s->Gamepad, sizeof(s->Gamepad));
+    PadRead(i, r == ERROR_SUCCESS ? s : nullptr, true);
     return r;
+}
+
+// --- controllers (pad.h)
+static SRWLOCK g_padLock = SRWLOCK_INIT;              // the game reads on a thread of its own
+static struct { Pad pad; ULONGLONG gameRead; } g_pads[XUSER_MAX_COUNT];
+static std::atomic<uint32_t> g_padSeen{ 0 };          // a bit for each connected one the game has read
+static std::atomic<bool> g_padPressed{ false };       // the two buttons were held long enough
+static std::atomic<ULONGLONG> g_padQuiet{ 0 };        // the menu has just closed: until then still nothing for the game
+
+// Every state that is read. s: null = not connected. game: it gets what Filter leaves of it, else the read is our own.
+static void PadRead(DWORD i, XINPUT_STATE* s, bool game)
+{
+    if (i >= XUSER_MAX_COUNT) return;
+    const uint32_t bit = 1u << i; static int logs = 0;
+    if (!s) {
+        if (!(g_padSeen.load(std::memory_order_relaxed) & bit)) return; // an empty place, asked in every frame perhaps
+        AcquireSRWLockExclusive(&g_padLock); g_pads[i].pad = {}; ReleaseSRWLockExclusive(&g_padLock);
+        if ((g_padSeen.fetch_and(~bit) & bit) && logs++ < 20) Log("controller %lu: gone", i + 1);
+        return;
+    }
+    const ULONGLONG t = GetTickCount64();
+    AcquireSRWLockExclusive(&g_padLock);
+    Pad& p = g_pads[i].pad; const PadKeys k = g_set.pad;
+    if (p.OnRead(s->Gamepad, k, t)) g_padPressed = true;
+    if (game) { g_pads[i].gameRead = t; p.Filter(*s, k, t, g_menuOpen || t < g_padQuiet); }
+    ReleaseSRWLockExclusive(&g_padLock);
+    if (!(g_padSeen.fetch_or(bit) & bit) && logs++ < 20) Log("controller %lu: the game reads it, %s opens the menu", i + 1, k.On() ? PadPair().c_str() : "nothing on it");
+}
+
+// Once per frame: true when the two buttons were held long enough. One that the game does not read at the moment is read here.
+static bool PadTick()
+{
+    const uint32_t seen = g_padSeen.load(std::memory_order_relaxed);
+    if (!seen) return false;
+    const ULONGLONG t = GetTickCount64();
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+        if (!(seen >> i & 1)) continue;
+        AcquireSRWLockShared(&g_padLock); const ULONGLONG last = g_pads[i].gameRead; ReleaseSRWLockShared(&g_padLock);
+        if (t - last < 250) continue;
+        XINPUT_STATE s{};
+        const DWORD r = ((DWORD(WINAPI*)(DWORD, XINPUT_STATE*))g_iat[kIatXInput].orig)(i, &s);
+        PadRead(i, r == ERROR_SUCCESS ? &s : nullptr, false);
+    }
+    if (!g_padPressed.exchange(false)) return false;
+    static ULONGLONG last = 0; const bool twin = t - last < kPadHoldMs - 100; last = t; // one controller can be in two places (Steam Input): once is enough
+    return !twin;
+}
+
+// The controllers' buttons for the menu. ImGui's own reading (switched off in build.cmd) knows only the first controller, and
+// finds it only if it is there at the start.
+static bool g_padInUse = false;       // the menu was opened or last moved with a controller, not with the mouse
+static ImVec2 g_padMouse;             // where the mouse was then
+static uint32_t g_padHeld = 0;        // down since before the menu opened: not for the menu either until let go of
+static bool g_padWaiting = false;     // both buttons are down and may be about to close the menu: the second one is not for its settings
+static void PadFeed(ImGuiIO& io)
+{
+    XINPUT_GAMEPAD g{};
+    const uint32_t seen = g_padSeen.load(std::memory_order_relaxed);
+    g_padWaiting = false;
+    if (seen) {
+        AcquireSRWLockShared(&g_padLock);
+        for (int i = 0; i < XUSER_MAX_COUNT; ++i) if (seen >> i & 1) {
+            XINPUT_GAMEPAD one = g_pads[i].pad.now;
+            if (g_pads[i].pad.since) { PadHide(one, g_set.pad.Press()); g_padWaiting = true; }
+            PadMerge(g, one);
+        }
+        ReleaseSRWLockShared(&g_padLock);
+        io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    } else io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
+    static WORD stick = 0;
+    stick = PadStick(g, stick);
+    g_padHeld &= PadDown(g) | stick;
+    const uint32_t down = (PadDown(g) | stick) & ~g_padHeld;
+    static const struct { WORD button; ImGuiKey key; } keys[] = {
+        { XINPUT_GAMEPAD_A, ImGuiKey_GamepadFaceDown }, { XINPUT_GAMEPAD_B, ImGuiKey_GamepadFaceRight },
+        { XINPUT_GAMEPAD_DPAD_UP, ImGuiKey_GamepadDpadUp }, { XINPUT_GAMEPAD_DPAD_DOWN, ImGuiKey_GamepadDpadDown },
+        { XINPUT_GAMEPAD_DPAD_LEFT, ImGuiKey_GamepadDpadLeft }, { XINPUT_GAMEPAD_DPAD_RIGHT, ImGuiKey_GamepadDpadRight },
+        { XINPUT_GAMEPAD_LEFT_SHOULDER, ImGuiKey_GamepadL1 }, { XINPUT_GAMEPAD_RIGHT_SHOULDER, ImGuiKey_GamepadR1 } };
+    for (auto& k : keys) io.AddKeyEvent(k.key, (down & k.button) != 0);
+    // the right stick scrolls (ImGui takes the left one for that, which moves the selection here)
+    const auto scroll = [&](ImGuiKey key, int v) { const float f = (float)(v - XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE) / (32767 - XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE); io.AddKeyAnalogEvent(key, f > 0.1f, f < 0 ? 0 : f > 1 ? 1 : f); };
+    scroll(ImGuiKey_GamepadLStickUp, g.sThumbRY); scroll(ImGuiKey_GamepadLStickDown, -g.sThumbRY);
+    scroll(ImGuiKey_GamepadLStickLeft, -g.sThumbRX); scroll(ImGuiKey_GamepadLStickRight, g.sThumbRX);
+    if (down || abs((int)g.sThumbRY) > XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE) { g_padInUse = true; g_padMouse = io.MousePos; }
+}
+
+// Sliders. With a controller, left and right change the selected one directly (ImGui's own way: A first, then left and right).
+static bool g_padSliding = false;     // in this frame: applies when they are let go of, as with the mouse
+static int PadStep()                  // for the item just drawn: by how many steps to change it now
+{
+    const bool l = ImGui::IsKeyDown(ImGuiKey_GamepadDpadLeft), r = ImGui::IsKeyDown(ImGuiKey_GamepadDpadRight);
+    if (!g_padInUse || l == r || !ImGui::IsItemFocused() || ImGui::IsItemActive()) return 0;
+    g_padSliding = true;
+    ImGui::NavMoveRequestCancel();                   // nothing else gets selected
+    const ImGuiKey k = l ? ImGuiKey_GamepadDpadLeft : ImGuiKey_GamepadDpadRight;
+    if (!ImGui::IsKeyPressed(k)) return 0;
+    const int n = ImGui::GetKeyData(k)->DownDuration > 1.2f ? 5 : 1;
+    return l ? -n : n;
+}
+static bool Slider(const char* label, int* v, int lo, int hi, const char* fmt = "%d", int from = 0) // from: 0 means off or automatic, the values begin there
+{
+    bool changed = ImGui::SliderInt(label, v, lo, hi, fmt);
+    if (const int step = PadStep()) {
+        int n = *v + step; n = n < lo ? lo : n > hi ? hi : n;
+        if (n > 0 && n < from) n = step < 0 ? 0 : from;
+        changed |= n != *v; *v = n;
+    }
+    return changed;
+}
+static bool Slider(const char* label, float* v, float lo, float hi, const char* fmt)
+{
+    bool changed = ImGui::SliderFloat(label, v, lo, hi, fmt);
+    if (const int step = PadStep()) { *v = roundf(*v * 20 + step) / 20; *v = *v < lo ? lo : *v > hi ? hi : *v; changed = true; }
+    return changed;
 }
 
 void Overlay_TickIatHooks()
@@ -1043,7 +1176,7 @@ static void EnsureWndProc()
     Log("overlay: window %p subclassed (%s), previous wndproc %p", g_hwnd, g_unicodeWnd ? "unicode" : "ansi", g_origWndProc);
 }
 
-static void SetMenuOpen(bool open)
+static void SetMenuOpen(bool open, bool byPad = false)
 {
     if (open == g_menuOpen) return;
     ImGuiIO& io = ImGui::GetIO();
@@ -1051,13 +1184,15 @@ static void SetMenuOpen(bool open)
         POINT p; GetCursorPos(&p); // our own import: the real cursor
         bool gameWarps = GetTickCount64() - g_lastGameCursorTick < 500;
         g_frozenCursor = gameWarps ? g_lastGameCursor : p;
+        g_padHeld = ~0u; g_padInUse = byPad;
         g_menuOpen = true;
         ClipCursor(nullptr);
         ScreenToClient(g_hwnd, &p);
         RECT rc; GetClientRect(g_hwnd, &rc);
-        if (rc.right > 0 && rc.bottom > 0) { InputHold hold; io.AddMousePosEvent((float)p.x * g_bbW / rc.right, (float)p.y * g_bbH / rc.bottom); }
+        if (rc.right > 0 && rc.bottom > 0) { InputHold hold; g_padMouse = ImVec2((float)p.x * g_bbW / rc.right, (float)p.y * g_bbH / rc.bottom); io.AddMousePosEvent(g_padMouse.x, g_padMouse.y); }
         Log("overlay: menu opened");
     } else {
+        g_padQuiet = GetTickCount64() + 100;         // what closed the menu is not for the game
         g_menuOpen = false;
         { InputHold hold; io.AddFocusEvent(false); } // drop any keys/buttons ImGui still considers held
         if (GetTickCount64() - g_lastGameCursorTick < 2000) SetCursorPos(g_frozenCursor.x, g_frozenCursor.y);
@@ -1388,7 +1523,7 @@ static bool DrawMovingSharp(float s)
 {
     ImGui::SetNextItemWidth(320 * s);
     const char* fmt = g_set.movingSharpPct < 0 ? TF("same as Sharpening") : g_set.movingSharpPct == 0 ? TF("off") : "%d%%";
-    const bool changed = ImGui::SliderInt(TL("Sharpening while moving"), &g_set.movingSharpPct, -1, 100, fmt);
+    const bool changed = Slider(TL("Sharpening while moving"), &g_set.movingSharpPct, -1, 100, fmt);
     Help("Sharpening for the parts of the picture that move, for example while you turn the camera. The Sharpening slider then "
          "only counts for parts that stand still.\n\n"
          "Lower it if sharpening makes fine detail flicker while you move. Raise it if the picture looks too soft in motion.\n\n"
@@ -1396,7 +1531,7 @@ static bool DrawMovingSharp(float s)
     return changed;
 }
 
-// Automatic resolution controls, shown under DLSS and FSR. Returns true when a setting changed.
+// Automatic resolution controls, shown under DLSS, FSR and XeSS. Returns true when a setting changed.
 static bool DrawAutoRes(float s)
 {
     bool changed = false, on = g_set.autoRes != 0;
@@ -1406,20 +1541,20 @@ static bool DrawAutoRes(float s)
          "The quality level above is only the starting point while this is on.\n\n"
          "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few "
          "steps and at most every few seconds.\n\n"
-         "Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS.");
+         "Experimental: tested on one NVIDIA RTX 5070 Ti only.");
     if (!on) return changed;
     ImGui::Indent();
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt(TL("Target frame rate"), &g_set.autoTarget, 0, 240, g_set.autoTarget ? TF("%d fps") : TF("automatic"));
+    changed |= Slider(TL("Target frame rate"), &g_set.autoTarget, 0, 240, g_set.autoTarget ? TF("%d fps") : TF("automatic"), 20);
     Help("The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
          "If the game's own frame rate setting is lower than this, set this to the same value.");
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt(TL("Lowest render scale"), &g_set.autoMinPct, 33, 100, "%d%%");
-    Help("It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+    changed |= Slider(TL("Lowest render scale"), &g_set.autoMinPct, 33, 100, "%d%%");
+    Help("It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance and XeSS Balanced.\n\n"
          "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted.");
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt(TL("Highest render scale"), &g_set.autoMaxPct, 33, 100, "%d%%");
-    Help("It never goes above this. 100% = DLAA / Native AA, 67% = Quality.");
+    changed |= Slider(TL("Highest render scale"), &g_set.autoMaxPct, 33, 100, "%d%%");
+    Help("It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality.");
     if (g_set.autoMaxPct < g_set.autoMinPct) g_set.autoMaxPct = g_set.autoMinPct;
     char st[200]; AutoRes_Status(st, sizeof(st));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 520 * s);
@@ -1429,9 +1564,10 @@ static bool DrawAutoRes(float s)
     return changed;
 }
 
+static bool g_helpToo = false;        // the setting has two parts, and this is meant for the first one
 static void Help(const char* text)
 {
-    const bool itemHover = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    const bool itemHover = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) || g_helpToo; g_helpToo = false;
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     Tip(text, itemHover || ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip));
@@ -1469,7 +1605,7 @@ static bool DrawCalibration(float s)
         static const char* const depthModes[] = { N_("Auto-detect"), N_("Standard"), N_("Reversed") };
         ch |= ComboT("Depth", &c.depthMode, depthModes, 3, 200 * s);
         ImGui::SetNextItemWidth(200 * s);
-        ch |= ImGui::SliderInt(TL("Jitter frame offset"), &c.jitterFrameOffset, -1, 1);
+        ch |= Slider(TL("Jitter frame offset"), &c.jitterFrameOffset, -1, 1);
         if (ImGui::Button(TL("Reset calibration"))) { c = DlssCalib{}; ch = true; }
     }
     return ch;
@@ -1816,7 +1952,7 @@ static bool DrawAdvancedPicture(float s, int shown, unsigned vendor)
              "This keeps textures as detailed as at full resolution. Recommended: on. It has no effect at 100% / DLAA / Native AA.");
         if (mb) {
             ImGui::SetNextItemWidth(320 * s);
-            changed |= ImGui::SliderFloat(TL("Extra bias"), &g_set.mipBiasOffset, -1.0f, 1.0f, "%+.2f");
+            changed |= Slider(TL("Extra bias"), &g_set.mipBiasOffset, -1.0f, 1.0f, "%+.2f");
             Help("Fine-tunes the option above. Negative: even sharper textures, but fine patterns may shimmer. Positive: softer. 0 is recommended.");
             const float cur = Overlay_MipBias();
             ImGui::TextDisabled(cur != 0.0f ? TF("Texture LOD bias now: %.2f") : TF("Texture LOD bias now: none (native render resolution)"), cur);
@@ -1843,12 +1979,12 @@ static bool DrawPictureTab(float s, const HookStatus& hs, int shown, unsigned ve
         ImGui::BeginDisabled(g_set.autoRes != 0);
         changed |= ComboT("Quality level", &g_set.dlssMode, modes, kDlssModeCount, 320 * s);
         Help(kModeHelp);
-        if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt(TL("Render scale"), &g_set.customPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        if (g_set.dlssMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= Slider(TL("Render scale"), &g_set.customPct, 33, 100, "%d%%"); Help(kScaleHelp); }
         ImGui::EndDisabled();
         if (g_set.autoRes) Dim("Automatic resolution is choosing this now.");
         changed |= DrawAutoRes(s);
         ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt(TL("Sharpening##dlss"), &g_set.dlssSharpPct, 0, 100, g_set.dlssSharpPct ? "%d%%" : TF("off"));
+        changed |= Slider(TL("Sharpening##dlss"), &g_set.dlssSharpPct, 0, 100, g_set.dlssSharpPct ? "%d%%" : TF("off"));
         Help(kSharpHelp);
         if (const int drv = Dlss_DriverOverridePreset()) {
             const char* fam = drv == 5 || drv == 6 ? "CNN" : drv == 10 || drv == 11 ? "Transformer" : drv == 12 || drv == 13 ? "Transformer 2" : T("unknown model");
@@ -1865,28 +2001,32 @@ static bool DrawPictureTab(float s, const HookStatus& hs, int shown, unsigned ve
         ImGui::BeginDisabled(g_set.autoRes != 0);
         changed |= ComboT("Quality level", &g_set.fsrMode, modes, kDlssModeCount, 320 * s);
         Help(kModeHelp);
-        if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt(TL("Render scale"), &g_set.fsrCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        if (g_set.fsrMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= Slider(TL("Render scale"), &g_set.fsrCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
         ImGui::EndDisabled();
         if (g_set.autoRes) Dim("Automatic resolution is choosing this now.");
         changed |= DrawAutoRes(s);
         ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt(TL("Sharpening"), &g_set.fsrSharpPct, 0, 100, g_set.fsrSharpPct ? "%d%%" : TF("off"));
+        changed |= Slider(TL("Sharpening"), &g_set.fsrSharpPct, 0, 100, g_set.fsrSharpPct ? "%d%%" : TF("off"));
         Help(kSharpHelp);
     } else if (shown == kUpXeSS) {
         static const char* const modes[] = { N_("Native AA (100%)"), N_("Ultra Quality (66.7%)"), N_("Quality (58.8%)"), N_("Balanced (50%)"), N_("Ultra Performance (33.3%)"), N_("Custom") };
         if (vendor && vendor != 0x10DE) { Dim("XeSS on this graphics card:"); Experimental(); }
+        ImGui::BeginDisabled(g_set.autoRes != 0);
         changed |= ComboT("Quality level", &g_set.xessMode, modes, kDlssModeCount, 320 * s);
         Help("How many pixels the game draws before upscaling, as a share of your screen resolution. "
              "Lower = more frames per second but a softer picture.\n\n"
              "Intel names its modes differently from NVIDIA and AMD: XeSS Ultra Quality draws as many pixels as DLSS / FSR Quality, "
              "and XeSS Balanced as many as DLSS / FSR Performance.");
-        if (g_set.xessMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= ImGui::SliderInt(TL("Render scale"), &g_set.xessCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        if (g_set.xessMode == kDlssCustom) { ImGui::SetNextItemWidth(320 * s); changed |= Slider(TL("Render scale"), &g_set.xessCustomPct, 33, 100, "%d%%"); Help(kScaleHelp); }
+        ImGui::EndDisabled();
+        if (g_set.autoRes) Dim("Automatic resolution is choosing this now.");
+        changed |= DrawAutoRes(s);
         ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt(TL("Sharpening##xess"), &g_set.xessSharpPct, 0, 100, g_set.xessSharpPct ? "%d%%" : TF("off"));
+        changed |= Slider(TL("Sharpening##xess"), &g_set.xessSharpPct, 0, 100, g_set.xessSharpPct ? "%d%%" : TF("off"));
         Help(kSharpHelp);
     } else if (g_set.upscaler == kUpGameTAA) {
         ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt(TL("Render scale"), &g_set.taaPct, 33, 100, "%d%%");
+        changed |= Slider(TL("Render scale"), &g_set.taaPct, 33, 100, "%d%%");
         Help("100% = native resolution. Lower draws fewer pixels and uses the game's own (simpler) upscaler: faster, but blurrier than DLSS / FSR / XeSS.");
     } else if (g_set.upscaler == kUpOff) {
         Dim("Native resolution, the TAA pass is replaced by a plain copy (aliased image).");
@@ -1973,7 +2113,7 @@ static bool DrawFrameGen(float s)
         ImGui::SetNextItemWidth(320 * s);
         ImGui::BeginDisabled(!st.most); // known as soon as it has started
         const int most = st.most ? st.most : g_set.frameGenFps > 20 ? g_set.frameGenFps + 1 : 21; int v = g_set.frameGenFps && g_set.frameGenFps < most ? g_set.frameGenFps : most;
-        if (ImGui::SliderInt(TL("Limit for the game's own frames"), &v, 20, most, v < most ? TF("%d fps") : st.most ? TF("automatic (%d fps)") : TF("automatic"))) { g_set.frameGenFps = v < most ? (v < 20 ? 20 : v) : 0; changed = true; }
+        if (Slider(TL("Limit for the game's own frames"), &v, 20, most, v < most ? TF("%d fps") : st.most ? TF("automatic (%d fps)") : TF("automatic"))) { g_set.frameGenFps = v < most ? (v < 20 ? 20 : v) : 0; changed = true; }
         ImGui::EndDisabled();
         Help("How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
              "Automatic is the highest value that helps: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. "
@@ -1997,7 +2137,7 @@ static bool DrawPerformanceTab(float s, unsigned vendor)
     if (gen) Dim("While frame generation runs, its own limit counts, and Reflex and Anti-Lag 2 are off.");
     ImGui::BeginDisabled(gen);
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt(TL("Frame rate limit"), &g_set.fpsLimit, 0, 500, g_set.fpsLimit ? TF("%d fps") : TF("off"));
+    changed |= Slider(TL("Frame rate limit"), &g_set.fpsLimit, 0, 500, g_set.fpsLimit ? TF("%d fps") : TF("off"), 20);
     Help("Caps the frame rate. A cap a few frames below your monitor's refresh rate (for example 117 on a 120 Hz monitor) "
          "gives smoother motion and less input delay. Off = no cap.\n\n"
          "With NVIDIA Smooth Motion the limit counts the frames that are shown, including the added ones.");
@@ -2045,15 +2185,54 @@ static bool DrawPerformanceTab(float s, unsigned vendor)
     return changed;
 }
 
+// The two buttons that open the menu: a list for each, the first one with "Off".
+static const char* PadName(int i)
+{
+    static const char* const dpad[] = { N_("D-pad up"), N_("D-pad down"), N_("D-pad left"), N_("D-pad right") }; // the others are called what is printed on them
+    static_assert(kPadButtonCount == 16, "the direction pad comes last");
+    return i < 0 ? T("Off") : i < 12 ? kPadButtons[i].label : T(dpad[i - 12]);
+}
+static bool DrawPadKeys(float s)
+{
+    bool changed = false;
+    const bool two = g_set.pad.On();
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x, plus = ImGui::CalcTextSize("+").x + 2 * gap;
+    float w = (320 * s - plus) / 2;                                    // together as wide as the other lists
+    for (int i = -1; i < kPadButtonCount; ++i) { const float x = ImGui::CalcTextSize(PadName(i)).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x; if (x > w) w = x; }
+    const auto list = [&](bool first, const char* label) {
+        const int now = first ? g_set.pad.hold : g_set.pad.press;
+        ImGui::SetNextItemWidth(two ? w : 2 * w + plus);
+        if (!ImGui::BeginCombo(label, PadName(now), ImGuiComboFlags_HeightLarge)) return;
+        for (int i = first ? -1 : 0; i < kPadButtonCount; ++i) {
+            if (ImGui::Selectable(PadName(i), i == now) && i != now) { AcquireSRWLockExclusive(&g_padLock); g_set.pad.Set(first, i); ReleaseSRWLockExclusive(&g_padLock); changed = true; }
+            if (i == now) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    };
+    char label[160]; snprintf(label, sizeof(label), "%s###padkeys", two ? "" : T("Open with a controller")); // keeps its place in the menu when it changes to or from Off
+    list(true, label);
+    if (two) {
+        g_helpToo = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+        ImGui::SameLine(0, gap); ImGui::TextUnformatted("+");
+        ImGui::SameLine(0, gap); list(false, TL("Open with a controller"));
+    }
+    return changed;
+}
+
 static bool DrawMenuTab(float s)
 {
     bool changed = DrawLanguage(s);
     ImGui::SetNextItemWidth(320 * s);
-    changed |= ImGui::SliderInt(TL("Text size"), &g_set.menuTextPct, 75, 200, "%d%%");
+    changed |= Slider(TL("Text size"), &g_set.menuTextPct, 75, 200, "%d%%");
     Help("Makes the menu's text (and the whole menu) bigger or smaller. 100% is the normal size. Applies when you let go of the slider.");
     static const char* const themes[] = { N_("Dark"), N_("Light"), N_("Classic"), N_("High contrast") };
     changed |= ComboT("Colours", &g_set.menuTheme, themes, 4, 320 * s);
     Help("The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading.");
+    changed |= DrawPadKeys(s);
+    Help("Keep the first button pressed and hold the second one for half a second: this menu opens, and closes the same way. A shorter press does what it always does in the game.\n\n"
+         "View is the small button with two squares, Menu the one with three lines. On a PlayStation controller, LB is L1, RB is R1, LT is L2, RT is R2, View is Share or Create, and Menu is Options.\n\n"
+         "In this menu, the direction pad or the left stick selects a setting. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls.");
+    if (g_set.pad.Clash()) ImGui::TextColored(Warn(), "%s", T("Relink uses these buttons itself while you play, so this menu may open when you don't want it to. With Menu as the second button, that does not happen."));
     ImGui::SetNextItemWidth(320 * s);
     if (ImGui::BeginCombo(TL("Screenshot key"), g_set.shotKey < 0 ? T("Off") : kMenuKeyDefs[g_set.shotKey].label, ImGuiComboFlags_HeightLarge)) {
         for (int i = -1; i < (int)_countof(kMenuKeyDefs); ++i) {
@@ -2104,9 +2283,12 @@ static void DrawHelpTab(const HookStatus& hs)
     Dim("Menu: Dear ImGui (Omar Cornut). Licences: THIRD_PARTY_NOTICES.txt in the mod's download.");
 }
 
+static bool g_padBusy = false;        // last frame: a list was open, a number was being typed or a slider being moved
+constexpr int kTabs = 4;
 static void DrawMenu(const HookStatus& hs)
 {
     const float s = g_scale;
+    g_padSliding = false;
     // The menu always stays whole on the screen, on any display and at any text size: never larger than the screen
     // (what does not fit scrolls, both ways), and moved back inside it every frame (dragged off, resolution changed).
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
@@ -2131,6 +2313,12 @@ static void DrawMenu(const HookStatus& hs)
     }
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(disp.x - 2 * edge > 1 ? disp.x - 2 * edge : 1, disp.y - 2 * edge > 1 ? disp.y - 2 * edge : 1));
     ImGui::SetNextWindowBgAlpha(g_themeApplied == 3 ? 1.0f : 0.92f); // high contrast: nothing of the game shows through
+    ImGui::GetIO().ConfigNavCursorVisibleAlways = g_padInUse; // with a controller: always shows which setting is selected
+    if (g_padInUse) {
+        const ImGuiIO& io = ImGui::GetIO();
+        if (fabsf(io.MousePos.x - g_padMouse.x) + fabsf(io.MousePos.y - g_padMouse.y) > 12 || io.MouseWheel || ImGui::IsAnyMouseDown()) g_padInUse = false;
+        else ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+    }
     bool open = true;
     ImGui::Begin("Relink Upscaler", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                                                      ImGuiWindowFlags_HorizontalScrollbar);
@@ -2158,8 +2346,12 @@ static void DrawMenu(const HookStatus& hs)
     ImGui::PopStyleVar();
     if (tabs) {
         int want = -1;
+        static int shownTab = 0, turn = 0;             // LB / RB: the other tabs, when let go of (LB + Menu closes the menu)
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) turn = -1; else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) turn = 1;
+        if (g_padBusy || g_padWaiting) turn = 0;
+        if (turn && !ImGui::IsKeyDown(turn < 0 ? ImGuiKey_GamepadL1 : ImGuiKey_GamepadR1)) { want = (shownTab + turn + kTabs) % kTabs; turn = 0; }
 #ifdef RELINK_DEV
-        { static int t = -2; wchar_t ev[4]; if (t == -2) t = DevEnv(L"RELINK_TEST_TAB", ev, 4) ? _wtoi(ev) : -1; want = t; t = -1; } // 0..3, once
+        { static int t = -2; wchar_t ev[4]; if (t == -2) t = DevEnv(L"RELINK_TEST_TAB", ev, 4) ? _wtoi(ev) : -1; if (t >= 0) want = t; t = -1; } // 0..3, once
 #endif
         // The Menu tab always has the English word "Language" in its name: the way back from every language.
         char menuTab[96]; snprintf(menuTab, sizeof(menuTab), "%s / Language###Menu", T("Menu"));
@@ -2167,6 +2359,7 @@ static void DrawMenu(const HookStatus& hs)
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * s, 6 * s));
             const bool on = ImGui::BeginTabItem(label, nullptr, want == i ? ImGuiTabItemFlags_SetSelected : 0);
             ImGui::PopStyleVar();
+            if (on && shownTab != i) { shownTab = i; if (g_padInUse) ImGui::NavInitWindow(ImGui::GetCurrentWindow(), true); } // its first setting gets selected
             if (on) ImGui::Spacing();
             return on;
         };
@@ -2178,7 +2371,8 @@ static void DrawMenu(const HookStatus& hs)
     }
     ImGui::Separator();
     if (g_saveFailed) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "%s", T("relink_hook.ini cannot be saved: your changes only last until you close the game."));
-    ImGui::TextDisabled(TF("%s or Esc closes this menu. Your changes are saved by themselves."), MenuKeyText().c_str());
+    if (g_padInUse) Dim("B closes this menu, LB and RB show the other tabs. Your changes are saved by themselves.");
+    else ImGui::TextDisabled(TF("%s or Esc closes this menu. Your changes are saved by themselves."), MenuKeyText().c_str());
     ImGui::PopStyleVar();
     ImGui::PopTextWrapPos();
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
@@ -2204,8 +2398,9 @@ static void DrawMenu(const HookStatus& hs)
     esc |= g_testEsc; g_testEsc = false;
 #endif
     if (esc) g_escHidden = GetTickCount64() + 60;    // before the game sees keys again
-    if (!open || esc) SetMenuOpen(false);
+    if (!open || esc || (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !g_padBusy)) SetMenuOpen(false);
     busy = g_menuOpen && (popup || ImGui::GetIO().WantTextInput);
+    g_padBusy = busy || (g_menuOpen && ImGui::IsAnyItemActive()); // B: lets go of a slider first
 }
 
 static void RenderOverlay(IDXGISwapChain* sc)
@@ -2289,16 +2484,21 @@ static void RenderOverlay(IDXGISwapChain* sc)
 #endif
     if (ins && !prevIns) SetMenuOpen(!g_menuOpen);
     prevIns = ins;
+#ifdef RELINK_DEV
+    { static int any = -1; wchar_t ev[4]; if (any < 0) any = DevEnv(L"RELINK_TEST_PAD", ev, 4) && ev[0] == L'1'; focused |= any != 0; } // the test's window need not be in front
+#endif
+    if (PadTick() && focused) SetMenuOpen(!g_menuOpen, true);
 
     HookStatus hs{}; Hook_GetStatus(&hs);
     if (!g_toastEnd && (hs.taaDraws || (hs.wrapped && g_presents > 30))) g_toastEnd = GetTickCount64() + 12000;
     bool toast = g_toastEnd && GetTickCount64() < g_toastEnd;
 
-    if (!g_menuOpen || !ImGui::IsAnyItemActive()) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
+    const bool sliding = ImGui::IsAnyItemActive() || g_padSliding;
+    if (!g_menuOpen || !sliding) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
     FrameGen_Choose(g_applied.frameGen, g_applied.frameGenFps);
     if (const int on = FrameGen_Running(); on && on != g_set.frameGenLast) { g_set.frameGenLast = on; g_dirty = true; g_dirtyTick = GetTickCount64(); } // it works here, so it gets ready with the game from now on
     if (g_dirty && !g_menuOpen) SaveSettings();
-    else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !ImGui::IsAnyItemActive()) SaveSettings();
+    else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !sliding) SaveSettings();
 
     const bool graph = g_applied.frameGraph != 0 && !g_menuOpen;
     if (!g_menuOpen && !toast && !graph && !g_snapshotAt) return; // nothing to draw: no ImGui work at all
@@ -2316,6 +2516,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
     {
         InputHold hold;                              // no longer than this: later parts may send the window messages
         ImGui_ImplWin32_NewFrame();
+        if (g_menuOpen) PadFeed(io);
         io.DisplaySize = ImVec2((float)g_bbW, (float)g_bbH); // lay out in backbuffer pixels
         ImGui::NewFrame();
     }
@@ -2328,6 +2529,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
                                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
         ImGui::PushTextWrapPos(io.DisplaySize.x - 72 * g_scale); // wraps instead of running off a small screen
         ImGui::Text(TF("relink_hook loaded  -  press %s for upscaler settings"), MenuKeyText().c_str());
+        if (g_padSeen && g_set.pad.On()) ImGui::Text(TF("With a controller: keep %s pressed and hold %s for half a second"), PadName(g_set.pad.hold), PadName(g_set.pad.press));
         if (hs.wrapped) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), TF("%ls is active: DLSS / FSR are off (see the menu)"), hs.wrapper);
         else if (hs.under[0]) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), TF("%ls detected: DLSS / FSR run underneath it"), hs.under);
         { const std::string note = MenuKeyNote(); if (!note.empty()) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", note.c_str()); }

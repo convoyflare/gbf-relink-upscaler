@@ -77,11 +77,11 @@ msgstr "자동 해상도"
 msgid ""
 "Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
 "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
-"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+"Experimental: tested on one NVIDIA RTX 5070 Ti only."
 msgstr ""
 "프레임 속도를 일정하게 유지하도록 렌더링 해상도를 자동으로 바꿉니다. 복잡한 전투에서는 낮추고, 그래픽 카드에 여유가 있으면 높입니다. 화면은 모니터 해상도 그대로이며 업스케일러에 들어가는 해상도만 바뀝니다. 이 기능이 켜져 있는 동안 위의 '품질 수준'은 시작값으로만 사용됩니다.\n\n"
 "바뀔 때마다 게임이 렌더링 버퍼를 다시 만들어 잠깐 끊길 수 있습니다. 그래서 몇 단계로만, 최소 몇 초 간격으로 바뀝니다.\n\n"
-"실험적 기능: NVIDIA RTX 5070 Ti 한 대에서만 테스트했습니다. DLSS와 FSR에서 작동하며 XeSS에서는 작동하지 않습니다."
+"실험적 기능: NVIDIA RTX 5070 Ti 한 대에서만 테스트했습니다."
 
 #. menu
 #, fuzzy
@@ -115,10 +115,10 @@ msgstr "최저 렌더링 배율"
 #. menu
 #, fuzzy
 msgid ""
-"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance and XeSS Balanced.\n\n"
 "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
 msgstr ""
-"화면 해상도의 이 비율(가로·세로 각각) 아래로는 내려가지 않습니다. 50% = DLSS / FSR '성능'.\n\n"
+"화면 해상도의 이 비율(가로·세로 각각) 아래로는 내려가지 않습니다. 50% = DLSS / FSR '성능', XeSS '균형'.\n\n"
 "DLSS에서는 50%가 최저입니다. DLSS는 다시 시작하지 않으면 더 작은 크기로 바꿀 수 없습니다."
 
 #. menu
@@ -128,8 +128,8 @@ msgstr "최고 렌더링 배율"
 
 #. menu
 #, fuzzy
-msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
-msgstr "이 값보다 높아지지 않습니다. 100% = DLAA / 네이티브 AA, 67% = 품질."
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality."
+msgstr "이 값보다 높아지지 않습니다. 100% = DLAA / 네이티브 AA, 67% = DLSS / FSR '품질', XeSS '울트라 품질'."
 
 #. menu
 #, fuzzy
@@ -1037,6 +1037,31 @@ msgstr "오른쪽 아래"
 
 #. menu
 #, fuzzy
+msgid "D-pad up"
+msgstr "방향 버튼 위"
+
+#. menu
+#, fuzzy
+msgid "D-pad down"
+msgstr "방향 버튼 아래"
+
+#. menu
+#, fuzzy
+msgid "D-pad left"
+msgstr "방향 버튼 왼쪽"
+
+#. menu
+#, fuzzy
+msgid "D-pad right"
+msgstr "방향 버튼 오른쪽"
+
+#. menu
+#, fuzzy
+msgid "Open with a controller"
+msgstr "컨트롤러로 열기"
+
+#. menu
+#, fuzzy
 msgid "Text size"
 msgstr "글자 크기"
 
@@ -1074,6 +1099,22 @@ msgstr "색상"
 #, fuzzy
 msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
 msgstr "메뉴의 색상입니다. 고대비는 읽기 쉽도록 검은 바탕에 흰 글자와 노란색 강조를 사용합니다."
+
+#. menu
+#, fuzzy
+msgid ""
+"Keep the first button pressed and hold the second one for half a second: this menu opens, and closes the same way. A shorter press does what it always does in the game.\n\n"
+"View is the small button with two squares, Menu the one with three lines. On a PlayStation controller, LB is L1, RB is R1, LT is L2, RT is R2, View is Share or Create, and Menu is Options.\n\n"
+"In this menu, the direction pad or the left stick selects a setting. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls."
+msgstr ""
+"첫 번째 버튼을 누른 채 두 번째 버튼을 0.5초 동안 누르고 있으면 이 메뉴가 열리고, 같은 방법으로 닫힙니다. 더 짧게 누르면 게임에서 평소대로 작동합니다.\n\n"
+"View는 네모 두 개가 그려진 작은 버튼이고, Menu는 세 줄이 그려진 버튼입니다. PlayStation 컨트롤러에서는 LB가 L1, RB가 R1, LT가 L2, RT가 R2, View가 Share 또는 Create, Menu가 Options입니다.\n\n"
+"이 메뉴에서는 방향 버튼이나 왼쪽 스틱으로 설정을 선택합니다. A로 열거나 전환하고, 좌우로 슬라이더를 움직이고, B로 뒤로 가고, LB와 RB로 다른 탭을 표시하고, 오른쪽 스틱으로 스크롤합니다."
+
+#. menu
+#, fuzzy
+msgid "Relink uses these buttons itself while you play, so this menu may open when you don't want it to. With Menu as the second button, that does not happen."
+msgstr "플레이 중에 Relink도 이 버튼들을 사용하므로 원하지 않을 때 이 메뉴가 열릴 수 있습니다. 두 번째 버튼이 Menu이면 그런 일은 없습니다."
 
 #. menu
 #, fuzzy
@@ -1213,6 +1254,11 @@ msgid "relink_hook.ini cannot be saved: your changes only last until you close t
 msgstr "relink_hook.ini를 저장할 수 없습니다. 변경 사항은 게임을 종료할 때까지만 유지됩니다."
 
 #. menu
+#, fuzzy
+msgid "B closes this menu, LB and RB show the other tabs. Your changes are saved by themselves."
+msgstr "B로 이 메뉴를 닫고, LB와 RB로 다른 탭을 표시합니다. 변경 사항은 자동으로 저장됩니다."
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "%s 또는 Esc 키로 이 메뉴를 닫습니다. 변경 사항은 자동으로 저장됩니다."
@@ -1221,6 +1267,11 @@ msgstr "%s 또는 Esc 키로 이 메뉴를 닫습니다. 변경 사항은 자동
 #, c-format, fuzzy
 msgid "relink_hook loaded  -  press %s for upscaler settings"
 msgstr "relink_hook 로드됨  -  업스케일러 설정: %s 키"
+
+#. menu
+#, c-format, fuzzy
+msgid "With a controller: keep %s pressed and hold %s for half a second"
+msgstr "컨트롤러: %s 버튼을 누른 채 %s 버튼을 0.5초 동안 누르세요"
 
 #. menu
 #, c-format, fuzzy

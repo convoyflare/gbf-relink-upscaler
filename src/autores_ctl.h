@@ -36,6 +36,7 @@
 //         30 s once a step up has held for a minute (no swinging back and forth). From further down it still goes up to
 //         where it came from: that size had held.
 #pragma once
+#include <cmath>
 #include <cstdio>
 
 struct AutoResCtl {
@@ -215,15 +216,25 @@ struct AutoResCtl {
     }
 };
 
-// The steps whose render size an upscaler accepts (DLSS: a range of sizes per feature). Compares the sizes the engine
-// really gets (rounded as in hook.cpp RenderScaleTick), so a step exactly at the end of the range counts as inside.
-// False: no step fits.
-inline bool AutoResRange(unsigned outW, unsigned outH, unsigned minW, unsigned minH, unsigned maxW, unsigned maxH, double* lo, double* hi)
+// One side of the picture at a render scale, as the engine gets it (hook.cpp RenderScaleTick). Even sizes. XeSS rounds up:
+// Intel's minimum input for each XeSS setting equals its optimal size (2259 x 1271 for Quality at 4K, 1707 x 960 for Ultra
+// Quality at 1440p), so rounding down left the size 1 pixel short and XeSS fell back to a lower setting. DLSS, FSR and the
+// game's TAA keep their sizes (round to nearest, then down to even).
+inline int RenderPx(int full, double s, bool up)
 {
-    auto size = [](unsigned full, double s) { return s >= 0.999 ? full : (unsigned)(int)(full * s + 0.5) & ~1u; };
+    if (s >= 0.999) return full;
+    const double v = full * s; const int e = up ? ((int)ceil(v - 1e-6) + 1) & ~1 : (int)(v + 0.5) & ~1;
+    return e < full ? e : full;
+}
+
+// The steps whose render size an upscaler accepts (DLSS: a range of sizes per feature, XeSS: per quality setting; `up` as in
+// RenderPx). Compares the sizes the engine really gets, so a step exactly at the end of the range counts as inside.
+// False: no step fits.
+inline bool AutoResRange(unsigned outW, unsigned outH, unsigned minW, unsigned minH, unsigned maxW, unsigned maxH, double* lo, double* hi, bool up = false)
+{
     const AutoResCtl c; bool any = false;
     for (double s : c.steps) { // from large to small
-        const unsigned w = size(outW, s), h = size(outH, s);
+        const unsigned w = (unsigned)RenderPx((int)outW, s, up), h = (unsigned)RenderPx((int)outH, s, up);
         if (w < minW || w > maxW || h < minH || h > maxH) continue;
         if (!any) *hi = s;
         *lo = s; any = true;

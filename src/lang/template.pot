@@ -65,7 +65,7 @@ msgstr ""
 msgid ""
 "Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
 "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
-"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+"Experimental: tested on one NVIDIA RTX 5070 Ti only."
 msgstr ""
 
 #. menu
@@ -94,7 +94,7 @@ msgstr ""
 
 #. menu
 msgid ""
-"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance and XeSS Balanced.\n\n"
 "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
 msgstr ""
 
@@ -103,7 +103,7 @@ msgid "Highest render scale"
 msgstr ""
 
 #. menu
-msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality."
 msgstr ""
 
 #. menu
@@ -821,6 +821,26 @@ msgid "Bottom right"
 msgstr ""
 
 #. menu
+msgid "D-pad up"
+msgstr ""
+
+#. menu
+msgid "D-pad down"
+msgstr ""
+
+#. menu
+msgid "D-pad left"
+msgstr ""
+
+#. menu
+msgid "D-pad right"
+msgstr ""
+
+#. menu
+msgid "Open with a controller"
+msgstr ""
+
+#. menu
 msgid "Text size"
 msgstr ""
 
@@ -850,6 +870,17 @@ msgstr ""
 
 #. menu
 msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
+msgstr ""
+
+#. menu
+msgid ""
+"Keep the first button pressed and hold the second one for half a second: this menu opens, and closes the same way. A shorter press does what it always does in the game.\n\n"
+"View is the small button with two squares, Menu the one with three lines. On a PlayStation controller, LB is L1, RB is R1, LT is L2, RT is R2, View is Share or Create, and Menu is Options.\n\n"
+"In this menu, the direction pad or the left stick selects a setting. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls."
+msgstr ""
+
+#. menu
+msgid "Relink uses these buttons itself while you play, so this menu may open when you don't want it to. With Menu as the second button, that does not happen."
 msgstr ""
 
 #. menu
@@ -965,6 +996,10 @@ msgid "relink_hook.ini cannot be saved: your changes only last until you close t
 msgstr ""
 
 #. menu
+msgid "B closes this menu, LB and RB show the other tabs. Your changes are saved by themselves."
+msgstr ""
+
+#. menu
 #, c-format
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr ""
@@ -972,6 +1007,11 @@ msgstr ""
 #. menu
 #, c-format
 msgid "relink_hook loaded  -  press %s for upscaler settings"
+msgstr ""
+
+#. menu
+#, c-format
+msgid "With a controller: keep %s pressed and hold %s for half a second"
 msgstr ""
 
 #. menu

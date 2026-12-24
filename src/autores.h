@@ -1,4 +1,4 @@
-// Automatic resolution (DLSS and FSR): picks the render scale that holds a target frame rate, plus the whole-frame
+// Automatic resolution (DLSS, FSR and XeSS): picks the render scale that holds a target frame rate, plus the whole-frame
 // GPU timer it needs. The decision logic is in autores_ctl.h.
 #pragma once
 #include <d3d11.h>

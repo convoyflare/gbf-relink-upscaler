@@ -13,6 +13,7 @@
 #include "overlay.h"
 #include "dlss.h"
 #include "fsr.h"
+#include "xess.h"
 #include "steptrace.h"
 #include "rtkeep.h"
 #include "cardload.h"
@@ -210,9 +211,9 @@ void AutoRes_OnFrameStart(ID3D11DeviceContext* imm)
         return;
     }
     double minS = minPct / 100.0, maxS = maxPct / 100.0;
-    {   // DLSS accepts only its feature's size range (dlss.cpp AutoQuality): stay inside it
-        double a = 0, b = 0;
-        if (Overlay_Upscaler() == kUpDLSS && Dlss_AutoRange(&a, &b)) { if (a > minS) minS = a; if (b < maxS) maxS = b; if (maxS < minS) maxS = minS; }
+    {   // DLSS and XeSS accept only a range of sizes without a restart (AutoQuality in dlss.cpp and xess.cpp): stay inside it
+        double a = 0, b = 0; const int u = Overlay_Upscaler();
+        if ((u == kUpDLSS && Dlss_AutoRange(&a, &b)) || (u == kUpXeSS && Xess_AutoRange(&a, &b))) { if (a > minS) minS = a; if (b < maxS) maxS = b; if (maxS < minS) maxS = minS; }
     }
 #ifdef RELINK_DEV
     {   // Step test (developer build): a file relink_steps.go in the game folder walks the scale through the steps

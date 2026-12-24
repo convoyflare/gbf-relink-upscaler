@@ -63,13 +63,18 @@ if (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'AMD' 
 }
 $nv = 'NVIDIA'
 $null = Run-Case 'load_no_answer' ($dl + $auto) ($slow + @{ RELINK_TEST_CARDLOAD = '0' }) @('Windows does not say how busy', 'automatic resolution: 0\.0% -> ') ($bad + @('Windows says how busy')) '400'
-# 5. XeSS with automatic resolution set: not used (XeSS keeps its own level)
-$null = Run-Case 'xess_auto_ignored' ("[upscaler]`r`nmode=xess`r`n$auto[xess]`r`nquality=balanced`r`n") @{ RELINK_TEST_MAXIN = '1' } @('XeSS: context created') ($bad + @('automatic resolution: ')) '300'
-# 6. Image check: DLSS and AMD FSR from the largest-size inputs vs. the normal path (same fake scene, fixed size)
+# 5. XeSS, automatic, size changing: one context at the largest size, and every step evaluated in it (more in run_xess.py)
+$xa = "[upscaler]`r`nmode=xess`r`n$auto[xess]`r`nquality=performance`r`n"
+$t = Run-Case 'xess_auto_dyn' $xa @{ FAKE_DYN = '1'; RELINK_TEST_MAXIN = '1' } @('XeSS: shared input textures 1920x1080 .*largest size', 'automatic resolution: 0\.0% -> ', 'XeSS: automatic resolution uses the quality setting Ultra Performance') ($bad + @('XeSS: render size', 'frame skipped')) '600'
+$n = Count $t 'XeSS: context created'; Write-Host "  XeSS contexts created: $n"
+if ($n -ne 1) { Write-Host '  FAIL: expected exactly one'; $fail++ }
+# 6. Image check: DLSS, AMD FSR and XeSS from the largest-size inputs vs. the normal path (same fake scene, fixed size)
 $py = Join-Path $PSScriptRoot 'jit_psnr.py'
 foreach ($c in @(@('img_dlss_manual', $dl, @{}), @('img_dlss_auto', ($dl + $auto), @{ RELINK_TEST_MAXIN = '1' }),
                  @('img_fsr_manual', "[upscaler]`r`nmode=fsr`r`n[fsr]`r`nquality=performance`r`nbackend=amd_runtime`r`n", @{}),
-                 @('img_fsr_auto', $fa, @{ RELINK_TEST_MAXIN = '1' }))) {
+                 @('img_fsr_auto', $fa, @{ RELINK_TEST_MAXIN = '1' }),
+                 @('img_xess_manual', "[upscaler]`r`nmode=xess`r`n[xess]`r`nquality=balanced`r`n", @{}),
+                 @('img_xess_auto', $xa, @{ RELINK_TEST_MAXIN = '1' }))) {
     $o = Join-Path $Dir $c[0]
     $null = Run-Case $c[0] $c[1] $c[2] @() $bad '400' $o
     & python -I $py $o 25 any-shift

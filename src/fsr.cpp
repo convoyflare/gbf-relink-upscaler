@@ -18,6 +18,7 @@
 #include "fsr.h"
 #include "fsr11.h"
 #include "motionsharp.h"
+#include "margin.h"
 #include "overlay.h"
 #include "verify.h"
 #include <d3d11_4.h>
@@ -86,7 +87,7 @@ static char g_provider[64] = "";
 struct Shared { ID3D12Resource* r12; ID3D11Texture2D* t11; };
 static Shared g_color{}, g_depth{}, g_mv{}, g_out{}, g_exposure{}; // exposure: 1x1 R32_FLOAT = 1.0 (LDR input)
 static ID3D11RenderTargetView* g_depthRtv = nullptr;
-static UINT g_texRW = 0, g_texRH = 0, g_texOW = 0, g_texOH = 0, g_mvW = 0, g_mvH = 0;
+static UINT g_texRW = 0, g_texRH = 0, g_texOW = 0, g_texOH = 0, g_mvW = 0, g_mvH = 0, g_picW = 0, g_picH = 0; // pic: the size of the picture in the inputs
 static int g_depthReversed = -1;
 static LARGE_INTEGER g_lastEval{}, g_qpf{};
 static unsigned long long g_nEval = 0;
@@ -367,9 +368,10 @@ static bool Amd_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool pr
         DestroyContext(); // max render size changes with the inputs
         WaitIdle();
         SafeRelease(g_depthRtv); ReleaseShared(g_color); ReleaseShared(g_depth); ReleaseShared(g_mv);
-        bool ok = MakeShared(g_color, rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, 0)
+        g_picW = g_picH = 0;
+        bool ok = MakeShared(g_color, rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET)
                && MakeShared(g_depth, rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET)
-               && MakeShared(g_mv, mw, mh, DXGI_FORMAT_R16G16_FLOAT, 0);
+               && MakeShared(g_mv, mw, mh, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_RENDER_TARGET);
         if (ok) ok = SUCCEEDED(g_dev->CreateRenderTargetView(g_depth.t11, nullptr, &g_depthRtv));
         if (!ok) return Fail("FSR: shared input textures could not be created%s", Hook_WineVersion()
                                  ? " (Proton: D3D11/D3D12 resource sharing between DXVK and vkd3d-proton is not available on this setup)" : "");
@@ -377,6 +379,17 @@ static bool Amd_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool pr
         Log("FSR: shared input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)%s", rw, rh, mw, mh, (int)md.Format, (int)cd.Format, fixedMax ? ", largest size for automatic resolution" : "");
     }
     return InPrivateState(imm, preserveState, [&]() -> bool {
+        if (g_picW != in.renderW || g_picH != in.renderH) { // a step: nothing of a larger picture beside this one (margin.h)
+            g_picW = in.renderW; g_picH = in.renderH;
+#ifdef RELINK_DEV
+            const auto rubbish = [&](bool after) { TestBeside(imm, g_color.t11, rw, rh, in.renderW, in.renderH, 0xFFFF00FF, after); TestBeside(imm, g_depth.t11, rw, rh, in.renderW, in.renderH, 0x3C23D70A, after); TestBeside(imm, g_mv.t11, mw, mh, in.renderW, in.renderH, 0xB2663266, after); };
+            rubbish(false);
+#endif
+            Blank(g_dev, imm, g_color.t11); Blank(g_dev, imm, g_depth.t11); Blank(g_dev, imm, g_mv.t11);
+#ifdef RELINK_DEV
+            rubbish(true);
+#endif
+        }
         imm->CopySubresourceRegion(g_color.t11, 0, 0, 0, 0, in.color, 0, nullptr);
         imm->CopySubresourceRegion(g_mv.t11, 0, 0, 0, 0, in.motion, 0, nullptr);
         D3D11_VIEWPORT vp{ 0, 0, (float)sw, (float)sh, 0, 1 };

@@ -17,6 +17,7 @@
 #include "overlay.h"
 #include "rcas.h"
 #include "motionsharp.h"
+#include "margin.h"
 #include "autores_ctl.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
@@ -376,6 +377,9 @@ bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
             Log("DLSS: input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)%s", rw, rh, mw, mh, (int)md.Format, (int)cd.Format, fixedMax ? ", largest size for automatic resolution" : "");
         }
         if (!g_color || !g_depthRtv || !g_mv) return Fail("DLSS: texture allocation failed");
+#ifdef RELINK_DEV
+        TestBeside(imm, g_color, rw, rh, in.renderW, in.renderH, 0xFFFF00FF); TestBeside(imm, g_depth, rw, rh, in.renderW, in.renderH, 0x3C23D70A); TestBeside(imm, g_mv, mw, mh, in.renderW, in.renderH, 0xB2663266);
+#endif
         imm->CopySubresourceRegion(g_color, 0, 0, 0, 0, in.color, 0, nullptr);
         imm->CopySubresourceRegion(g_mv, 0, 0, 0, 0, in.motion, 0, nullptr);
         // depth R32G8X24 -> R32_FLOAT

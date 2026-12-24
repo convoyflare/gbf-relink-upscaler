@@ -13,13 +13,16 @@
 //   run point:     D3D11 Signal(v1) + Flush -> D3D12 queue Wait(v1), XeSS execute, Signal(v2) -> D3D11 Wait(v2),
 //                  optional RCAS sharpening on the D3D11 side, copy over the game's target
 // The XeSS quality setting is chosen per output size from the render size: the setting whose allowed input range
-// (xessGetOptimalInputResolution min..max) contains it, closest to its optimal size.
+// (xessGetOptimalInputResolution min..max) contains it, closest to its optimal size. With automatic resolution one setting
+// stays for all of its steps (AutoQuality), and the input textures stay at the largest render size: a step makes nothing anew.
 #define WIN32_LEAN_AND_MEAN
 #include "xess.h"
 #include "overlay.h"
 #include "verify.h"
 #include "rcas.h"
 #include "motionsharp.h"
+#include "margin.h"
+#include "autores_ctl.h"
 #include <d3d11_4.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -27,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cmath>
+#include <atomic>
 #include <utility>
 #define XESS_TYPES_ONLY // functions come from GetProcAddress, never from an import library
 #include "xess/xess.h"
@@ -43,6 +47,8 @@ static ID3D11DeviceContext4* g_imm4 = nullptr;
 static ID3D11Fence* g_fence11 = nullptr;
 static ID3D11VertexShader* g_vs = nullptr;
 static ID3D11PixelShader* g_psDepth = nullptr;
+static ID3D11Buffer* g_cbDepth = nullptr;       // the last column and row of the picture (margin.h)
+static UINT g_depthLast[2] = {};                 // what is in it
 static ID3D11ComputeShader* g_csRcas = nullptr;
 static ID3D11Buffer* g_cbRcas = nullptr;
 static ID3DDeviceContextState* g_ctxState = nullptr;
@@ -145,7 +151,8 @@ float4 VS(uint id : SV_VertexID) : SV_Position {
     float2 uv = float2((id << 1) & 2, id & 2);
     return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
 }
-float PSDepth(float4 p : SV_Position) : SV_Target { return tDepth.Load(int3(p.xy, 0)); }
+cbuffer Size : register(b0) { uint2 last; };
+float PSDepth(float4 p : SV_Position) : SV_Target { return tDepth.Load(int3(min((uint2)p.xy, last), 0)); }
 )";
 
 // Blocks until the D3D12 queue has finished everything submitted so far.
@@ -273,6 +280,9 @@ bool Xess_EnsureInit(ID3D11Device* dev)
     if (FAILED(D3DCompile(kShaders, strlen(kShaders), "relink_xess", nullptr, nullptr, "PSDepth", "ps_5_0", 0, 0, &b, &err)))
         return Fail("XeSS: PS compile failed: %s", err ? (const char*)err->GetBufferPointer() : "?");
     dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psDepth); b->Release();
+    {   D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        g_depthLast[0] = g_depthLast[1] = UINT_MAX;
+        if (FAILED(dev->CreateBuffer(&bd, nullptr, &g_cbDepth))) return Fail("XeSS: constant buffer could not be created"); }
     // sharpening is optional: if it cannot be set up, XeSS still runs (without it)
     if (SUCCEEDED(D3DCompile(kRcasShader, strlen(kRcasShader), "relink_xess_rcas", nullptr, nullptr, "CSRcas", "cs_5_0", 0, 0, &b, &err))) {
         dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_csRcas); b->Release();
@@ -411,22 +421,33 @@ bool Xess_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
         if (logs++ < 10) Log("XeSS: unexpected colour input %ux%u fmt %d (render %ux%u) - frame left to the game's TAA", cd.Width, cd.Height, (int)cd.Format, in.renderW, in.renderH);
         return false;
     }
-    const UINT rw = cd.Width, rh = cd.Height;
-    if (g_texRW != rw || g_texRH != rh || !g_mv.t11 || g_mvW != md.Width || g_mvH != md.Height) {
+    // with automatic resolution the shared inputs have the largest render size, so a step re-creates nothing: XeSS takes the
+    // current size per frame (inputWidth / inputHeight)
+    const UINT sw = cd.Width, sh = cd.Height;
+    const bool fixedMax = Overlay_AutoRes() && in.maxW >= sw && in.maxH >= sh;
+    const UINT rw = fixedMax ? in.maxW : sw, rh = fixedMax ? in.maxH : sh;
+    const UINT mw = fixedMax && in.maxW > md.Width ? in.maxW : md.Width, mh = fixedMax && in.maxH > md.Height ? in.maxH : md.Height;
+    if (g_texRW != rw || g_texRH != rh || !g_mv.t11 || g_mvW != mw || g_mvH != mh) {
         WaitIdle();
         SafeRelease(g_depthRtv); ReleaseShared(g_color); ReleaseShared(g_depth); ReleaseShared(g_mv);
         bool ok = MakeShared(g_color, rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, 0)
                && MakeShared(g_depth, rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET)
-               && MakeShared(g_mv, md.Width, md.Height, DXGI_FORMAT_R16G16_FLOAT, 0);
+               && MakeShared(g_mv, mw, mh, DXGI_FORMAT_R16G16_FLOAT, 0);
         if (ok) ok = SUCCEEDED(g_dev->CreateRenderTargetView(g_depth.t11, nullptr, &g_depthRtv));
         if (!ok) return Fail("XeSS: shared input textures could not be created");
-        g_texRW = rw; g_texRH = rh; g_mvW = md.Width; g_mvH = md.Height;
-        Log("XeSS: shared input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)", rw, rh, md.Width, md.Height, (int)md.Format, (int)cd.Format);
+        g_texRW = rw; g_texRH = rh; g_mvW = mw; g_mvH = mh;
+        Log("XeSS: shared input textures %ux%u (motion %ux%u fmt %d, colour fmt %d)%s", rw, rh, mw, mh, (int)md.Format, (int)cd.Format, fixedMax ? ", largest size for automatic resolution" : "");
     }
     return InPrivateState(imm, preserveState, [&]() -> bool {
+#ifdef RELINK_DEV
+        TestBeside(imm, g_color.t11, rw, rh, in.renderW, in.renderH, 0xFFFF00FF); TestBeside(imm, g_depth.t11, rw, rh, in.renderW, in.renderH, 0x3C23D70A); TestBeside(imm, g_mv.t11, mw, mh, in.renderW, in.renderH, 0xB2663266);
+#endif
         imm->CopySubresourceRegion(g_color.t11, 0, 0, 0, 0, in.color, 0, nullptr);
-        imm->CopySubresourceRegion(g_mv.t11, 0, 0, 0, 0, in.motion, 0, nullptr);
-        D3D11_VIEWPORT vp{ 0, 0, (float)rw, (float)rh, 0, 1 };
+        CopyWithMargin(imm, g_mv.t11, mw, mh, in.motion, in.renderW, in.renderH);
+        const UINT last[4] = { in.renderW - 1, in.renderH - 1 };
+        if (last[0] != g_depthLast[0] || last[1] != g_depthLast[1]) { imm->UpdateSubresource(g_cbDepth, 0, nullptr, last, 0, 0); g_depthLast[0] = last[0]; g_depthLast[1] = last[1]; }
+        const D3D11_VIEWPORT vp{ 0, 0, (float)WithMargin(in.renderW, rw), (float)WithMargin(in.renderH, rh), 0, 1 };
+        imm->PSSetConstantBuffers(0, 1, &g_cbDepth);
         imm->OMSetRenderTargets(1, &g_depthRtv, nullptr);
         imm->RSSetViewports(1, &vp);
         imm->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -436,8 +457,12 @@ bool Xess_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
         imm->PSSetShaderResources(0, 1, &in.depthSrv);
         imm->Draw(3, 0);
         ID3D11ShaderResourceView* nullSrv = nullptr; imm->PSSetShaderResources(0, 1, &nullSrv);
+        ID3D11Buffer* nullCb = nullptr; imm->PSSetConstantBuffers(0, 1, &nullCb);
         imm->OMSetRenderTargets(0, nullptr, nullptr);
-        if (g_depthReversed < 0) DetectDepthDirection(imm, rw, rh);
+        if (g_depthReversed < 0) DetectDepthDirection(imm, in.renderW, in.renderH);
+#ifdef RELINK_DEV
+        TestBeside(imm, g_depth.t11, rw, rh, in.renderW, in.renderH, 0x3C23D70A, true); TestBeside(imm, g_mv.t11, mw, mh, in.renderW, in.renderH, 0xB2663266, true);
+#endif
         g_cap.rw = rw; g_cap.rh = rh; g_cap.renderW = in.renderW; g_cap.renderH = in.renderH;
         g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset |= in.reset; // stays until a frame with it was upscaled
         g_cap.valid = true;
@@ -459,22 +484,73 @@ static const char* QualityName(int q)
     }
 }
 
-// The quality setting whose allowed input range contains the render size, closest to its optimal input size.
-// Asked on a temporary context: the answers do not depend on initialisation.
-static int PickQuality(UINT rw, UINT rh, UINT ow, UINT oh) // -1: none fits, -2: could not ask
+// The input sizes every quality setting accepts at an output size. Asked once per output size, on a temporary context: the
+// answers do not depend on initialisation.
+struct Range { bool ok; xess_2d_t opt, mn, mx; bool Has(UINT w, UINT h) const { return ok && w >= mn.x && h >= mn.y && w <= mx.x && h <= mx.y; } };
+static constexpr int kFirstQ = XESS_QUALITY_SETTING_ULTRA_PERFORMANCE, kLastQ = XESS_QUALITY_SETTING_AA;
+static struct { UINT ow, oh; Range q[kLastQ - kFirstQ + 1]; } g_ranges{};
+static bool AskRanges(UINT ow, UINT oh)
 {
+    if (g_ranges.ow == ow && g_ranges.oh == oh) return true;
     xess_context_handle_t c = nullptr;
-    if (pCreate(g_d12, &c) != XESS_RESULT_SUCCESS || !c) return -2;
+    if (pCreate(g_d12, &c) != XESS_RESULT_SUCCESS || !c) return false;
     const xess_2d_t out{ ow, oh };
-    int best = -1; double bestD = 1e30;
-    for (int q = XESS_QUALITY_SETTING_ULTRA_PERFORMANCE; q <= XESS_QUALITY_SETTING_AA; ++q) {
-        xess_2d_t opt{}, mn{}, mx{};
-        if (pOptimal(c, &out, (xess_quality_settings_t)q, &opt, &mn, &mx) != XESS_RESULT_SUCCESS) continue;
-        if (rw < mn.x || rh < mn.y || rw > mx.x || rh > mx.y) continue;
-        const double d = fabs((double)opt.x - rw) + fabs((double)opt.y - rh);
-        if (d < bestD) { bestD = d; best = q; }
+    for (int q = kFirstQ; q <= kLastQ; ++q) {
+        Range& r = g_ranges.q[q - kFirstQ]; r = {};
+        r.ok = pOptimal(c, &out, (xess_quality_settings_t)q, &r.opt, &r.mn, &r.mx) == XESS_RESULT_SUCCESS;
     }
     pDestroy(c);
+    g_ranges.ow = ow; g_ranges.oh = oh;
+    return true;
+}
+
+// The quality setting whose allowed input range contains the render size, closest to its optimal input size.
+static int PickQuality(UINT rw, UINT rh, UINT ow, UINT oh) // -1: none fits, -2: could not ask
+{
+    if (!AskRanges(ow, oh)) return -2;
+    int best = -1; double bestD = 1e30;
+    for (int q = kFirstQ; q <= kLastQ; ++q) {
+        const Range& r = g_ranges.q[q - kFirstQ];
+        if (!r.Has(rw, rh)) continue;
+        const double d = fabs((double)r.opt.x - rw) + fabs((double)r.opt.y - rh);
+        if (d < bestD) { bestD = d; best = q; }
+    }
+    return best;
+}
+
+// Automatic resolution: one setting, so one context, for all of its steps. Measured without the game (libxess 2.0.2, RTX 5070 Ti,
+// 3840x2160 output, all eight steps): with the same input every setting gives the same picture bit for bit, in the same GPU time
+// (1.7 ms) and with the same memory (256 MB); they differ in the sizes they accept, each from its own optimal size up to the
+// full one. A step in the same context keeps the picture's history and takes 0.1 to 0.3 ms of processor time; a new context
+// took 42 to 47 ms and began with a coarse picture (67 -> 50 %: 23.4 instead of 28.6 dB in the first frame). Whether the
+// settings differ on Intel's own cards is not known (no such card here), so it is the highest one that reaches the lowest
+// step the player allows, else the one that goes lowest.
+// The range goes to autores.cpp (Xess_AutoRange), which stays inside it.
+static std::atomic<float> g_autoMinS{ 0.0f }, g_autoMaxS{ 0.0f };
+bool Xess_AutoRange(double* minScale, double* maxScale)
+{
+    const float a = g_autoMinS.load(), b = g_autoMaxS.load();
+    if (a <= 0 || b <= 0) return false;
+    *minScale = a; *maxScale = b;
+    return true;
+}
+static int AutoQuality(UINT ow, UINT oh) // as PickQuality
+{
+    int target = 0, minPct = 50, maxPct = 100; double start = 1;
+    Overlay_AutoResConfig(&target, &minPct, &maxPct, &start);
+    static UINT cW = 0, cH = 0; static int cMin = -1, cBest = -1;
+    if (cW == ow && cH == oh && cMin == minPct) return cBest; // looked for again only when something changed
+    if (!AskRanges(ow, oh)) return -2;
+    const AutoResCtl c; double low = 1, bestLo = 9, bestHi = 0; int best = -1;
+    for (double s : c.steps) if (s >= minPct / 100.0 - 0.005) low = s;                 // from large to small, as AutoResCtl::Lowest
+    for (int q = kLastQ; q >= kFirstQ && bestLo > low + 1e-6; --q) {
+        const Range& r = g_ranges.q[q - kFirstQ]; double lo = 0, hi = 0;
+        if (r.ok && AutoResRange(ow, oh, r.mn.x, r.mn.y, r.mx.x, r.mx.y, &lo, &hi, true) && lo < bestLo) { best = q; bestLo = lo; bestHi = hi; }
+    }
+    cW = ow; cH = oh; cMin = minPct; cBest = best;
+    g_autoMinS = best < 0 ? 0.0f : (float)bestLo; g_autoMaxS = (float)bestHi;
+    if (best >= 0) { const Range& r = g_ranges.q[best - kFirstQ];
+        Log("XeSS: automatic resolution uses the quality setting %s (accepts %ux%u to %ux%u), steps %.1f%% to %.1f%%", QualityName(best), r.mn.x, r.mn.y, r.mx.x, r.mx.y, bestLo * 100, bestHi * 100); }
     return best;
 }
 
@@ -536,6 +612,8 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
 {
     if (g_state != kReady || !g_cap.valid) return false;
     g_cap.valid = false;
+    static UINT wasW = 0, wasH = 0; static int since = 0; // frames since the render size changed
+    if (g_cap.renderW != wasW || g_cap.renderH != wasH) { wasW = g_cap.renderW; wasH = g_cap.renderH; since = 0; } else if (since < 99) ++since;
     D3D11_TEXTURE2D_DESC od{};
     if (!TexDesc(output, &od) || !Rgba8(od.Format) || od.Width < g_cap.renderW || od.Height < g_cap.renderH) {
         static int logs = 0;
@@ -553,12 +631,17 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     }
     const bool reversed = cal.depthMode == 2 || (cal.depthMode == 0 && g_depthReversed == 1);
     const uint32_t flags = XESS_INIT_FLAG_LDR_INPUT_COLOR | (reversed ? XESS_INIT_FLAG_INVERTED_DEPTH : 0);
-    // quality setting: re-chosen when the render size changes and the current one does not allow it
+    // quality setting: chosen again when the render size changes; with automatic resolution one for all of its sizes
+    const bool autoRes = Overlay_AutoRes();
     int quality = g_key.quality;
-    if (!g_ctx || g_keyRW != g_cap.renderW || g_keyRH != g_cap.renderH || g_key.ow != ow || g_key.oh != oh) {
+    if (autoRes || !g_ctx || g_keyRW != g_cap.renderW || g_keyRH != g_cap.renderH || g_key.ow != ow || g_key.oh != oh) {
         const UINT size[4] = { g_cap.renderW, g_cap.renderH, ow, oh };
         const bool known = memcmp(g_refused, size, sizeof(size)) == 0; static int logs = 0;
-        quality = known ? -1 : PickQuality(g_cap.renderW, g_cap.renderH, ow, oh);
+        quality = known ? -1 : autoRes ? AutoQuality(ow, oh) : PickQuality(g_cap.renderW, g_cap.renderH, ow, oh);
+        if (quality >= 0 && !g_ranges.q[quality - kFirstQ].Has(g_cap.renderW, g_cap.renderH)) { // a frame before the size is inside the new range
+            static int n = 0; if (n++ < 10) Log("XeSS: render size %ux%u is outside what automatic resolution's setting accepts - frame left to the game's TAA", g_cap.renderW, g_cap.renderH);
+            g_cap.reset = true; return false;
+        }
         if (quality == -2) {                         // no video memory left for a moment, say
             if (logs++ < 10) Log("XeSS: no context to ask for the quality ranges - frame left to the game's TAA");
             snprintf(g_status, sizeof(g_status), "XeSS: context creation failed"); return false;
@@ -572,7 +655,7 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     }
     const CtxKey key{ ow, oh, quality, flags };
     if (!g_ctx || !(key == g_key)) { DestroyContext(); if (!CreateContext(key)) return false; }
-    g_keyRW = g_cap.renderW; g_keyRH = g_cap.renderH;
+    g_keyRW = autoRes ? 0 : g_cap.renderW; g_keyRH = autoRes ? 0 : g_cap.renderH; // 0: chosen again when automatic resolution is switched off
     const float vx = (cal.flipMvX ? 1.0f : -1.0f) * (float)g_cap.renderW, vy = (cal.flipMvY ? 1.0f : -1.0f) * (float)g_cap.renderH;
     if (vx != g_velX || vy != g_velY) { pSetVelocityScale(g_ctx, vx, vy); g_velX = vx; g_velY = vy; }
 
@@ -603,9 +686,12 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     if (cal.noJitter) jx = jy = 0;
     // XeSS refuses a jitter outside +-0.5 px. The game's jitter pattern starts each cycle at exactly (+-0.5, +-0.5)
     // (measured in game: every 63rd frame), which reading it back from the projection matrix can round a hair past
-    // 0.5: clamp those. Anything further out (seen on the frame the render size changes: jitter of the old size) is
-    // skipped: the game's own anti-aliasing shows for that frame and the history restarts on the next one.
-    const auto nearEdge = [](float& v) { if (v > 0.5f && v < 0.52f) v = 0.5f; else if (v < -0.5f && v > -0.52f) v = -0.5f; };
+    // 0.5: clamp those. The frame in which the render size grows still has the offset of the old size (up to 1.26 times too
+    // large at a step of automatic resolution, 3 times from 33 to 100 %): clamped too, so that one frame lies a fraction of a pixel
+    // off instead of the game's own anti-aliasing showing for a moment and the picture's history starting over. Anything else
+    // is skipped, and the history restarts on the next frame.
+    const float room = since < 3 ? 1.56f : 0.52f;
+    const auto nearEdge = [&](float& v) { if (v > 0.5f && v < room) v = 0.5f; else if (v < -0.5f && v > -room) v = -0.5f; };
     nearEdge(jx); nearEdge(jy);
     if (fabsf(jx) > 0.5f || fabsf(jy) > 0.5f) {
         static int n = 0;
@@ -671,6 +757,6 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
         Log("XeSS: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)reset);
     g_cap.reset = false;
     snprintf(g_status, sizeof(g_status), "XeSS active: %u x %u -> %u x %u (XeSS %s, %s%s%s)", g_cap.renderW, g_cap.renderH, ow, oh, g_version,
-             QualityName(g_key.quality), sharpened ? ", sharpened" : "", reversed ? ", reversed depth" : "");
+             autoRes ? "Automatic resolution" : QualityName(g_key.quality), sharpened ? ", sharpened" : "", reversed ? ", reversed depth" : "");
     return true;
 }

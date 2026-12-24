@@ -29,6 +29,7 @@
 #include "latency.h"
 #include "framegen.h"
 #include "autores.h"
+#include "autores_ctl.h"
 #include "fsr11.h"
 #include "steptrace.h"
 #include "gpuprof.h"
@@ -1073,7 +1074,7 @@ static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11Shade
     {   // largest render size = the engine's output size (automatic resolution sizes the upscaler inputs to it)
         UINT ow = 0, oh = 0;
         if (EngineOutputSize(&ow, &oh)) { m.cap.maxW = ow; m.cap.maxH = oh; }
-        else { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_MAXIN", ev, 4) && ev[0] == L'1') { m.cap.maxW = cw * 2; m.cap.maxH = ch * 2; } } // test program: output = 2 x input
+        else { wchar_t ev[16]; if (DevEnv(L"RELINK_TEST_MAXIN", ev, 16) && swscanf_s(ev, L"%ux%u", &m.cap.maxW, &m.cap.maxH) != 2) { m.cap.maxW = cw * 2; m.cap.maxH = ch * 2; } } // test program: <width>x<height>, or 1: output = 2 x input
     }
     DlssCalib cal{}; Overlay_GetDlssCalib(&cal);
     int idx = g_jitIdx.load();
@@ -2922,12 +2923,8 @@ static void RenderScaleTick()
     volatile int32_t* e = GameI32(kRvaDispTable + idx * 0x4c);
     int outW = e[0x2c / 4], outH = e[0x30 / 4];
     if (outW <= 0 || outH <= 0) return;
-    // Even sizes. XeSS rounds up: Intel's minimum input for each XeSS setting equals its optimal size (2259 x 1271 for
-    // Quality at 4K, 1707 x 960 for Ultra Quality at 1440p), so rounding down left the size 1 pixel short and XeSS fell
-    // back to a lower setting. DLSS, FSR and the game's TAA keep their sizes (round to nearest, then down to even).
     const bool up = Overlay_Upscaler() == kUpXeSS;
-    auto even = [&](int full) { const double v = full * scale; return up ? ((int)ceil(v - 1e-6) + 1) & ~1 : (int)(v + 0.5) & ~1; };
-    int w = native ? outW : (std::min)(even(outW), outW), h = native ? outH : (std::min)(even(outH), outH);
+    const int w = RenderPx(outW, scale, up), h = RenderPx(outH, scale, up);
     if (!native) touched = true;
     else if (e[0x24 / 4] == w && e[0x28 / 4] == h && *GameI32(kRvaInternalW) == w && *GameI32(kRvaInternalH) == h) { touched = false; return; }
     if (e[0x24 / 4] != w || e[0x28 / 4] != h) {
@@ -3584,8 +3581,9 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID)
         Overlay_TickIatHooks();
         if (HANDLE t = CreateThread(nullptr, 0, MonitorThread, nullptr, 0, nullptr)) CloseHandle(t);
     } else if (reason == DLL_PROCESS_DETACH && !g_passive && g_log) {
-        // a log without this line means the game did not exit normally (crash, or killed). Never wait on the lock
-        // here: at process exit another thread may have been stopped while holding it.
+        // For the test program: Relink's own logs never have this line, not even after a normal exit (ten sessions), so
+        // without it nothing is wrong. Never wait on the lock here: at process exit another thread may have been stopped
+        // while holding it.
         if (TryEnterCriticalSection(&g_logLock)) { fputs("[game exited normally]\n", g_log); fflush(g_log); LeaveCriticalSection(&g_logLock); }
     }
     return TRUE;

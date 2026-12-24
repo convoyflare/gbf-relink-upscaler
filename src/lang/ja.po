@@ -77,11 +77,11 @@ msgstr "自動解像度"
 msgid ""
 "Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
 "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
-"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+"Experimental: tested on one NVIDIA RTX 5070 Ti only."
 msgstr ""
 "フレームレートを安定させるために、レンダリング解像度を自動で変更します。激しい戦闘では低く、グラフィックスカードに余裕があるときは高くなります。映像は画面の解像度のままで、変わるのはアップスケーラーへの入力だけです。これがオンの間、上の「品質レベル」は開始時の値としてだけ使われます。\n\n"
 "ゲームは変更のたびにレンダリングバッファーを作り直すため、短い引っかかりとして見えることがあります。そのため、変更は数段階で、多くても数秒に1回だけ行われます。\n\n"
-"実験的機能：NVIDIA RTX 5070 Ti 1枚でのみテストしています。DLSS と FSR で動作し、XeSS では動作しません。"
+"実験的機能：NVIDIA RTX 5070 Ti 1枚でのみテストしています。"
 
 #. menu
 #, fuzzy
@@ -115,10 +115,10 @@ msgstr "最低レンダリングスケール"
 #. menu
 #, fuzzy
 msgid ""
-"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance and XeSS Balanced.\n\n"
 "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
 msgstr ""
-"画面解像度に対するこの割合（1辺あたり）を下回ることはありません。50% = DLSS / FSR のパフォーマンス。\n\n"
+"画面解像度に対するこの割合（1辺あたり）を下回ることはありません。50% = DLSS / FSR のパフォーマンス、XeSS のバランス。\n\n"
 "DLSS での最低値は 50% です。DLSS は再起動せずにそれより小さいサイズへ切り替えることができません。"
 
 #. menu
@@ -128,8 +128,8 @@ msgstr "最高レンダリングスケール"
 
 #. menu
 #, fuzzy
-msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
-msgstr "これを上回ることはありません。100% = DLAA / ネイティブAA、67% = クオリティ。"
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality."
+msgstr "これを上回ることはありません。100% = DLAA / ネイティブAA、67% = DLSS / FSR のクオリティ、XeSS のウルトラクオリティ。"
 
 #. menu
 #, fuzzy
@@ -1037,6 +1037,31 @@ msgstr "右下"
 
 #. menu
 #, fuzzy
+msgid "D-pad up"
+msgstr "方向ボタン 上"
+
+#. menu
+#, fuzzy
+msgid "D-pad down"
+msgstr "方向ボタン 下"
+
+#. menu
+#, fuzzy
+msgid "D-pad left"
+msgstr "方向ボタン 左"
+
+#. menu
+#, fuzzy
+msgid "D-pad right"
+msgstr "方向ボタン 右"
+
+#. menu
+#, fuzzy
+msgid "Open with a controller"
+msgstr "コントローラーで開く"
+
+#. menu
+#, fuzzy
 msgid "Text size"
 msgstr "文字サイズ"
 
@@ -1074,6 +1099,22 @@ msgstr "配色"
 #, fuzzy
 msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
 msgstr "メニューの配色です。ハイコントラストは、読みやすいように、黒地に白い文字と黄色の強調表示を使います。"
+
+#. menu
+#, fuzzy
+msgid ""
+"Keep the first button pressed and hold the second one for half a second: this menu opens, and closes the same way. A shorter press does what it always does in the game.\n\n"
+"View is the small button with two squares, Menu the one with three lines. On a PlayStation controller, LB is L1, RB is R1, LT is L2, RT is R2, View is Share or Create, and Menu is Options.\n\n"
+"In this menu, the direction pad or the left stick selects a setting. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls."
+msgstr ""
+"1つ目のボタンを押したまま、2つ目のボタンを0.5秒間押し続けると、このメニューが開きます。閉じるときも同じです。それより短く押した場合は、ゲーム内でいつもどおりに働きます。\n\n"
+"View は四角が2つ重なった小さなボタン、Menu は3本線のボタンです。PlayStation のコントローラーでは、LB は L1、RB は R1、LT は L2、RT は R2、View は Share または Create、Menu は Options です。\n\n"
+"このメニューでは、方向ボタンか左スティックで設定を選びます。A で開く・切り替え、左右でスライダーを動かし、B で戻り、LB と RB でほかのタブを表示し、右スティックでスクロールします。"
+
+#. menu
+#, fuzzy
+msgid "Relink uses these buttons itself while you play, so this menu may open when you don't want it to. With Menu as the second button, that does not happen."
+msgstr "これらのボタンはプレイ中に Relink 自体も使うため、意図せずこのメニューが開くことがあります。2つ目のボタンを Menu にすると、それは起こりません。"
 
 #. menu
 #, fuzzy
@@ -1213,6 +1254,11 @@ msgid "relink_hook.ini cannot be saved: your changes only last until you close t
 msgstr "relink_hook.ini を保存できません。変更はゲームを終了するまでの間だけ有効です。"
 
 #. menu
+#, fuzzy
+msgid "B closes this menu, LB and RB show the other tabs. Your changes are saved by themselves."
+msgstr "B でこのメニューを閉じ、LB と RB でほかのタブを表示します。変更は自動で保存されます。"
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "%s または Esc でこのメニューを閉じます。変更は自動で保存されます。"
@@ -1221,6 +1267,11 @@ msgstr "%s または Esc でこのメニューを閉じます。変更は自動�
 #, c-format, fuzzy
 msgid "relink_hook loaded  -  press %s for upscaler settings"
 msgstr "relink_hook を読み込みました  -  %s を押すとアップスケーラーの設定が開きます"
+
+#. menu
+#, c-format, fuzzy
+msgid "With a controller: keep %s pressed and hold %s for half a second"
+msgstr "コントローラー: %s を押したまま %s を0.5秒間押し続けてください"
 
 #. menu
 #, c-format, fuzzy

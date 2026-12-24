@@ -13,6 +13,7 @@
 // private copy, so FSR sees linear light), depth = the game's depth SRV, motion R16G16_FLOAT render-size UV units.
 #define WIN32_LEAN_AND_MEAN
 #include "fsr11.h"
+#include "margin.h"
 #include "overlay.h"
 #include "motionsharp.h"
 #include <d3d11_1.h>
@@ -483,7 +484,12 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
         if (g_depthReversed < 0 && cal.depthMode == 0) DetectDepthDirection(imm, in.depthSrv);
         const bool inv = cal.depthMode == 2 || (cal.depthMode == 0 && g_depthReversed == 1);
         TimeQ* tq = TimeBegin(imm);
-        if (linearise) imm->CopySubresourceRegion(g_tex[tColorLin].t, 0, 0, 0, 0, in.color, 0, nullptr);
+        if (linearise) {
+#ifdef RELINK_DEV
+            TestBeside(imm, g_tex[tColorLin].t, rw, rh, in.renderW, in.renderH, 0xFFFF00FF);
+#endif
+            imm->CopySubresourceRegion(g_tex[tColorLin].t, 0, 0, 0, 0, in.color, 0, nullptr);
+        }
 
         // ---- constants (fsr3upscalerDispatch)
         LARGE_INTEGER now; QueryPerformanceCounter(&now);

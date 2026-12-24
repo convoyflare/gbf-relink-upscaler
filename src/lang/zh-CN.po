@@ -77,11 +77,11 @@ msgstr "自动分辨率"
 msgid ""
 "Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
 "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
-"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+"Experimental: tested on one NVIDIA RTX 5070 Ti only."
 msgstr ""
 "自动改变渲染分辨率以保持稳定的帧率。战斗激烈时降低，显卡有余力时提高。画面仍以你的屏幕分辨率输出，改变的只是超分辨率的输入。开启后，上方的“质量等级”只作为起始值。\n\n"
 "每次改变时，游戏都会重建渲染缓冲区，可能出现短暂卡顿。因此它只分几档调整，最多每隔几秒调整一次。\n\n"
-"实验性：仅在一块 NVIDIA RTX 5070 Ti 上测试过。支持 DLSS 和 FSR，不支持 XeSS。"
+"实验性：仅在一块 NVIDIA RTX 5070 Ti 上测试过。"
 
 #. menu
 #, fuzzy
@@ -115,10 +115,10 @@ msgstr "最低渲染比例"
 #. menu
 #, fuzzy
 msgid ""
-"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance and XeSS Balanced.\n\n"
 "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
 msgstr ""
-"渲染分辨率不会低于屏幕分辨率的这个比例（按单边计算）。50% = DLSS / FSR 的“性能”。\n\n"
+"渲染分辨率不会低于屏幕分辨率的这个比例（按单边计算）。50% = DLSS / FSR 的“性能”和 XeSS 的“平衡”。\n\n"
 "使用 DLSS 时最低为 50%：DLSS 不重新启动就无法切换到更小的尺寸。"
 
 #. menu
@@ -128,8 +128,8 @@ msgstr "最高渲染比例"
 
 #. menu
 #, fuzzy
-msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
-msgstr "渲染分辨率不会高于这个比例。100% = DLAA / 原生 AA，67% = “质量”。"
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality."
+msgstr "渲染分辨率不会高于这个比例。100% = DLAA / 原生 AA，67% = DLSS / FSR 的“质量”和 XeSS 的“超高质量”。"
 
 #. menu
 #, fuzzy
@@ -1037,6 +1037,31 @@ msgstr "右下"
 
 #. menu
 #, fuzzy
+msgid "D-pad up"
+msgstr "方向键上"
+
+#. menu
+#, fuzzy
+msgid "D-pad down"
+msgstr "方向键下"
+
+#. menu
+#, fuzzy
+msgid "D-pad left"
+msgstr "方向键左"
+
+#. menu
+#, fuzzy
+msgid "D-pad right"
+msgstr "方向键右"
+
+#. menu
+#, fuzzy
+msgid "Open with a controller"
+msgstr "用手柄打开"
+
+#. menu
+#, fuzzy
 msgid "Text size"
 msgstr "文字大小"
 
@@ -1074,6 +1099,22 @@ msgstr "配色"
 #, fuzzy
 msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
 msgstr "菜单的配色。高对比度使用黑底白字和黄色高亮，更易阅读。"
+
+#. menu
+#, fuzzy
+msgid ""
+"Keep the first button pressed and hold the second one for half a second: this menu opens, and closes the same way. A shorter press does what it always does in the game.\n\n"
+"View is the small button with two squares, Menu the one with three lines. On a PlayStation controller, LB is L1, RB is R1, LT is L2, RT is R2, View is Share or Create, and Menu is Options.\n\n"
+"In this menu, the direction pad or the left stick selects a setting. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls."
+msgstr ""
+"按住第一个键不放，再按住第二个键半秒，即可打开此菜单，关闭方法相同。按得更短时，按键在游戏中的作用和平时一样。\n\n"
+"View 是带有两个方块的小按键，Menu 是带有三条横线的按键。在 PlayStation 手柄上，LB 是 L1，RB 是 R1，LT 是 L2，RT 是 R2，View 是 Share 或 Create，Menu 是 Options。\n\n"
+"在此菜单中，用方向键或左摇杆选择设置。A 打开或切换，左右键移动滑块，B 返回，LB 和 RB 显示其他选项卡，右摇杆滚动。"
+
+#. menu
+#, fuzzy
+msgid "Relink uses these buttons itself while you play, so this menu may open when you don't want it to. With Menu as the second button, that does not happen."
+msgstr "游戏过程中 Relink 本身也会用到这些按键，因此此菜单可能会意外打开。把第二个键设为 Menu 就不会这样。"
 
 #. menu
 #, fuzzy
@@ -1213,6 +1254,11 @@ msgid "relink_hook.ini cannot be saved: your changes only last until you close t
 msgstr "无法保存 relink_hook.ini：你的更改只在关闭游戏之前有效。"
 
 #. menu
+#, fuzzy
+msgid "B closes this menu, LB and RB show the other tabs. Your changes are saved by themselves."
+msgstr "按 B 关闭此菜单，按 LB 和 RB 显示其他选项卡。更改会自动保存。"
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "按 %s 或 Esc 关闭此菜单。更改会自动保存。"
@@ -1221,6 +1267,11 @@ msgstr "按 %s 或 Esc 关闭此菜单。更改会自动保存。"
 #, c-format, fuzzy
 msgid "relink_hook loaded  -  press %s for upscaler settings"
 msgstr "relink_hook 已加载  -  按 %s 打开超分辨率设置"
+
+#. menu
+#, c-format, fuzzy
+msgid "With a controller: keep %s pressed and hold %s for half a second"
+msgstr "使用手柄：按住 %s 不放，再按住 %s 半秒"
 
 #. menu
 #, c-format, fuzzy

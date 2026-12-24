@@ -69,7 +69,7 @@ void   Overlay_OnDevice(ID3D11Device* dev);     // game's real device created: h
 HRESULT Overlay_WrapDirectInput(HRESULT hr, LPVOID* out); // DirectInput8Create result: hook device reads
 int    Overlay_Upscaler();                      // Upscaler
 double Overlay_RenderScale();                   // effective internal render scale (0.33..1) for the current settings
-bool   Overlay_AutoRes();                       // automatic resolution is running (DLSS or FSR, nothing forced)
+bool   Overlay_AutoRes();                       // automatic resolution is running (DLSS, FSR or XeSS, nothing forced)
 bool   Overlay_AutoResConfig(int* targetFps, int* minPct, int* maxPct, double* startScale); // its settings; false = off
 float  Overlay_MipBias();                       // texture LOD bias for the current render scale (0 = none)
 bool   Overlay_Anisotropic16();                 // 16x anisotropic filtering on the game's material samplers

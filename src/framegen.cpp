@@ -31,6 +31,7 @@
 // RELINK_TEST_FG_HZ2=100: any display but the main one counts as 100 Hz; RELINK_TEST_FG_DRIVERMAX: see latency.cpp.
 #define WIN32_LEAN_AND_MEAN
 #include "framegen.h"
+#include "margin.h"
 #include "fgshow.h"
 #include "fgbehind.h"
 #include "overlay.h"
@@ -625,10 +626,11 @@ void FrameGen_Capture(ID3D11DeviceContext* imm, const DlssCapture& c, const floa
     const UINT tw = c.maxW > md.Width ? c.maxW : md.Width, th = c.maxH > md.Height ? c.maxH : md.Height; // largest render size: made once
     if (in->tw != tw || in->th != th || !in->depthRtv) {
         SafeRelease(in->depthRtv); ReleaseShared(in->depth); ReleaseShared(in->motion); in->tw = in->th = 0;
-        if (TestIs(kFail, L"inputs") || !MakeShared(in->depth, tw, th, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET) || !MakeShared(in->motion, tw, th, DXGI_FORMAT_R16G16_FLOAT, 0)
+        if (TestIs(kFail, L"inputs") || !MakeShared(in->depth, tw, th, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET) || !MakeShared(in->motion, tw, th, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_RENDER_TARGET)
             || FAILED(g_dev->CreateRenderTargetView(in->depth.t11, nullptr, &in->depthRtv))) { ++g_inputFails; return; } // DoPresent gives up after 3
-        in->tw = tw; in->th = th;
+        in->tw = tw; in->th = th; in->renderW = 0;
     }
+    if (in->renderW != c.renderW || in->renderH != c.renderH) { Blank(g_dev, imm, in->depth.t11); Blank(g_dev, imm, in->motion.t11); } // nothing of a larger picture beside this one
     imm->CopySubresourceRegion(in->motion.t11, 0, 0, 0, 0, c.motion, 0, nullptr);
     ID3D11DeviceContext1* c1 = nullptr; ID3DDeviceContextState* prev = nullptr;
     if (preserveState) {
@@ -911,9 +913,9 @@ static void MakeInputs(UINT tw, UINT th, UINT w, UINT h)
 {
     if (TestIs(kFail, L"inputs")) return;
     for (Inputs& i : g_inp) {
-        if (!MakeShared(i.depth, tw, th, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET) || !MakeShared(i.motion, tw, th, DXGI_FORMAT_R16G16_FLOAT, 0)
+        if (!MakeShared(i.depth, tw, th, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET) || !MakeShared(i.motion, tw, th, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_RENDER_TARGET)
             || FAILED(g_dev->CreateRenderTargetView(i.depth.t11, nullptr, &i.depthRtv))) return; // each frame tries again, see FrameGen_Capture
-        i.tw = tw; i.th = th;
+        i.tw = tw; i.th = th; i.renderW = 0;
         if (!MakeShared(i.hudless, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, 0)) return;
         i.hw = w; i.hh = h;
     }

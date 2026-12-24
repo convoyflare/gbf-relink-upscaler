@@ -50,6 +50,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 [list]
 [*][b]FSR 4[/b] and [b]AMD Anti-Lag 2:[/b] never seen running, I have no Radeon card
 [*][b]Automatic resolution:[/b] lowers the resolution by itself when the game gets slow, and raises it again
+[*][b]Menu with a controller:[/b] keep LB pressed, then hold the Menu button for half a second. You can choose other buttons
 [*][b]Frame generation:[/b] adds a picture between every two the game draws, made by NVIDIA DLSS (RTX 40 or newer), AMD FSR or Intel XeSS. Looks smoother, but your buttons react slightly later. Switch it on and off while you play. Not together with ReShade. [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md#frame-generation-optional-experimental]What it needs[/url]
 [*][b]Other screens than 4K:[/b] 1440p, ultrawide and larger than 4K are not tested
 [/list]

@@ -5,6 +5,7 @@
 #include <d3d11_3.h>
 #include <dxgi1_4.h>
 #include <d3dcompiler.h>
+#include <xinput.h>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -18,12 +19,48 @@
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d3dcompiler.lib")
+#pragma comment(lib, "Xinput9_1_0.lib") // the DLL the game uses
 
 // FAKE_PRESENT_SYNC=0: present without vsync (frame limiter tests); default 1
 static int ResizeAt() { static const char* e = getenv("FAKE_RESIZE"); static const int at = e ? atoi(e) : 5; return at; } // before which frame the swapchain gets its real size
 // FAKE_RESIZE_EVERY=<n>: the window's picture gets another size every n frames (full, three quarters, full, ...)
 static int ResizeEvery() { static const char* e = getenv("FAKE_RESIZE_EVERY"); static const int n = e ? atoi(e) : 0; return n; }
 static UINT PresentSync() { static int v = -1; if (v < 0) { char e[4] = ""; v = GetEnvironmentVariableA("FAKE_PRESENT_SYNC", e, 4) && e[0] == '0' ? 0 : 1; } return (UINT)v; }
+
+// FAKE_PAD: controllers (test\fake_xinput.cpp next to this program). All four places are read in every frame; what the game gets goes
+// into pad_seen.txt, one line for each change. FAKE_PAD_READS=<frame>: it stops reading there. FAKE_PAD_THREAD=1: reads all the time on
+// a thread of its own. FAKE_PAD_PAUSE=<frame>:<ms>: it stands still for so long before that frame. The last line has the time at which each picture began, in milliseconds from the first one.
+static std::atomic<int> g_padFrame{ 0 }, g_padReads{ 0 }; static std::atomic<bool> g_padStop{ false }; static FILE* g_padFile = nullptr;
+static void ReadPads()
+{
+    static XINPUT_STATE last[4]{}; static DWORD was[4] = { 1, 1, 1, 1 };
+    for (DWORD i = 0; i < 4; ++i) {
+        XINPUT_STATE s{}; const DWORD r = XInputGetState(i, &s); ++g_padReads;
+        const bool changed = r != was[i] || (!r && memcmp(&s.Gamepad, &last[i].Gamepad, sizeof(s.Gamepad)));
+        // the packet number has to say so too: games may skip a state whose number they know
+        if (changed && !r && !was[i] && s.dwPacketNumber == last[i].dwPacketNumber) fprintf(g_padFile, "SAME NUMBER at frame %d\n", g_padFrame.load());
+        if (changed) { const XINPUT_GAMEPAD& g = s.Gamepad; if (r) { if (was[i] != 1) fprintf(g_padFile, "%d %lu gone\n", g_padFrame.load(), i); }
+            else fprintf(g_padFile, "%d %lu %04X %d %d %d %d %d %d\n", g_padFrame.load(), i, g.wButtons, g.bLeftTrigger, g.bRightTrigger, g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY); }
+        was[i] = r; last[i] = s;
+    }
+}
+static void PadFrame(int fr, int frames)
+{
+    static const bool on = getenv("FAKE_PAD") != nullptr; if (!on) return;
+    static const char *re = getenv("FAKE_PAD_READS"), *te = getenv("FAKE_PAD_THREAD"); static const int until = re ? atoi(re) : 1 << 30; static const bool thread = te && *te == '1';
+    static const HMODULE dll = GetModuleHandleW(L"xinput9_1_0.dll");
+    static const auto setFrame = (void(*)(int))GetProcAddress(dll, "FakePadFrame"); static const auto calls = (int(*)())GetProcAddress(dll, "FakePadCalls");
+    if (!g_padFile) { fopen_s(&g_padFile, "pad_seen.txt", "w"); if (!setFrame) { printf("FAKE_PAD without the pretend DLL\n"); exit(3); } }
+    static int pauseAt = -1, pause = 0; static const char* pe = getenv("FAKE_PAD_PAUSE"); if (pe && pauseAt < 0) sscanf_s(pe, "%d:%d", &pauseAt, &pause);
+    if (fr == pauseAt) Sleep(pause);
+    static std::vector<ULONGLONG> when; when.resize(fr + 1, GetTickCount64());
+    g_padFrame = fr; setFrame(fr);
+    static std::thread t; if (thread && fr == 0) t = std::thread([] { while (!g_padStop) { ReadPads(); if (g_padFrame % 2) Sleep(0); } });
+    if (!thread && fr < until) ReadPads();
+    if (fr == frames - 1) { g_padStop = true; if (t.joinable()) t.join(); fprintf(g_padFile, "game read %d times, the DLL was asked %d times\ntimes", g_padReads.load(), calls());
+        for (const ULONGLONG w : when) fprintf(g_padFile, " %llu", w - when[0]);
+        fprintf(g_padFile, "\n"); fclose(g_padFile); }
+}
 
 static const char* kHlsl = R"(
 Texture2D<float4> tCol : register(t0); Texture2D<float4> tHis : register(t1);
@@ -226,7 +263,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     const char* halfEnv = getenv("FAKE_PAN_HALF"); const bool panHalf = halfEnv && *halfEnv == '1';
     const char* fgEnv = getenv("FAKE_FRAMEGEN"); const bool frameGen = fgEnv && *fgEnv == '1';
     // FAKE_STRIP=1: JIT_OUT saves a full-width strip (output rows 432..599) instead of the centre crop (ghosting test)
-    const char* stripEnv = getenv("FAKE_STRIP"); const bool stripOut = stripEnv && *stripEnv == '1';
+    const char* stripEnv = getenv("FAKE_STRIP"); const bool stripOut = stripEnv && *stripEnv == '1', wholeOut = stripEnv && *stripEnv == '2'; // =2: the whole last picture
     int frames = jit ? 200 : 150;
     { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); } // longer runs (F8 sequence test)
     auto writeRing = [&](int f) -> UINT {
@@ -304,6 +341,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         printf("FAKE_COMPUTE: %s\n", csFill && csOut[0] && csOut[1] ? "ready" : "FAILED");
     }
     for (int fr = 0; fr < frames; ++fr) {
+        PadFrame(fr, frames);
         if (scWait && WaitForSingleObject(scWait, 1000) != WAIT_OBJECT_0) ++scTimeouts;
         if (gameSc && fr == ResizeAt()) printf("ResizeBuffers %ux%u 0x%08lX\n", OW, OH, sc->ResizeBuffers(0, OW, OH, DXGI_FORMAT_UNKNOWN, sd.Flags));
         static UINT bbW = OW, bbH = OH;
@@ -364,13 +402,13 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             }
             ID3D11CommandList* cl = nullptr; rec->FinishCommandList(FALSE, &cl);
             if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); }
-            if (outDir && fr >= frames - 24 && stg) { // centre crop 640x640 of the upscaled image
+            if (outDir && fr >= frames - (wholeOut ? 1 : 24) && stg) { // centre crop 640x640 of the upscaled image
                 ctx->CopyResource(stg, C);
                 D3D11_MAPPED_SUBRESOURCE m;
                 if (SUCCEEDED(ctx->Map(stg, 0, D3D11_MAP_READ, 0, &m))) {
                     char path[MAX_PATH]; snprintf(path, sizeof(path), "%s\\jt_%03d.raw", outDir, fr);
                     FILE* fo = fopen(path, "wb");
-                    if (stripOut) for (UINT y = 432; fo && y < 600; ++y) fwrite((UINT8*)m.pData + y * m.RowPitch, 4, OW, fo);
+                    if (stripOut || wholeOut) for (UINT y = wholeOut ? 0 : 432; fo && y < (wholeOut ? OH : 600); ++y) fwrite((UINT8*)m.pData + y * m.RowPitch, 4, OW, fo);
                     else for (UINT y = (OH - 640) / 2; fo && y < (OH + 640) / 2; ++y) fwrite((UINT8*)m.pData + y * m.RowPitch + (OW - 640) / 2 * 4, 4, 640, fo);
                     if (fo) fclose(fo);
                     ctx->Unmap(stg, 0);

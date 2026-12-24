@@ -5,6 +5,7 @@ Most people only need the quick start. The rest is here to look things up.
 - [Quick start](#quick-start)
 - [What the menu options do](#what-the-menu-options-do)
 - [Menu key and language](#menu-key-and-language)
+- [Open the menu with a controller](#open-the-menu-with-a-controller-experimental)
 - [DLSS models](#dlss-models)
 - [Frame generation](#frame-generation-optional-experimental)
 - [ReShade and other mods](#reshade-and-other-mods)
@@ -59,7 +60,7 @@ After installing, only the upscaler and *Keep native texture detail* are on. Eve
   | Ultra Performance | Ultra Performance | Ultra Performance | 33.3% |
   | Custom | Custom | Custom | 33 to 100% |
 
-- **Automatic resolution** (EXPERIMENTAL, DLSS and FSR only): draws fewer pixels in busy fights and more when your graphics card has room to spare, to hold a steady frame rate. The automatic target is your frame rate limit if you set one, otherwise your screen's refresh rate, but at most 120, because the game never runs faster than that. You can also set the target and the lowest and highest render scale yourself (with DLSS, 50% is the lowest). With frame generation on, it aims at the frames the game itself draws. Each change can show as a short hitch. When your processor slows the game down, not your graphics card, a lower resolution doesn't help.
+- **Automatic resolution** (EXPERIMENTAL): draws fewer pixels in busy fights and more when your graphics card has room to spare, to hold a steady frame rate. The automatic target is your frame rate limit if you set one, otherwise your screen's refresh rate, but at most 120, because the game never runs faster than that. You can also set the target and the lowest and highest render scale yourself (with DLSS, 50% is the lowest). With frame generation on, it aims at the frames the game itself draws. Each change can show as a short hitch. When your processor slows the game down, not your graphics card, a lower resolution doesn't help.
 - **Sharpening:** 0 to 100%. Makes the picture crisper; 20 to 50% is a good start.
 - **Sharper floors and walls (16x anisotropic filtering):** the game itself uses 2x to 8x. Very small performance cost.
 
@@ -87,6 +88,7 @@ While Reflex or Anti-Lag 2 is on, the driver does the frame rate limit. With NVI
 ### Menu / Language tab and Help tab
 
 - **Language**, **text size** (75 to 200%) and **colours** (Dark, Light, Classic, High contrast).
+- **Open with a controller** (EXPERIMENTAL): see [below](#open-the-menu-with-a-controller-experimental).
 - **Screenshot key:** see [below](#screenshots-to-compare).
 - **Save a problem report:** see [Something wrong?](#something-wrong)
 
@@ -130,6 +132,16 @@ A finished set is on the [comparison page](https://convoyflare.github.io/gbf-rel
 **Language:** the menu has the ten languages of the game. **Everything except English is machine translated** and not checked by a native speaker. The tab's name always contains the word "Language", so you can find the way back. The log and the problem report are always in English.
 
 To correct a translation or add a language, put a file named `relink_hook_lang_<code>.po` (for example `relink_hook_lang_de.po`) next to `dinput8.dll`. Start from `src/lang/template.pot` in the source code. Corrections are welcome.
+
+## Open the menu with a controller (EXPERIMENTAL)
+
+**Keep LB pressed, then hold the Menu button (three lines) for half a second.** The menu opens, and closes the same way. On a PlayStation controller, that is L1 and Options.
+
+- **It stays out of your way:** Relink itself uses nothing together with the Menu button, and a shorter press does what it always does in the game.
+- **Other buttons, or off:** in the menu, **Menu / Language** tab, **Open with a controller**. In `relink_hook.ini` it is the line `controller=lb+menu`.
+- **In the menu:** select a setting with the direction pad or the left stick. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls.
+
+It is new and has been tried in the game with one controller only, an 8BitDo Ultimate 3C+. If it doesn't work with yours, see [Something wrong?](#something-wrong)
 
 ## DLSS models
 
@@ -258,6 +270,12 @@ The exact technical requirements are [here](https://github.com/convoyflare/gbf-r
 Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.1.
 
 ## Version history
+
+**Next version** (not released yet)
+
+- Automatic resolution now also works with XeSS. If you already had it switched on, it takes effect with this version.
+- The menu can be opened and used with a controller (EXPERIMENTAL). You can choose the buttons.
+- Fixed: with AMD's FSR, automatic resolution could leave small picture errors for a moment after it changed the resolution. I saw this in a test only, never in the game.
 
 **v23.1**
 

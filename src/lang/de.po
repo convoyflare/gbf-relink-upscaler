@@ -77,11 +77,11 @@ msgstr "Automatische Auflösung"
 msgid ""
 "Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
 "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
-"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+"Experimental: tested on one NVIDIA RTX 5070 Ti only."
 msgstr ""
 "Ändert die Renderauflösung selbstständig, um eine gleichmäßige Bildrate zu halten: niedriger in turbulenten Kämpfen, höher, wenn die Grafikkarte Reserven hat. Das Bild behält die Bildschirmauflösung; nur die Eingabe des Upscalers ändert sich. Die Qualitätsstufe oben ist nur der Startwert, solange diese Option an ist.\n\n"
 "Das Spiel baut bei jeder Änderung seine Renderpuffer neu auf, was als kurzer Hänger sichtbar sein kann. Deshalb erfolgt die Änderung in wenigen Stufen und höchstens alle paar Sekunden.\n\n"
-"Experimentell: nur auf einer einzigen NVIDIA RTX 5070 Ti getestet. Funktioniert mit DLSS und FSR, nicht mit XeSS."
+"Experimentell: nur auf einer einzigen NVIDIA RTX 5070 Ti getestet."
 
 #. menu
 #, fuzzy
@@ -115,10 +115,10 @@ msgstr "Niedrigste Renderskalierung"
 #. menu
 #, fuzzy
 msgid ""
-"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance and XeSS Balanced.\n\n"
 "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
 msgstr ""
-"Dieser Anteil der Bildschirmauflösung (pro Seite) wird nie unterschritten. 50% = DLSS / FSR Leistung.\n\n"
+"Dieser Anteil der Bildschirmauflösung (pro Seite) wird nie unterschritten. 50% = DLSS / FSR Leistung und XeSS Ausgewogen.\n\n"
 "Mit DLSS sind 50% das Minimum: DLSS kann nicht auf kleinere Größen wechseln, ohne neu gestartet zu werden."
 
 #. menu
@@ -128,8 +128,8 @@ msgstr "Höchste Renderskalierung"
 
 #. menu
 #, fuzzy
-msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
-msgstr "Dieser Wert wird nie überschritten. 100% = DLAA / Natives AA, 67% = Qualität."
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality."
+msgstr "Dieser Wert wird nie überschritten. 100% = DLAA / Natives AA, 67% = DLSS / FSR Qualität und XeSS Ultra-Qualität."
 
 #. menu
 #, fuzzy
@@ -1037,6 +1037,31 @@ msgstr "Unten rechts"
 
 #. menu
 #, fuzzy
+msgid "D-pad up"
+msgstr "Steuerkreuz hoch"
+
+#. menu
+#, fuzzy
+msgid "D-pad down"
+msgstr "Steuerkreuz runter"
+
+#. menu
+#, fuzzy
+msgid "D-pad left"
+msgstr "Steuerkreuz links"
+
+#. menu
+#, fuzzy
+msgid "D-pad right"
+msgstr "Steuerkreuz rechts"
+
+#. menu
+#, fuzzy
+msgid "Open with a controller"
+msgstr "Mit Controller öffnen"
+
+#. menu
+#, fuzzy
 msgid "Text size"
 msgstr "Textgröße"
 
@@ -1074,6 +1099,22 @@ msgstr "Farben"
 #, fuzzy
 msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
 msgstr "Die Farben des Menüs. Hoher Kontrast verwendet weißen Text auf Schwarz mit gelben Hervorhebungen, für bessere Lesbarkeit."
+
+#. menu
+#, fuzzy
+msgid ""
+"Keep the first button pressed and hold the second one for half a second: this menu opens, and closes the same way. A shorter press does what it always does in the game.\n\n"
+"View is the small button with two squares, Menu the one with three lines. On a PlayStation controller, LB is L1, RB is R1, LT is L2, RT is R2, View is Share or Create, and Menu is Options.\n\n"
+"In this menu, the direction pad or the left stick selects a setting. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls."
+msgstr ""
+"Die erste Taste gedrückt lassen und die zweite eine halbe Sekunde lang halten: Dieses Menü öffnet sich, und genauso schließt es sich wieder. Ein kürzerer Druck bewirkt im Spiel dasselbe wie immer.\n\n"
+"View ist die kleine Taste mit den zwei Quadraten, Menu die mit den drei Strichen. Auf einem PlayStation-Controller ist LB L1, RB ist R1, LT ist L2, RT ist R2, View ist Share oder Create und Menu ist Options.\n\n"
+"In diesem Menü wählt das Steuerkreuz oder der linke Stick eine Einstellung aus. A öffnet sie oder schaltet sie um, links und rechts bewegen einen Regler, B geht zurück, LB und RB zeigen die anderen Tabs, und der rechte Stick scrollt."
+
+#. menu
+#, fuzzy
+msgid "Relink uses these buttons itself while you play, so this menu may open when you don't want it to. With Menu as the second button, that does not happen."
+msgstr "Relink benutzt diese Tasten beim Spielen selbst, dieses Menü kann sich also ungewollt öffnen. Mit Menu als zweiter Taste passiert das nicht."
 
 #. menu
 #, fuzzy
@@ -1213,6 +1254,11 @@ msgid "relink_hook.ini cannot be saved: your changes only last until you close t
 msgstr "relink_hook.ini lässt sich nicht speichern: Deine Änderungen gelten nur, bis du das Spiel schließt."
 
 #. menu
+#, fuzzy
+msgid "B closes this menu, LB and RB show the other tabs. Your changes are saved by themselves."
+msgstr "B schließt dieses Menü, LB und RB zeigen die anderen Tabs. Änderungen werden automatisch gespeichert."
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "%s oder Esc schließt dieses Menü. Änderungen werden automatisch gespeichert."
@@ -1221,6 +1267,11 @@ msgstr "%s oder Esc schließt dieses Menü. Änderungen werden automatisch gespe
 #, c-format, fuzzy
 msgid "relink_hook loaded  -  press %s for upscaler settings"
 msgstr "relink_hook geladen  -  %s drücken für die Upscaler-Einstellungen"
+
+#. menu
+#, c-format, fuzzy
+msgid "With a controller: keep %s pressed and hold %s for half a second"
+msgstr "Mit Controller: %s gedrückt lassen und %s eine halbe Sekunde lang halten"
 
 #. menu
 #, c-format, fuzzy

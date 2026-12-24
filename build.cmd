@@ -42,10 +42,10 @@ if /i "%1"=="analyze" (
 if not exist bin\dev mkdir bin\dev
 if not exist obj\rel mkdir obj\rel
 if not exist obj\dev mkdir obj\dev
-if not exist obj\imgui_nd mkdir obj\imgui_nd
+if not exist obj\imgui_np mkdir obj\imgui_np
 rem ImGui objects are rebuilt only when missing (they never change here)
-if not exist obj\imgui_nd\imgui_widgets.obj (
-  cl /nologo /c /std:c++17 /O2 /MT /W3 /EHsc /GS /guard:cf /DNDEBUG /I"%IMGUI%" /Foobj\imgui_nd\ ^
+if not exist obj\imgui_np\imgui_widgets.obj (
+  cl /nologo /c /std:c++17 /O2 /MT /W3 /EHsc /GS /guard:cf /DNDEBUG /DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD /I"%IMGUI%" /Foobj\imgui_np\ ^
      "%IMGUI%\imgui.cpp" "%IMGUI%\imgui_draw.cpp" "%IMGUI%\imgui_tables.cpp" "%IMGUI%\imgui_widgets.cpp" ^
      "%IMGUI%\backends\imgui_impl_dx11.cpp" "%IMGUI%\backends\imgui_impl_win32.cpp" || exit /b 1
 )
@@ -67,8 +67,8 @@ exit /b 0
 rem menu translations (src\lang\*.po) as resources
 rc /nologo /i src /fo obj\%1\lang.res src\lang.rc || exit /b 1
 cl %CFLAGS% /Fdobj/%1/ %~3 %INC% /Foobj\%1\ %SRC% %~4 ^
-   obj\imgui_nd\imgui.obj obj\imgui_nd\imgui_draw.obj obj\imgui_nd\imgui_tables.obj obj\imgui_nd\imgui_widgets.obj ^
-   obj\imgui_nd\imgui_impl_dx11.obj obj\imgui_nd\imgui_impl_win32.obj obj\%1\lang.res ^
+   obj\imgui_np\imgui.obj obj\imgui_np\imgui_draw.obj obj\imgui_np\imgui_tables.obj obj\imgui_np\imgui_widgets.obj ^
+   obj\imgui_np\imgui_impl_dx11.obj obj\imgui_np\imgui_impl_win32.obj obj\%1\lang.res ^
    /link /DEBUG:FULL /OPT:REF /OPT:ICF /PDB:%2/dinput8.pdb /PDBALTPATH:dinput8.pdb /DLL /DEF:src\dinput8.def /OUT:%2\dinput8.dll /GUARD:CF /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT ^
    user32.lib d3d11.lib dxgi.lib d3dcompiler.lib imm32.lib dwmapi.lib advapi32.lib ^
    "%NGX%\lib\Windows_x86_64\x64\nvsdk_ngx_s.lib" || exit /b 1

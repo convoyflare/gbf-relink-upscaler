@@ -137,6 +137,28 @@ int main()
         Check(ok, "the steps DLSS accepts, at five screen and range combinations");
         Check(top == 0.5 && c.Scale() == 1.0, "uses the whole range");
     }
+    // 11. XeSS takes even sizes that are rounded up (its smallest input is its optimal size, 2259 x 1271 for Quality at 4K), DLSS and
+    // FSR to the nearest: the ranges are Intel's own answers (libxess 2.0.2) for 4K.
+    {
+        bool even = true, up = true, old = true;
+        const int screens[][2] = { { 7680, 4320 }, { 5120, 1440 }, { 3840, 2160 }, { 3440, 1440 }, { 2560, 1440 }, { 2560, 1080 }, { 1920, 1080 }, { 1366, 768 }, { 1280, 800 } };
+        for (auto& scr : screens) for (int full : scr) for (double s : AutoResCtl().steps) {
+            const int a = RenderPx(full, s, true), b = RenderPx(full, s, false);
+            even = even && (a == full || a % 2 == 0) && (b == full || b % 2 == 0) && a <= full && b <= full;
+            up = up && a >= full * s - 1e-3 && a < full * s + 2;
+            old = old && b == (s >= 0.999 ? full : ((int)(full * s + 0.5) & ~1));
+        }
+        struct { unsigned minW, minH; double lo, loDown; } x[] = { { 1280, 720, 1.0 / 3.0, 1.0 / 3.0 }, { 1670, 940, 0.5, 0.5 }, { 1920, 1080, 0.5, 0.5 }, { 2259, 1271, 2.0 / 3.0, 2.0 / 3.0 },
+            { 2560, 1440, 2.0 / 3.0, 2.0 / 3.0 }, { 2954, 1662, 0.85, 0.85 }, { 3840, 2160, 1.0, 1.0 }, { 1613, 907, 0.42, 0.5 } }; // the last one: only reached when rounded up
+        bool ok = true;
+        for (auto& r : x) { double lo = 0, hi = 0, lo2 = 0, hi2 = 0;
+            ok = ok && AutoResRange(3840, 2160, r.minW, r.minH, 3840, 2160, &lo, &hi, true) && fabs(lo - r.lo) < 1e-3 && hi == 1.0;
+            ok = ok && AutoResRange(3840, 2160, r.minW, r.minH, 3840, 2160, &lo2, &hi2) && fabs(lo2 - r.loDown) < 1e-3; }
+        printf("11. Sizes: 85 %% of 1080 is %d for XeSS and %d for the others\n", RenderPx(1080, 0.85, true), RenderPx(1080, 0.85, false));
+        Check(even && up, "XeSS: even sizes, never below the step, never above the screen");
+        Check(old, "DLSS, FSR: the same sizes as before");
+        Check(ok, "the steps each XeSS setting accepts");
+    }
     // 12.-15. Frame generation: the game is held at 59 fps, the generator's work is part of the fixed share, and below the
     // limit the GPU time reads a third too long (lower clock, gaps), as in the game: 15.5 ms at 67 % where about 12 were needed.
     struct Fg { double fixedMs, pixelMs; };

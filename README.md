@@ -54,6 +54,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 | **NVIDIA Reflex** | Less delay between pressing a button and seeing it | ✅ Tested |
 | **AMD Anti-Lag 2** | The same for a Radeon RX 5000 or newer | 🧪 Never seen running |
 | **Menu** (Insert key) | Change the settings while you play, with help next to almost every option | ✅ Tested |
+| **Menu with a controller** | Keep LB pressed, then hold the Menu button for half a second. You can choose other buttons | 🧪 Experimental |
 | **Menu languages** | The ten languages the game has | Machine translated, except English |
 | **Comparison screenshots** | Saves the same view with each upscaler. Choose a key for it in the menu | ✅ Tested |
 

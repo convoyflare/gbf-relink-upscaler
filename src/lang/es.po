@@ -77,11 +77,11 @@ msgstr "Resolución automática"
 msgid ""
 "Changes the render resolution by itself to keep a steady frame rate: lower in busy fights, higher when your graphics card has room to spare. The picture stays at your screen resolution; only the upscaler's input changes. The quality level above is only the starting point while this is on.\n\n"
 "The game rebuilds its render buffers at every change, which can show as a short hitch, so it changes in a few steps and at most every few seconds.\n\n"
-"Experimental: tested on one NVIDIA RTX 5070 Ti only. Works with DLSS and FSR, not XeSS."
+"Experimental: tested on one NVIDIA RTX 5070 Ti only."
 msgstr ""
 "Ajusta automáticamente la resolución de renderizado para mantener los FPS estables: más baja en combates intensos, más alta cuando a tu tarjeta gráfica le sobra potencia. La imagen se mantiene en la resolución de tu pantalla; solo cambia lo que recibe el reescalador. El Nivel de calidad de arriba es solo el punto de partida mientras esto está activado.\n\n"
 "El juego vuelve a crear sus búferes de renderizado con cada cambio, y eso puede notarse como un pequeño tirón; por eso cambia en pocos pasos y, como mucho, cada varios segundos.\n\n"
-"Experimental: probado solo en una NVIDIA RTX 5070 Ti. Funciona con DLSS y FSR, no con XeSS."
+"Experimental: probado solo en una NVIDIA RTX 5070 Ti."
 
 #. menu
 #, fuzzy
@@ -115,10 +115,10 @@ msgstr "Escala de renderizado mínima"
 #. menu
 #, fuzzy
 msgid ""
-"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance.\n\n"
+"It never goes below this share of your screen resolution (per side). 50% = DLSS / FSR Performance and XeSS Balanced.\n\n"
 "With DLSS the lowest is 50%: DLSS cannot switch to smaller sizes without being restarted."
 msgstr ""
-"Nunca baja de este porcentaje de la resolución de tu pantalla (por lado). 50% = Rendimiento de DLSS / FSR.\n\n"
+"Nunca baja de este porcentaje de la resolución de tu pantalla (por lado). 50% = Rendimiento de DLSS / FSR y Equilibrado de XeSS.\n\n"
 "Con DLSS el mínimo es 50%: DLSS no puede cambiar a tamaños más pequeños sin reiniciarse."
 
 #. menu
@@ -128,8 +128,8 @@ msgstr "Escala de renderizado máxima"
 
 #. menu
 #, fuzzy
-msgid "It never goes above this. 100% = DLAA / Native AA, 67% = Quality."
-msgstr "Nunca sube de este valor. 100% = DLAA / AA nativo, 67% = Calidad."
+msgid "It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality."
+msgstr "Nunca sube de este valor. 100% = DLAA / AA nativo, 67% = Calidad de DLSS / FSR y Ultracalidad de XeSS."
 
 #. menu
 #, fuzzy
@@ -1037,6 +1037,31 @@ msgstr "Abajo a la derecha"
 
 #. menu
 #, fuzzy
+msgid "D-pad up"
+msgstr "Cruceta arriba"
+
+#. menu
+#, fuzzy
+msgid "D-pad down"
+msgstr "Cruceta abajo"
+
+#. menu
+#, fuzzy
+msgid "D-pad left"
+msgstr "Cruceta izquierda"
+
+#. menu
+#, fuzzy
+msgid "D-pad right"
+msgstr "Cruceta derecha"
+
+#. menu
+#, fuzzy
+msgid "Open with a controller"
+msgstr "Abrir con el mando"
+
+#. menu
+#, fuzzy
 msgid "Text size"
 msgstr "Tamaño del texto"
 
@@ -1074,6 +1099,22 @@ msgstr "Colores"
 #, fuzzy
 msgid "The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading."
 msgstr "Los colores del menú. Alto contraste usa texto blanco sobre negro con resaltados amarillos, para leer con más facilidad."
+
+#. menu
+#, fuzzy
+msgid ""
+"Keep the first button pressed and hold the second one for half a second: this menu opens, and closes the same way. A shorter press does what it always does in the game.\n\n"
+"View is the small button with two squares, Menu the one with three lines. On a PlayStation controller, LB is L1, RB is R1, LT is L2, RT is R2, View is Share or Create, and Menu is Options.\n\n"
+"In this menu, the direction pad or the left stick selects a setting. A opens or switches it, left and right move a slider, B goes back, LB and RB show the other tabs, and the right stick scrolls."
+msgstr ""
+"Mantén pulsado el primer botón y, sin soltarlo, mantén el segundo medio segundo: este menú se abre, y se cierra de la misma forma. Una pulsación más corta hace en el juego lo de siempre.\n\n"
+"View es el botón pequeño con dos cuadrados y Menu el de las tres líneas. En un mando de PlayStation, LB es L1, RB es R1, LT es L2, RT es R2, View es Share o Create y Menu es Options.\n\n"
+"En este menú, la cruceta o el stick izquierdo seleccionan un ajuste. A lo abre o lo cambia, izquierda y derecha mueven un control deslizante, B vuelve atrás, LB y RB muestran las otras pestañas y el stick derecho desplaza el contenido."
+
+#. menu
+#, fuzzy
+msgid "Relink uses these buttons itself while you play, so this menu may open when you don't want it to. With Menu as the second button, that does not happen."
+msgstr "Relink ya usa estos botones mientras juegas, así que este menú puede abrirse sin querer. Con Menu como segundo botón no ocurre."
 
 #. menu
 #, fuzzy
@@ -1213,6 +1254,11 @@ msgid "relink_hook.ini cannot be saved: your changes only last until you close t
 msgstr "No se puede guardar relink_hook.ini: tus cambios solo duran hasta que cierres el juego."
 
 #. menu
+#, fuzzy
+msgid "B closes this menu, LB and RB show the other tabs. Your changes are saved by themselves."
+msgstr "B cierra este menú, LB y RB muestran las otras pestañas. Tus cambios se guardan solos."
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "%s o Esc cierra este menú. Tus cambios se guardan solos."
@@ -1221,6 +1267,11 @@ msgstr "%s o Esc cierra este menú. Tus cambios se guardan solos."
 #, c-format, fuzzy
 msgid "relink_hook loaded  -  press %s for upscaler settings"
 msgstr "relink_hook cargado  -  pulsa %s para ver los ajustes del reescalador"
+
+#. menu
+#, c-format, fuzzy
+msgid "With a controller: keep %s pressed and hold %s for half a second"
+msgstr "Con el mando: mantén pulsado %s y, sin soltarlo, mantén %s medio segundo"
 
 #. menu
 #, c-format, fuzzy
