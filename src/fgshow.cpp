@@ -9,6 +9,7 @@
 #include "fgshow.h"
 #include "fgbehind.h"
 #include "overlay.h"
+#include "latency.h"
 #include <atomic>
 #include <initializer_list>
 #include <cmath>
@@ -149,9 +150,9 @@ void Transition(ID3D12GraphicsCommandList* cl, ID3D12Resource* r, D3D12_RESOURCE
 #ifdef RELINK_DEV
 ID3D12Resource* g_dumpTo = nullptr;
 struct Shown { double due, call, back, gpu0, gpu1; UINT64 job; int kind, mode; UINT last, count, presentRefresh, syncRefresh; LONGLONG sync; }; // one Present, and what the display had done by then
-Shown g_trace[1200]; std::atomic<uint64_t> g_traceN{ 0 }; double g_traceDue = 0, g_traceCall = 0; UINT64 g_traceJob = 0;
-struct Cam { UINT64 job; double queued, startMs, frameMs, ready; float view[16]; bool added, known; }; // one frame drawn by the game: when, and from where the camera looked
-Cam g_cams[600]; Cam g_cam{};
+Shown g_trace[8000]; std::atomic<uint64_t> g_traceN{ 0 }; double g_traceDue = 0, g_traceCall = 0; UINT64 g_traceJob = 0;
+struct Cam { UINT64 job; double queued, startMs, frameMs, ready; float view[16]; bool added, known, old; }; // one frame drawn by the game: when, and from where the camera looked
+Cam g_cams[4000]; Cam g_cam{};
 ID3D12QueryHeap* g_tq = nullptr; ID3D12Resource* g_tb = nullptr; UINT64 g_tf = 0; int64_t g_tAt[kLists] = {}; // when the graphics card made each copy
 void TraceCopyTimes(int at)                      // list `at` is done: the times of its last copy
 {
@@ -213,7 +214,8 @@ HRESULT Show(ID3D12Resource* pic, int kind, UINT sync, UINT flags)
 
 // How far apart the pictures belong: the time a frame takes. An average, in which a single slow frame counts only a little (after one
 // of 28 ms at 59 fps the pictures came unevenly for ten frames, and later than needed), and which three in a row move at once.
-// A slow frame's own two pictures keep its own time: the scene moved on for that long.
+// A slow frame's own two pictures keep its own time, since the scene moved on for that long, but at most twice the usual: after a stutter
+// the rest would only be delay, for the frames after it too.
 struct Pace {
     double avg = 0, sum = 0; int n = 0;
     double Of(double f)
@@ -225,7 +227,7 @@ struct Pace {
         else { if (n * d < 0) n = 0, sum = 0; n += d > 0 ? 1 : -1; sum += f; }
         if (n == 3 || n == -3) avg = sum / 3, n = 0, sum = 0;
         else avg += (d > most ? most : d < -most ? -most : d) * 0.15;
-        return f > avg * 1.5 ? f : avg;
+        return f > avg * 1.5 ? (f < avg * 2 || Latency_TestOld() ? f : avg * 2) : avg;
     }
 };
 
@@ -302,9 +304,9 @@ void FgTrace_Write(const wchar_t* path)
     fclose(f);
     wchar_t p2[MAX_PATH]; wcscpy_s(p2, path); if (wchar_t* e = wcsrchr(p2, L'_')) wcscpy_s(e, MAX_PATH - (e - p2), L"_frames.csv");
     f = nullptr; if (_wfopen_s(&f, p2, L"wb") || !f) return;
-    fprintf(f, "job,queued_ms,start_ms,frame_ms,ready_ms,added,known"); for (int i = 0; i < 16; ++i) fprintf(f, ",v%d", i); fprintf(f, "\n");
+    fprintf(f, "job,queued_ms,start_ms,frame_ms,ready_ms,added,known"); for (int i = 0; i < 16; ++i) fprintf(f, ",v%d", i); fprintf(f, ",old\n");
     for (UINT64 i = g_nextId > _countof(g_cams) ? g_nextId - _countof(g_cams) + 1 : 1; i <= g_nextId; ++i) { const Cam& c = g_cams[i % _countof(g_cams)]; if (c.job != i) continue;
-        fprintf(f, "%llu,%.3f,%.3f,%.3f,%.3f,%d,%d", (unsigned long long)c.job, c.queued, c.startMs, c.frameMs, c.ready, c.added, c.known); for (float v : c.view) fprintf(f, ",%.9g", v); fprintf(f, "\n"); }
+        fprintf(f, "%llu,%.3f,%.3f,%.3f,%.3f,%d,%d", (unsigned long long)c.job, c.queued, c.startMs, c.frameMs, c.ready, c.added, c.known); for (float v : c.view) fprintf(f, ",%.9g", v); fprintf(f, ",%d\n", c.old); }
     fclose(f);
 }
 #endif
@@ -436,7 +438,7 @@ void FgShow_Queue(int slot, ID3D12Resource* final, UINT64 ready, bool added, UIN
     g_slotId[slot] = ++g_nextId;                 // never more jobs than slots: the caller waits for a slot before it fills it
     g_job[(g_head + g_count) % kJobs] = { slot, final, ready, g_nextId, added, sync, flags, frameMs, startMs }; ++g_count;
 #ifdef RELINK_DEV
-    g_cam.job = g_nextId; g_cam.queued = Now(); g_cam.startMs = startMs; g_cam.frameMs = frameMs; g_cam.added = added; g_cams[g_nextId % _countof(g_cams)] = g_cam; g_cam = {};
+    g_cam.job = g_nextId; g_cam.queued = Now(); g_cam.startMs = startMs; g_cam.frameMs = frameMs; g_cam.added = added; g_cam.old = Latency_TestOld(); g_cams[g_nextId % _countof(g_cams)] = g_cam; g_cam = {};
 #endif
     ReleaseSRWLockExclusive(&g_jl);
     WakeConditionVariable(&g_jc);

@@ -5,7 +5,7 @@ NVIDIA DLSS, AMD FSR and Intel XeSS upscaling for Granblue Fantasy: Relink, repl
 | | |
 |---|---|
 | **Game** | Granblue Fantasy: Relink (Steam, build 26700131) |
-| **Mod version** | 23.0 |
+| **Mod version** | 23.1 |
 | **Status** | Released. Updates are not guaranteed |
 | **Author** | convoyflare |
 | **Download** | [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909) or [GitHub Releases](https://github.com/convoyflare/gbf-relink-upscaler/releases/latest) |
@@ -59,7 +59,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 
 **Tested together with:** ReShade, NVIDIA Smooth Motion, Lossless Scaling, MSI Afterburner with RivaTuner, the Steam overlay and Ultimate ASI Loader. Any other mod or tool is not tested.
 
-Some tests were done with earlier versions of the mod and not repeated with v23.0. Here is the [exact test list](docs/DETAILS.md#what-was-tested).
+Some tests were done with earlier versions of the mod and not repeated with v23.1. Here is the [exact test list](docs/DETAILS.md#what-was-tested).
 
 ## Requirements
 

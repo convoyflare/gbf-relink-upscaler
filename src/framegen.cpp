@@ -569,7 +569,12 @@ void FrameGen_OnFrameStart()
     const double t = NowMs();
     if (g_xell) X.llSleep(g_xell, g_frame.load());   // same thread as Present, which alone takes XeLL down
     else if (g_line.at > 0) WaitForStart();
+    Latency_FgFrameStart(g_d12);
     const double now = NowMs(); g_msSleep += now - t; g_startMs = now;
+#ifdef RELINK_DEV
+    { static int every = 0, n = 0; static const double len = [] { wchar_t v[24]; double ms = 0; if (DevEnv(L"RELINK_TEST_FG_HITCH", v, 24)) swscanf_s(v, L"%lf:%d", &ms, &every); return ms; }();
+      if (len > 0 && every > 0 && ++n % every == 0) while (NowMs() < now + len) YieldProcessor(); } // <ms>:<frames>: every so many frames one takes that much longer
+#endif
     Mark(XELL_SIMULATION_START); g_phase = 1;
 }
 
@@ -1237,6 +1242,7 @@ bool FgSwapChain::Start(char* why, size_t n, FgWhy* plain)
 void FgSwapChain::Go()
 {
     if (g_xell) Mark(XELL_SIMULATION_START);
+    Latency_FgStart(g_d12, DriverMaxFps());
     m_frames = 0; g_startMs = 0; g_msSleep = g_msPresent = g_msRoom = 0; // not the time it was off
     g_phase = 1; g_gpuMs = -1.0f; g_active = true;
 }
@@ -1947,8 +1953,8 @@ void FgSwapChain::UpdateStatus(const LARGE_INTEGER& now, const LARGE_INTEGER& qp
 void FgSwapChain::AfterPresent(bool tagged)
 {
 #ifdef RELINK_DEV
-    { static const int at = [] { wchar_t v[8]; return DevEnv(L"RELINK_TEST_FG_TIMES", v, 8) ? _wtoi(v) : 0; }(); // frames drawn until the display times are written
-      static int n = 0; if (at && ++n == at) { wchar_t p[MAX_PATH]; DumpPath(p, L"times.csv"); FgTrace_Write(p); } }
+    { static const int at = [] { wchar_t v[8]; return DevEnv(L"RELINK_TEST_FG_TIMES", v, 8) ? _wtoi(v) : 0; }(); // frames drawn until the display times are written; -3000: again every 3000
+      static int n = 0; if (at && (++n == at || (at < 0 && n % -at == 0))) { if (at < 0) ++g_dumpSet; wchar_t p[MAX_PATH]; DumpPath(p, L"times.csv"); FgTrace_Write(p); } }
 #endif
     xefg_swapchain_present_status_t s{};
     if (Maker(g_kind)) {

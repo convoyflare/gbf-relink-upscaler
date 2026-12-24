@@ -18,12 +18,14 @@
 //               frame; its own driver frame limiter is used for the frame limit while it is on. DeInitialize is not
 //               called: the context lives until the process ends (the driver drops it with the device).
 //   Limiter     otherwise: a high-resolution waitable timer to ~1 ms before the deadline, then a short spin.
+//   Frame generation  uses the limiter, and of Reflex only Sleep, see Latency_FgStart.
 //
 // Interface IDs and structure layouts below are NVAPI's public ones (nvapi.h / nvapi_interface.h, github.com/NVIDIA/nvapi,
 // MIT); a wrong one makes the driver return an error code, which is logged and switches Reflex (or the markers) off.
 #define WIN32_LEAN_AND_MEAN
 #include "latency.h"
 #include "overlay.h"
+#include "framegen.h"
 #include "steptrace.h"
 #include <d3d11.h>
 #include <cstdio>
@@ -83,6 +85,7 @@ bool g_al2On = false;
 
 LARGE_INTEGER g_qpf{};
 long long g_lastPresent = 0, g_target = 0;
+long long g_began = 0; double g_usual = 0; int g_slowOnes = 0; // while pictures are added: when the last frame began, ticks one takes until its Present is back, slow ones in a row
 double g_avgMs = 0;
 HANDLE g_timer = nullptr;
 bool g_timerHiRes = false;
@@ -242,12 +245,54 @@ static void LogLatencyReport(IUnknown* dev)
         f.inputSampleTime ? ms(f.inputSampleTime, f.gpuRenderEndTime) : 0.0, p.gpuRenderEndTime ? ms(p.gpuRenderEndTime, f.gpuRenderEndTime) : 0.0, f.gpuFrameTimeUs / 1000.0);
 }
 
+// ---------------------------------------------------------------- frame generation and the driver's Max Frame Rate
+// The driver keeps its "Max Frame Rate" by holding back every Present, and with frame generation each picture is one. 118 of 120 pictures a
+// second leave 0.3 ms per frame to catch up, so after a slow frame the delay needed more than a hundred frames to go back to normal. For a
+// program that calls Reflex's Sleep the driver keeps the limit there instead, once at the start of each of the game's frames, and those are
+// far below it. The low-latency mode stays off: framegen.cpp already begins a frame just in time when the card is busy, and
+// on top of that the mode changed nothing (tried on the game's device and on this one, with and without markers).
+static bool g_fgSleeps = false;
+#ifdef RELINK_DEV
+static long long g_altN = 0;                     // frames drawn while pictures are added
+static bool AltOld() { static const int every = [] { wchar_t v[12]; return DevEnv(L"RELINK_TEST_FG_ALT", v, 12) ? _wtoi(v) : 0; }(); return every > 0 && g_altN / every % 2 == 0; }
+bool Latency_TestOld() { static const bool all = [] { wchar_t v[8]; return DevEnv(L"RELINK_TEST_FG_HURRY", v, 8) && v[0] == L'1'; }(); return all || AltOld(); }
+#else
+static bool AltOld() { return false; }
+#endif
+void Latency_FgStart(IUnknown* dev, int driverMax)
+{
+    g_fgSleeps = false;
+    if (!dev || driverMax <= 0 || Hook_AdapterVendor() != 0x10DE || !NvInitOnce(nullptr)) return;
+    { wchar_t v[8]; if (DevEnv(L"RELINK_TEST_FG_SLEEP", v, 8) && v[0] == L'0') return; }
+    NvSleepParamsV1 p{}; p.version = NvVer(sizeof(p), 1);
+    const int r = g_nvSetSleep(dev, &p);
+    g_fgSleeps = r == 0;
+    static int logs = 0; if (logs++ < 3 || r) Log("frame generation: the driver's Max Frame Rate counts the game's own frames, through Reflex's Sleep -> %d", r);
+}
+void Latency_FgFrameStart(IUnknown* dev)
+{
+    if (!g_fgSleeps || AltOld()) return;
+    const int r = g_nvSleep(dev);
+    static int errors = 0; if (r == 0 || ++errors < 5) return;
+    g_fgSleeps = false; Log("frame generation: Reflex's Sleep -> %d, the driver's Max Frame Rate counts every picture again", r);
+}
+
 // CPU frame limiter: sleep on a high-resolution timer to ~1 ms before the deadline, then spin.
-static void CpuLimit(int cap, int shown, long long now)
+// adds: pictures are added between the game's frames. All of them are shown at a fixed pace, so a frame that begins at once after a stutter,
+// as it should otherwise, only waits in line and makes everything after it late (30 ms). It begins a normal frame's time after the
+// slow one was handed in. Three in a row at most: more are no stutter, the scene has become heavier.
+static void CpuLimit(int cap, int shown, long long now, bool adds)
 {
     const long long interval = g_qpf.QuadPart * shown / cap;
+    if (!g_target) g_began = 0;
     if (!g_target || now - g_target > interval) g_target = now;      // first frame or fell behind: restart pacing here
     else g_target += interval;
+    if (adds && g_began) {
+        const double took = (double)(now - g_began), over = took - g_usual;
+        if (!g_usual || (over > 0.6 * interval && ++g_slowOnes > 3)) g_usual = took, g_slowOnes = 0;
+        else if (over > 0.6 * interval) { if (g_usual < interval) g_target = now + (long long)(interval - g_usual); }
+        else g_usual += over * 0.1, g_slowOnes = 0;
+    } else g_usual = 0, g_slowOnes = 0;
     if (!g_timer) {
         g_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
         g_timerHiRes = g_timer != nullptr;
@@ -262,6 +307,7 @@ static void CpuLimit(int cap, int shown, long long now)
         if (SetWaitableTimerEx(g_timer, &due, 0, nullptr, nullptr, nullptr, 0)) WaitForSingleObject(g_timer, 1000);
     }
     do { YieldProcessor(); QueryPerformanceCounter(&t); } while (t.QuadPart < g_target);
+    g_began = adds ? t.QuadPart : 0;
 }
 
 void Latency_OnPresentDone()
@@ -281,7 +327,7 @@ void Latency_OnPresentDone()
     const unsigned vendor = Hook_AdapterVendor();
     int limiter = cap > 0 ? 1 : 0;
 
-    if (dev && vendor == 0x10DE && (reflex != kReflexOff || g_nvState == kReady) && NvInitOnce(dev)) {
+    if (dev && vendor == 0x10DE && (reflex != kReflexOff || g_nvMode > kReflexOff) && NvInitOnce(dev)) { // on, or still to be switched off
         if (g_nvState == kReady && (reflex != g_nvMode || (reflex != kReflexOff ? cap : 0) != g_nvCap))
             NvApply(dev, reflex, reflex != kReflexOff ? cap : 0);
         if (g_nvState == kReady && g_nvMode != kReflexOff) {
@@ -314,7 +360,13 @@ void Latency_OnPresentDone()
             if (on && cap > 0) limiter = 3; // on an error the CPU limiter keeps the cap
         }
     }
-    if (limiter == 1) CpuLimit(cap, shown, now.QuadPart); // frame time is measured start to start, so it includes this wait
+#ifdef RELINK_DEV
+    if (FrameGen_RealLimit() > 0) {
+        ++g_altN; static int was = -1; wchar_t v[12]; const int o = AltOld();
+        if (o != was && DevEnv(L"RELINK_TEST_FG_ALT", v, 12)) { was = o; Log("test: from frame %lld on %s", g_altN, o ? "paced as in v23.0" : "paced the new way"); }
+    }
+#endif
+    if (limiter == 1) CpuLimit(cap, shown, now.QuadPart, FrameGen_RealLimit() > 0 && !Latency_TestOld()); // frame time is measured start to start, so it includes this wait
     else g_target = 0;
     g_lastPresent = now.QuadPart;
     // a pacing line in the log (frames 300 and 1200, then every 36000): lets a report show what the player got

@@ -38,6 +38,7 @@ GPU_OK, HITCH_OK, LAG_FRAMES, HEAVY_LAG = 5.0, 5.0, 1.25, 1.1  # ms per game fra
 # how fast the card runs without it). More means something got slower.
 # HEAVY_LAG: 0.65 to 0.95 frames, 1.3 to 1.45 when frames wait in line for the card.
 AFTER_SLOW = 7.0                        # ms: the frames after a 12 ms late one catch up by 15 % each, 6.4 ms on average over ten; measured 4.7 to 5.1
+AFTER_STUTTER = 6.0                     # ms: after one of 40 ms, 1 to 2 measured; 12 when the next frames hurry and the driver's Max Frame Rate holds back every picture
 
 
 def verdict(ok, text):
@@ -687,6 +688,10 @@ def trial(parts):
         print('Single slow frames'); quiet(); j, on = time_case('time_on_hitch', 'on, every 40th frame 12 ms slower', True, cap=120, hitch=12, every=40, secs=12); h = after_hitch(j) if j and on else None; seen |= bool(on and on['added'] > 5)
         w = ['no result'] if not h else [f'{x}' for x, bad in ((f'{h["late"]:.1f} ms later than other frames', h['late'] > AFTER_SLOW), (f'{h["off"]:.1f} ms off their even spacing', h['off'] > h['off_else'] + 1.5)) if bad and KIND != 'xefg']
         timing_verdict(w, calm(on) if on else True, 'single slow frames' + (f' ({h["n"]}): the ten frames after one come {h["late"]:+.1f} ms later than others, {h["off"]:.2f} ms off their even spacing (others {h["off_else"]:.2f})' if h else ''))
+        quiet(); j, on = time_case('time_on_stutter', 'on, a stutter of 40 ms every 60 frames', True, cap=0, load=9000, hitch=40, every=60); h = after_hitch(j) if j and on else None
+        w = ['no result'] if not h else [f'{h["late"]:.1f} ms later than other frames'] * int(h['late'] > AFTER_STUTTER)
+        if on and re.search(r'NVIDIA Max Frame Rate \d', on['log']) and "through Reflex's Sleep -> 0" not in on['log']: w.append("the driver still holds back every picture for its Max Frame Rate")
+        timing_verdict(w, calm(on) if on else True, 'stutters' + (f' ({h["n"]}): the ten frames after one come {h["late"]:+.1f} ms later than others' if h else ''))
     if 'cpuon' in parts: seen = True; time_case('time_on_cpu', 'on, processor-heavy scene, no limit', True, cap=0, load=1, draws=int(os.environ.get('RELINK_FG_DRAWS') or 40000), more=FG_NO_LIMIT)   # to compare, no verdict
     if 'cpuoff' in parts: seen = True; time_case('time_off_cpu', 'off, processor-heavy scene, no limit', cap=0, load=1, draws=int(os.environ.get('RELINK_FG_DRAWS') or 40000))
     if 'quality' in parts:

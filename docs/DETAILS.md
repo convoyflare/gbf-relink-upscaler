@@ -14,6 +14,8 @@ Everything was measured on one PC: Windows 11, NVIDIA GeForce RTX 5070 Ti, 4K (3
 
 ## Frame generation
 
+Measured with v23.0, unless another version is named.
+
 **In the game**, with NVIDIA's, and with automatic resolution on:
 
 | Frames per second | Drawn by the game | Sent to the screen |
@@ -25,7 +27,8 @@ Everything was measured on one PC: Windows 11, NVIDIA GeForce RTX 5070 Ti, 4K (3
 
 - The longest frame of that fight took 32.1 ms. From the start of a frame to its picture: 29.7 ms.
 - Switching it off, on and between the three makers, eight times at the title screen: the longest frame took 44 ms.
-- Drawn per second in a town, in the first 5 seconds after switching each one on: NVIDIA's 59.0, AMD's 59.1, Intel's 48.1 and 52.1 (two tries). Over the next minute Intel's averaged 56.0. Its pictures had to wait although the graphics card was not fully busy, probably because of NVIDIA's "Max Frame Rate" setting (120 on this PC).
+- Drawn per second in a town, in the first 5 seconds after switching each one on: NVIDIA's 59.0, AMD's 59.1, Intel's 48.1 and 52.1 (two tries). Over the next minute Intel's averaged 56.0. Its pictures had to wait although the graphics card was not fully busy, probably because of NVIDIA's "Max Frame Rate" setting (120 on this PC). With v23.1's code, on another day: 58.4, and 58.7 over the next minute. Compared side by side in one session, v23.0's way was just as fast, so the new version is not the reason for the difference.
+- After a stutter (v23.1's code, in a town, NVIDIA's, stutters of 40 ms made on purpose): the first two frames after it took on average 3.7 ms longer from their start to their picture than the frames before it, and from the 21st frame on it was back to normal. With v23.0's way, in the same session: 29.4 ms, and still 10.0 ms for frames 21 to 40.
 - Why 59 and not 60? With *Automatic*, the mod stays just under half of what can be shown. That is your screen's refresh rate, or NVIDIA's "Max Frame Rate" setting if it is lower. On this PC that setting is 120. (In the 12 minutes of normal play the limit was set higher by hand, so NVIDIA's setting held it at 60.)
 
 **In the test program**, all three. "Input to picture" is the time from reading the input to the picture going to the screen; your mouse, controller and screen add their own.
@@ -63,7 +66,7 @@ When the graphics card is fully busy, frames that the processor has already prep
 
 In the game, the driver confirmed both settings. The delay was not measured there.
 
-While frame generation runs, Reflex is not used. In a trial in the game, the two together made the delay longer, not shorter.
+While frame generation runs, Reflex stays off. The mod already starts each frame just in time by itself, and in the test program turning Reflex on as well made no measurable difference.
 
 ## Automatic resolution
 
@@ -111,7 +114,7 @@ More, version by version: [development notes](DEVELOPMENT.md).
 
 ## What was tested
 
-Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. **Anything not listed here has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.0.
+Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. **Anything not listed here has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.1.
 
 | What | How it was tested, in the game |
 |---|---|
@@ -119,7 +122,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **FSR 3.1** | On the NVIDIA card: AMD's runtime (FSR 3.1.6) and the built-in FSR 3.1.4 |
 | **XeSS** | On the NVIDIA card: all levels. Over 6,000 frames at Ultra Quality with no failures, about 1.7 ms of graphics card time |
 | **Automatic resolution** (experimental) | With the built-in FSR in a boss fight, target 120: mostly at 85%, 118.8 frames per second on average. With frame generation on, the same fight stayed at 100% until its last explosion. With DLSS in a town and one fight, briefly with AMD's runtime |
-| **Frame generation** (experimental) | At 4K. NVIDIA's: about 12 minutes of normal play (60 frames per second drawn, 120 sent to the screen), then a boss fight of almost 7 minutes (59 drawn, 118 sent to the screen, longest frame 32 ms). It ran with DLSS, with FSR, with the game's own TAA and without anti-aliasing. AMD's and Intel's: for a short time in a town and at the title screen; Intel's also for about 11 minutes with v22.0. Switched on, off and between all three at the title screen (eight times, longest frame 44 ms) and in a town, where Intel's ran less evenly than the other two ([numbers](#frame-generation)). Not tested: other cards, HDR, MSI Afterburner / RivaTuner, recording programs |
+| **Frame generation** (experimental) | At 4K. NVIDIA's: about 12 minutes of normal play (60 frames per second drawn, 120 sent to the screen), then a boss fight of almost 7 minutes (59 drawn, 118 sent to the screen, longest frame 32 ms). It ran with DLSS, with FSR, with the game's own TAA and without anti-aliasing. AMD's and Intel's: for a short time in a town and at the title screen; Intel's also for about 11 minutes with v22.0. Switched on, off and between all three at the title screen (eight times, longest frame 44 ms) and in a town, where Intel's ran less evenly than the other two ([numbers](#frame-generation)). With v23.1's code in a town: NVIDIA's with stutters made on purpose, and Intel's for a few minutes. Not tested: other cards, HDR, MSI Afterburner / RivaTuner, recording programs |
 | **Sharpening** | With DLSS. The separate strength for moving parts with DLSS, the built-in FSR and XeSS, not with AMD's runtime |
 | **FSR "Reduce ghosting"** (experimental) | No clear difference seen |
 | **16x filtering, mip bias** | On and off |

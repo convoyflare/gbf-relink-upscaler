@@ -212,7 +212,41 @@ All new options are off by default and live in the menu and in `relink_hook.ini`
 - **Shift+F8:** the F8 set plus DLSS sharpening 50 / 100 %, mip bias off and 16x anisotropic filtering, all at the current DLSS level (`Overlay_ForceExtras`). The base images in that set use sharpening 0, mip bias on, the game's filtering.
 - **Other frame generation tools** (the mod's own is described under "Frame generation"): tested alongside the mod: Lossless Scaling 3.3, LSFG 4.0 at 2x. RTSS does not hook Lossless Scaling's output window and screenshots don't capture it, so the output rate was counted from ETW instead (`logman` session on `Microsoft-Windows-DXGI`, Present start events per process, no admin rights needed): with the mod's limit at 60 the game presented 60.0 times per second and `LosslessScaling.exe` 120.0. In the same run DLSS evaluated every frame with no failures and the menu took mouse clicks through Lossless Scaling's window. AMD Fluid Motion Frames: not tested.
 
-## v23.0 (not released yet): frame generation switched while playing, quicker automatic resolution, fixes
+## v23.1: no long delay after a stutter with frame generation
+
+Measured on one PC (RTX 5070 Ti, driver 621.01, Windows 11, 4K, 165 Hz, NVIDIA's "Max Frame Rate" at 120); "in the game" means a development build with the same code.
+
+- **What was wrong:** with NVIDIA's or AMD's frame generation on, a single slow frame made the pictures after it late as well, for up to about 130 frames. Three causes:
+  - The driver keeps its "Max Frame Rate" by holding back every picture that is shown. At 118 of 120 pictures a second only 0.3 ms per frame are left to catch up.
+  - The frame after the slow one began at once, as it should without frame generation. Here it only waited in line, because all pictures are shown at a fixed pace.
+  - The slow frame's own two pictures were shown as far apart as the frame had taken.
+- **What changed:**
+  - `Latency_FgStart` and `Latency_FgFrameStart` (`src/latency.cpp`): NVIDIA cards only, and only while "Max Frame Rate" is set. Reflex's `Sleep` is called once at the start of each of the game's frames, on the generator's Direct3D 12 device. The driver then counts the game's frames instead of every picture. All three generators gain from it.
+  - `CpuLimit(..., adds)`: the frame after a slow one begins a normal frame's time after the slow one was handed in. At most three in a row; more are no stutter, the scene has become heavier.
+  - `Pace::Of` (`src/fgshow.cpp`): a slow frame's own two pictures are at most twice the usual time apart.
+- **Reflex itself brings nothing here:** its low-latency mode was tried on the game's device and on the generator's, with and without markers and boost. No measurable difference, because `PlanStart` already begins a frame just in time. It stays off while frame generation runs.
+- **Measured in the test program**, a stutter of 40 ms every 60 frames, input to picture on average:
+
+  | | v23.0 | v23.1 |
+  |---|---|---|
+  | NVIDIA's | 52.4 ms | 36.0 ms |
+  | AMD's | 52.1 ms | 35.7 and 35.9 ms |
+  | Intel's | 33.8 ms | 33.0 ms |
+  | NVIDIA's, V-Sync, no driver limit, 82 fps | 43.1 ms | 30.4 ms |
+
+  With the card fully busy there is no gain (58.4 and 59.4 ms). Intel's, steady with the driver's limit: 114.3 to 114.5 shown with v23.0, 118.0 with v23.1.
+- **Measured in the game** (town, NVIDIA's, the old and the new way in turn within one session, a stutter of 40 ms on purpose every 160 frames). Delay compared with before the stutter, in ms:
+
+  | Frames after the stutter | 1-2 | 3-5 | 6-10 | 11-20 | 21-40 | 41-80 | 81-120 |
+  |---|---|---|---|---|---|---|---|
+  | As in v23.0 (10 stutters) | +29.4 | +21.9 | +18.3 | +13.6 | +10.0 | +6.2 | +0.7 |
+  | v23.1 (9 stutters) | +3.7 | +1.9 | +3.1 | +3.0 | +0.0 | -3.4 | -2.8 |
+
+  Running around without such stutters: 33.0 ms with v23.0's way and 32.1 ms with v23.1's. The card is almost fully busy there (automatic resolution sees to that), and what is left is its own backlog. With Intel's the frame rate was the same both ways.
+- **Tests:** `fg_check.py`, part `hitch`, has a case with stutters of 40 ms: the ten frames after one may be at most 6 ms later than others, and with "Max Frame Rate" set the log must say that it counts the game's frames.
+- **Developer build:** `RELINK_TEST_FG_SLEEP=0` and `RELINK_TEST_FG_HURRY=1` together give the way of v23.0, `RELINK_TEST_FG_ALT=<frames>` changes between old and new by itself, `RELINK_TEST_FG_HITCH=<ms>:<frames>` makes a stutter every so many frames, `RELINK_TEST_FG_TIMES=-<frames>` writes the times again and again. Set `RELINK_TEST_STEPTRACE=0` with them: that trace stops the game for 0.1 to 0.3 s after every change of the render size.
+
+## v23.0: frame generation switched while playing, quicker automatic resolution, fixes
 
 What changed since v22.0. Measured on one PC (RTX 5070 Ti, driver 621.01, Windows 11, 4K, 165 Hz); "in the game" means a development build with the same code.
 

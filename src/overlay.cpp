@@ -624,7 +624,8 @@ int Overlay_DlssMode() { return Effective().dlssMode; }
 int Overlay_DlssSharpenPct() { return Clamp(Effective().dlssSharpPct, 0, 100); }
 int Overlay_MovingSharpenPct() { return g_forceSharp >= 0 ? -1 : Clamp(g_applied.movingSharpPct, -1, 100); } // fixed-sharpness screenshots: same
 // Frame generation has its own limit (while it adds pictures), and no Reflex or Anti-Lag 2 beside it: they hang on the game's
-// Direct3D 11 device, which presents nothing then. With DLSS-FG in the game Reflex did not hold its limit: 30 -> 49 ms delay.
+// Direct3D 11 device, which presents nothing then, so Reflex does not hold a limit there (30 -> 49 ms delay in the game). On the generator's
+// device its low-latency mode changes nothing either; only its Sleep is of use, see Latency_FgStart in latency.cpp.
 int Overlay_FpsLimit() { const int gen = FrameGen_RealLimit(); return gen > 0 ? gen : g_applied.fpsLimit; }
 int Overlay_ReflexMode() { return FrameGen_Active() ? 0 : Clamp(g_applied.reflex, 0, 2); }
 bool Overlay_AntiLag2() { return !FrameGen_Active() && g_applied.antiLag2 != 0; }

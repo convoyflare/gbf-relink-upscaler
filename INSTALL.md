@@ -255,9 +255,13 @@ The exact technical requirements are [here](https://github.com/convoyflare/gbf-r
 
 ## What was tested
 
-Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.0.
+Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.1.
 
 ## Version history
+
+**v23.1**
+
+- Fixed: with NVIDIA's or AMD's frame generation on, the game reacted late to your buttons for a while after every stutter. Now it is back to normal almost right away.
 
 **v23.0**
 
