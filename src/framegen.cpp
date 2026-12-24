@@ -2,12 +2,16 @@
 // AMD FSR (amd_fidelityfx_framegeneration_dx12.dll), one added picture per frame of the game. The last two only make the
 // picture (dlssg.cpp, fsrfg.cpp), showing it is in fgshow.cpp. The DLLs are extra files. Off by default; chosen in the menu at
 // any time, kept as [framegen] mode=xefg, dlssg or fsrfg in relink_hook.ini.
-// Without the DLLs nothing here loads, hooks or creates anything. With them the game gets the stand-in swapchain below from
-// the start, also while it is off, so that it can be switched on later; the libraries and Direct3D 12 come with the first
-// switching on.
+// Until a generator is chosen nothing here loads, hooks or creates anything; the libraries and Direct3D 12 come with the first
+// switching on (one used before gets ready while the game loads).
 //
-// XeSS-FG exists for Direct3D 12 only and brings its own swapchain, and a window takes one flip swapchain. So the game's
-// CreateSwapChainForHwnd returns a stand-in (FgSwapChain):
+// XeSS-FG exists for Direct3D 12 only and brings its own swapchain, and a window takes one flip swapchain. So the pictures are
+// shown in a window of the mod's own over the game's ("the window over the game's" below). The game keeps its own swapchain,
+// untouched; its Present is left out while ours is there. What the two share is FgSwapChain: the way a frame takes from the
+// game's back buffer to the generator.
+//
+// The way it was before, still there for comparing (developer build, RELINK_TEST_FG_LAYER=0): the game's CreateSwapChainForHwnd
+// returns FgSwapChain itself as a stand-in, from the start and also while it is off:
 //   behind it     off: a normal D3D11 swapchain on the window, the finished picture is copied into it. On: XeSS-FG's or
 //                 fgshow.cpp's. Changed between two frames (FollowChoice); the game holds nothing of either
 //   back buffer   buffer 0 of a windowless (composition) D3D11 swapchain that is never presented: the game gets a real
@@ -37,6 +41,7 @@
 #include <dxgi1_6.h>
 #include <d3dcompiler.h>
 #include <atomic>
+#include <optional>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -172,12 +177,13 @@ struct ImmGuard { // both, for work that also touches D3D11 objects
     ImmGuard(const ImmGuard&) = delete; ImmGuard& operator=(const ImmGuard&) = delete;
 };
 
+static std::atomic<bool> g_starting{ false };         // one gets ready on a thread of its own, or is about to
 static std::atomic<bool> g_active{ false };          // XeSS-FG's swapchain is in use (false again after a failure)
 static xefg_swapchain_handle_t g_xefg = nullptr;
 static xell_context_handle_t g_xell = nullptr;
 static std::atomic<uint32_t> g_frame{ 1 };           // frame ID, the same for XeLL and XeSS-FG
 static std::atomic<int> g_phase{ 0 };                // XeLL markers: 0 none, 1 simulation, 2 render submit, 3 present
-static std::atomic<int> g_limit{ 0 };
+static std::atomic<int> g_limit{ 0 }, g_most{ 0 };   // the limit that counts; the highest one that makes sense on this screen
 static uint64_t g_nCapture = 0, g_nNoSlot = 0, g_nDropped = 0, g_nHudSize = 0;
 static double g_msSleep = 0, g_msPresent = 0, g_msRoom = 0; // Present thread: time inside xellSleep, XeSS-FG's Present, the wait for a free slot
 static double NowMs() { static LARGE_INTEGER f{}; if (!f.QuadPart) QueryPerformanceFrequency(&f); LARGE_INTEGER q; QueryPerformanceCounter(&q); return (double)q.QuadPart * 1000.0 / (double)f.QuadPart; }
@@ -187,9 +193,12 @@ static std::atomic<float> g_gpuMs{ 0.0f };  // -1: generating, but not measured 
 static int g_inputFails = 0;                         // shared textures for the inputs that could not be made
 
 bool FrameGen_Active() { return g_active.load(std::memory_order_relaxed); }
+bool FrameGen_Starting() { return g_starting.load(std::memory_order_relaxed); }
+FgKind FrameGen_Running() { return FrameGen_Active() ? g_kind : kFgOff; }
 int FrameGen_RealLimit() { return FrameGen_Active() && g_limitOn.load(std::memory_order_relaxed) ? g_limit.load(std::memory_order_relaxed) : 0; }
 float FrameGen_GpuMs() { return FrameGen_Active() ? g_gpuMs.load(std::memory_order_relaxed) : 0.0f; }
-void FrameGen_GetStatus(FgStatus* s) { Guard g; *s = g_st; s->active = FrameGen_Active(); }
+static bool LayerMode();
+void FrameGen_GetStatus(FgStatus* s) { Guard g; *s = g_st; s->active = FrameGen_Active() || (g_st.exclusive && LayerMode()); s->starting = g_starting; s->most = g_most; }
 
 static void FgLog(const char* msg, xefg_swapchain_logging_level_t level, void*)
 {
@@ -199,7 +208,7 @@ static void FgLog(const char* msg, xefg_swapchain_logging_level_t level, void*)
 
 static bool SmoothMotionLoaded() { return GetModuleHandleW(L"NvPresent64.dll") != nullptr || TestIs(L"RELINK_TEST_FRAMEGEN", L"1"); }
 
-static double RefreshHz(HWND w)
+double FrameGen_RefreshHz(HWND w)
 {
     MONITORINFOEXW mi{}; mi.cbSize = sizeof(mi);
     DEVMODEW dm{}; dm.dmSize = sizeof(dm);
@@ -269,7 +278,15 @@ float4 VS(uint id : SV_VertexID) : SV_Position {
 float PSDepth(float4 p : SV_Position) : SV_Target { return tDepth.Load(int3(p.xy, 0)); }
 )";
 
-// The game's device, for the stand-in. Kept for the session.
+static IDXGIAdapter* g_adapter = nullptr;            // the graphics card the game draws with: all that getting ready needs of the game
+static bool TakeAdapter(ID3D11Device* dev)
+{
+    IDXGIDevice* xd = nullptr;
+    if (!g_adapter && SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&xd))) { xd->GetAdapter(&g_adapter); xd->Release(); }
+    return g_adapter != nullptr;
+}
+
+// The game's device. Kept for the session.
 static bool InitGame(ID3D11Device* dev, char* why, size_t n)
 {
     static bool ready = false;
@@ -286,6 +303,7 @@ static bool InitGame(ID3D11Device* dev, char* why, size_t n)
         hr = g_dev5->CreateDeviceContextState(0, &fl, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), &chosen, &g_ctxState);
     }
     if (FAILED(hr)) { snprintf(why, n, "Direct3D 11.4 interfaces missing (0x%08X)", (unsigned)hr); return false; }
+    if (!TakeAdapter(dev)) { snprintf(why, n, "the game's graphics card is not known"); return false; }
     g_mt->SetMultithreadProtected(TRUE);             // as the overlay does: Present and the command lists come from two threads
     ready = true;
     return true;
@@ -302,22 +320,54 @@ static void FlushReleased()
     if (prev) { g_imm4->SwapDeviceContextState(prev, nullptr); prev->Release(); }
 }
 
-// D3D12 device and queue on the game's adapter, the shared fence, the depth pass: with the first generator. Kept for the session.
+#ifdef RELINK_DEV
+// RELINK_TEST_DRED=1: what the card was doing when the Direct3D 12 device was lost, into the log. Slower: a note for every command.
+static void DredOn(HMODULE d12)
+{
+    if (!TestIs(L"RELINK_TEST_DRED", L"1")) return;
+    auto dbg = (PFN_D3D12_GET_DEBUG_INTERFACE)GetProcAddress(d12, "D3D12GetDebugInterface"); ID3D12DeviceRemovedExtendedDataSettings* s = nullptr;
+    if (!dbg || FAILED(dbg(__uuidof(ID3D12DeviceRemovedExtendedDataSettings), (void**)&s))) { Log("test: no notes for a lost device"); return; }
+    s->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON); s->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON); s->Release();
+    Log("test: notes for a lost device are on");
+}
+static void DredReport()
+{
+    static bool told = false; const HRESULT why = g_d12 ? g_d12->GetDeviceRemovedReason() : S_OK;
+    if (SUCCEEDED(why) || told) return;
+    told = true; Log("lost device: reason 0x%08X", (unsigned)why);
+    ID3D12DeviceRemovedExtendedData* x = nullptr; if (FAILED(g_d12->QueryInterface(__uuidof(ID3D12DeviceRemovedExtendedData), (void**)&x))) return;
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT b{}; D3D12_DRED_PAGE_FAULT_OUTPUT p{}; int lists = 0;
+    if (SUCCEEDED(x->GetAutoBreadcrumbsOutput(&b))) for (auto n = b.pHeadAutoBreadcrumbNode; n; n = n->pNext, ++lists) {
+        const UINT at = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0; if (at >= n->BreadcrumbCount || lists > 200) continue;
+        char ops[200]; int l = 0; for (UINT i = at > 3 ? at - 3 : 0; i < n->BreadcrumbCount && i < at + 5 && l < 180; ++i) l += snprintf(ops + l, sizeof(ops) - l, "%s%d", i == at ? " >" : " ", (int)n->pCommandHistory[i]);
+        Log("lost device: list %ls on queue %ls: %u of %u done, commands%s", n->pCommandListDebugNameW ? n->pCommandListDebugNameW : L"-", n->pCommandQueueDebugNameW ? n->pCommandQueueDebugNameW : L"-", at, n->BreadcrumbCount, ops);
+    }
+    Log("lost device: %d lists noted", lists);
+    if (SUCCEEDED(x->GetPageFaultAllocationOutput(&p))) {
+        Log("lost device: page fault at 0x%llX", (unsigned long long)p.PageFaultVA); int k = 0;
+        for (auto a = p.pHeadExistingAllocationNode; a && k < 20; a = a->pNext, ++k) Log("lost device:   there: %ls type %d", a->ObjectNameW ? a->ObjectNameW : L"-", (int)a->AllocationType);
+        for (auto a = p.pHeadRecentFreedAllocationNode; a && k < 40; a = a->pNext, ++k) Log("lost device:   freed before: %ls type %d", a->ObjectNameW ? a->ObjectNameW : L"-", (int)a->AllocationType);
+    }
+    x->Release();
+}
+#else
+static void DredReport() {}
+#endif
+
+// D3D12 device and queue on the game's adapter, the fence it will share: with the first generator. Kept for the session.
 static bool MakeD3D12(char* why, size_t n)
 {
-    HRESULT hr;
     HMODULE d12 = LoadLibraryExW(L"d3d12.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     auto createDev = d12 ? (PFN_D3D12_CREATE_DEVICE)GetProcAddress(d12, "D3D12CreateDevice") : nullptr;
     if (!createDev) { snprintf(why, n, "d3d12.dll not available"); return false; }
-    {
-        IDXGIDevice* xd = nullptr; IDXGIAdapter* ad = nullptr;
-        hr = g_dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&xd);
-        if (SUCCEEDED(hr)) hr = xd->GetAdapter(&ad);
-        if (SUCCEEDED(hr)) hr = createDev(ad, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), (void**)&g_d12);
-        SafeRelease(ad); SafeRelease(xd);
-        if (FAILED(hr)) { snprintf(why, n, "Direct3D 12 device creation failed (0x%08X)", (unsigned)hr); return false; }
-    }
-    D3D12_COMMAND_QUEUE_DESC qd{}; qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+#ifdef RELINK_DEV
+    DredOn(d12);
+#endif
+    HRESULT hr = createDev(g_adapter, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), (void**)&g_d12);
+    if (FAILED(hr)) { snprintf(why, n, "Direct3D 12 device creation failed (0x%08X)", (unsigned)hr); return false; }
+    // First in line on the card: a finished frame's added picture comes before the work for the game's next frame. Side by side with that
+    // (same priority) it took longer, and now longer, now less long: the pictures came unevenly.
+    D3D12_COMMAND_QUEUE_DESC qd{}; qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT; qd.Priority = TestIs(L"RELINK_TEST_FG_PRIO", L"0") ? D3D12_COMMAND_QUEUE_PRIORITY_NORMAL : D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
     hr = g_d12->CreateCommandQueue(&qd, __uuidof(ID3D12CommandQueue), (void**)&g_q);
     for (auto& pair : g_alloc) for (auto& a : pair)
         if (SUCCEEDED(hr)) hr = g_d12->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), (void**)&a);
@@ -325,13 +375,11 @@ static bool MakeD3D12(char* why, size_t n)
     if (SUCCEEDED(hr)) hr = g_cl->Close();
     if (SUCCEEDED(hr)) hr = g_d12->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&g_done);
     if (SUCCEEDED(hr)) hr = g_d12->CreateFence(0, D3D12_FENCE_FLAG_SHARED, __uuidof(ID3D12Fence), (void**)&g_in12);
-    if (SUCCEEDED(hr)) {
-        HANDLE h = nullptr;
-        hr = g_d12->CreateSharedHandle(g_in12, nullptr, GENERIC_ALL, nullptr, &h);
-        if (SUCCEEDED(hr)) { hr = g_dev5->OpenSharedFence(h, __uuidof(ID3D11Fence), (void**)&g_in11); CloseHandle(h); }
-    }
     g_doneEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (FAILED(hr) || !g_doneEvent) { snprintf(why, n, "Direct3D 12 queue or shared fence failed (0x%08X)", (unsigned)hr); return false; }
+    if (FAILED(hr) || !g_doneEvent) { snprintf(why, n, "Direct3D 12 queue or fence failed (0x%08X)", (unsigned)hr); return false; }
+#ifdef RELINK_DEV
+    g_q->SetName(L"ours"); g_cl->SetName(L"ours");
+#endif
     {   // optional: GPU time of the generation
         D3D12_QUERY_HEAP_DESC hd{}; hd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP; hd.Count = kFinals * 2;
         D3D12_HEAP_PROPERTIES hp{}; hp.Type = D3D12_HEAP_TYPE_READBACK;
@@ -342,6 +390,22 @@ static bool MakeD3D12(char* why, size_t n)
             SafeRelease(g_tsHeap); SafeRelease(g_tsBuf); g_tsFreq = 0;
         }
     }
+    return true;
+}
+
+// What the game's side needs to work with that one: the fence, the depth pass. Once, before the first generator goes on the window.
+static bool JoinGame(char* why, size_t n)
+{
+    static bool done = false; if (done) return true;
+    IDXGIDevice* xd = nullptr; IDXGIAdapter* ad = nullptr; DXGI_ADAPTER_DESC desc{};
+    if (SUCCEEDED(g_dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&xd)) && SUCCEEDED(xd->GetAdapter(&ad))) ad->GetDesc(&desc);
+    SafeRelease(ad); SafeRelease(xd);
+    const LUID card = g_d12->GetAdapterLuid();       // got ready before the game's device was known
+    if (memcmp(&card, &desc.AdapterLuid, sizeof(LUID))) { snprintf(why, n, "the game draws with another graphics card"); return false; }
+    HANDLE h = nullptr;
+    HRESULT hr = g_d12->CreateSharedHandle(g_in12, nullptr, GENERIC_ALL, nullptr, &h);
+    if (SUCCEEDED(hr)) { SafeRelease(g_in11); hr = g_dev5->OpenSharedFence(h, __uuidof(ID3D11Fence), (void**)&g_in11); CloseHandle(h); }
+    if (FAILED(hr)) { snprintf(why, n, "Direct3D 12 shared fence failed (0x%08X)", (unsigned)hr); return false; }
     ID3DBlob *vs = nullptr, *ps = nullptr;
     hr = D3DCompile(kShaders, strlen(kShaders), "relink_fg", nullptr, nullptr, "VS", "vs_5_0", 0, 0, &vs, nullptr);
     if (SUCCEEDED(hr)) hr = D3DCompile(kShaders, strlen(kShaders), "relink_fg", nullptr, nullptr, "PSDepth", "ps_5_0", 0, 0, &ps, nullptr);
@@ -349,7 +413,7 @@ static bool MakeD3D12(char* why, size_t n)
     if (SUCCEEDED(hr)) hr = g_dev->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &g_psDepth);
     SafeRelease(vs); SafeRelease(ps);
     if (FAILED(hr)) { snprintf(why, n, "depth pass creation failed (0x%08X)", (unsigned)hr); return false; }
-    return true;
+    return done = true;
 }
 static bool InitD3D12(char* why, size_t n)           // tried once
 {
@@ -362,7 +426,7 @@ static bool InitD3D12(char* why, size_t n)           // tried once
 // NVIDIA's Max Frame Rate for the game. Reading the driver's settings takes 0.2 s, so once: they are the driver's, not the display's.
 static int DriverMaxFps() { static const int fps = Latency_DriverMaxFps(); return fps; }
 
-// What a generator needs apart from the window: its files checked and loaded, Direct3D 12, a graphics card that can do it.
+// What a generator needs apart from the window and the game's device: its files checked and loaded, Direct3D 12, a graphics card that can do it.
 static bool GetReady(FgKind kind, char* why, size_t n, FgWhy* plain)
 {
     if (kind == kFgXe && !LoadLibraries(why, n, plain)) return false;
@@ -373,24 +437,28 @@ static bool GetReady(FgKind kind, char* why, size_t n, FgWhy* plain)
     return true;
 }
 
-// That takes about half a second (Intel) or two and a half (NVIDIA), and the picture would stand still for it. So the one
-// the player used last gets ready on a thread of its own while the game loads. Not for everybody: it takes about 150 MB.
+// That takes about half a second (Intel) or two and a half (NVIDIA). So the one that is chosen, or else the one the player used
+// last, gets ready on a thread of its own while the game loads. Not for everybody: it takes about 150 MB.
 static std::atomic<int> g_last{ kFgOff };            // [framegen] last
+static std::atomic<int> g_readyKind{ kFgOff };       // the one the thread is for
 static HANDLE g_readyThread = nullptr;
 void FrameGen_UsedLast(int kind) { g_last = kind > kFgOff && kind < kFgKinds ? kind : kFgOff; }
 
 static DWORD WINAPI ReadyThread(LPVOID)
 {
-    const FgKind kind = (FgKind)g_last.load(); char why[240] = ""; FgWhy plain = kFgNone; const double t0 = NowMs();
+    const FgKind kind = (FgKind)g_readyKind.load(); char why[240] = ""; FgWhy plain = kFgNone;
+    for (int i = 0; i < 300 && kind == kFgDlss && Overlay_Upscaler() == kUpDLSS && !Dlss_Tried(); ++i) Sleep(10); // both need NGX: DLSS first, its start is the shorter one and the game waits for it
+    const double t0 = NowMs();
     const bool ok = GetReady(kind, why, sizeof(why), &plain);
+    Dlss_StepAside(false);
     Log("frame generation: %s %s%s (%.0f ms, while the game loads)", kKinds[kind].name, ok ? "is ready to be switched on" : "did not get ready: ", why, NowMs() - t0);
     return 0;
 }
-static void StartReady()                             // off, and it can be switched on: once
+static void StartReady(FgKind kind)                  // once; the game's graphics card is known
 {
     static bool done = false;
-    if (done || g_last == kFgOff || FrameGen_FilesMissing(g_last)) return;
-    done = true;
+    if (done || kind == kFgOff || FrameGen_FilesMissing(kind)) return;
+    done = true; g_readyKind = kind;
     g_readyThread = CreateThread(nullptr, 0, ReadyThread, nullptr, 0, nullptr);
 }
 static void WaitReady()
@@ -408,17 +476,29 @@ static bool WaitDone(UINT64 v, DWORD ms)
     const ULONGLONG end = GetTickCount64() + ms;
     while (g_done->GetCompletedValue() < v) {        // the event may still be set from an earlier wait that timed out
         const ULONGLONG t = GetTickCount64();
-        if (t >= end) return false;
-        WaitForSingleObject(g_doneEvent, (DWORD)(end - t));
+        if (t >= end || (g_dev && FAILED(g_dev->GetDeviceRemovedReason()))) return false; // the game's device lost: the queue waits for it for ever
+        WaitForSingleObject(g_doneEvent, end - t > 200 ? 200 : (DWORD)(end - t));
     }
     return true;
 }
+#ifdef RELINK_DEV
+// RELINK_TEST_FG_STALL=<ms>: once, with its 100th frame, the card gives no answer for that long (another program keeps it busy).
+static void StallOnce(uint64_t frame)
+{
+    static const int ms = [] { wchar_t v[8]; return DevEnv(L"RELINK_TEST_FG_STALL", v, 8) ? _wtoi(v) : 0; }(); static ID3D12Fence* f = nullptr;
+    if (!ms || frame != 100 || f || FAILED(g_d12->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), (void**)&f))) return;
+    g_q->Wait(f, 1); Log("test: the card gives no answer for %d ms", ms);
+    if (HANDLE h = CreateThread(nullptr, 0, [](LPVOID) -> DWORD { Sleep(ms); f->Signal(1); return 0; }, nullptr, 0, nullptr)) CloseHandle(h);
+}
+#else
+#define StallOnce(frame) ((void)0)
+#endif
 static bool WaitIdle()
 {
     if (!g_q || !g_done) return true;
-    if (Maker(g_kind) && !FgShow_WaitIdle(5000)) return false;
+    if (Maker(g_kind) && !FgShow_WaitIdle(g_dev && FAILED(g_dev->GetDeviceRemovedReason()) ? 500 : kFgPatience)) return false;
     g_q->Signal(g_done, ++g_doneVal);
-    return WaitDone(g_doneVal, 5000);
+    return WaitDone(g_doneVal, kFgPatience);
 }
 
 // D3D11 texture with an NT handle, opened by D3D12 (the direction that works, see fsr.cpp).
@@ -434,6 +514,9 @@ static bool MakeShared(Shared& s, UINT w, UINT h, DXGI_FORMAT f, UINT bind)
     SafeRelease(xr);
     if (SUCCEEDED(hr)) { hr = g_d12->OpenSharedHandle(hd, __uuidof(ID3D12Resource), (void**)&s.r12); CloseHandle(hd); }
     if (FAILED(hr)) { Log("frame generation: shared texture %ux%u fmt %d failed (0x%08X)", w, h, (int)f, (unsigned)hr); ReleaseShared(s); return false; }
+#ifdef RELINK_DEV
+    { wchar_t t[48]; swprintf_s(t, L"shared %ux%u fmt %d", w, h, (int)f); s.r12->SetName(t); }
+#endif
     return true;
 }
 
@@ -444,6 +527,40 @@ static void ReleaseInputs()
 
 // ---------------------------------------------------------------- XeLL
 static std::atomic<double> g_startMs{ 0 };           // when the game's current frame began
+
+// NVIDIA's and AMD's generators: when the card is the bottleneck, the game is always a frame ahead of it and each of its frames waits in
+// line, which is nothing but delay. The next frame then begins later, and so much so that a frame is handed in shortly before the card has
+// finished the one before. How long it still had to wait decides: longer than wanted, and the next one begins a little later; shorter, and
+// it begins that much earlier at once. (Intel's generator has XeLL for this.)
+static struct { double at, wait, free, frame; } g_line{}; // ms; at: when the next frame begins, 0 = at once; wait: how long after `free`, when the card was done with the frame before
+static void PlanStart(double handedIn, double free)
+{
+    static const bool on = !TestIs(L"RELINK_TEST_FG_LINE", L"0");
+    const double inLine = free - handedIn, frame = free - g_line.free, seen = FgShow_ReadyAt(g_doneVal - 1);
+    g_line.frame = g_line.free > 0 && frame < 100 ? g_line.frame + (frame - g_line.frame) * 0.1 : g_line.frame > 0 ? g_line.frame : 20;
+    g_line.free = free;
+    const double over = inLine - (1.5 + 0.08 * g_line.frame);         // the card must not run dry when a frame is a little quicker than the last ones
+    if (inLine > 0.2) g_line.wait += over < 0 ? over : over < 10 ? over * 0.15 : 1.5;
+    else {                                                            // the card had nothing left to do
+        const double idle = seen > 0 ? handedIn - seen : 0, less = g_line.wait * 0.2 + 0.3; // for that long: a lighter scene, and the wait is over at once
+        g_line.wait -= idle > less ? idle : less;
+    }
+    const double most = 0.9 * (g_line.frame < 60 ? g_line.frame : 60);
+    g_line.wait = g_line.wait < 0 || !on ? 0 : g_line.wait > most ? most : g_line.wait;
+    g_line.at = g_line.wait > 0 ? free + g_line.wait : 0;
+}
+static void WaitForStart()
+{
+    static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    const double at = g_line.at, left = at - NowMs(); g_line.at = 0;
+    if (left <= 0 || left > 100 || !timer) return;
+    if (left > 0.8) {
+        LARGE_INTEGER due; due.QuadPart = -(LONGLONG)((left - 0.6) * 10000);
+        if (SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0)) WaitForSingleObject(timer, 200);
+    }
+    while (NowMs() < at) YieldProcessor();
+}
+
 static void Mark(xell_latency_marker_type_t t) { if (g_xell) X.llMarker(g_xell, g_frame.load(std::memory_order_relaxed), t); }
 
 void FrameGen_OnFrameStart()
@@ -451,6 +568,7 @@ void FrameGen_OnFrameStart()
     if (!FrameGen_Active() || g_phase.load() != 3) return;
     const double t = NowMs();
     if (g_xell) X.llSleep(g_xell, g_frame.load());   // same thread as Present, which alone takes XeLL down
+    else if (g_line.at > 0) WaitForStart();
     const double now = NowMs(); g_msSleep += now - t; g_startMs = now;
     Mark(XELL_SIMULATION_START); g_phase = 1;
 }
@@ -464,9 +582,25 @@ void FrameGen_OnRenderSubmit()
 }
 
 // ---------------------------------------------------------------- inputs (immediate context, execution order)
+// While nothing is added: the sizes and the camera of the last frame. A generator is made for these before it is needed.
+static struct { bool known, cam; UINT rw, rh, tw, th; float view[16], proj[16]; } g_seen{};
+static SRWLOCK g_seenLock = SRWLOCK_INIT; static std::atomic<bool> g_look{ false }; static std::atomic<double> g_seenAt{ 0 };
+static void See(const DlssCapture& c, const float* view, const float* proj)
+{
+    D3D11_TEXTURE2D_DESC md{}; ID3D11Texture2D* mt = nullptr;
+    if (!c.motion || FAILED(c.motion->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&mt))) return;
+    mt->GetDesc(&md); mt->Release();
+    AcquireSRWLockExclusive(&g_seenLock);
+    g_seen.known = true; g_seen.cam = view && proj; g_seen.rw = c.renderW; g_seen.rh = c.renderH;
+    g_seen.tw = c.maxW > md.Width ? c.maxW : md.Width; g_seen.th = c.maxH > md.Height ? c.maxH : md.Height;
+    if (g_seen.cam) for (int r = 0; r < 4; ++r) for (int k = 0; k < 4; ++k) { g_seen.view[k * 4 + r] = view[r * 4 + k]; g_seen.proj[k * 4 + r] = proj[r * 4 + k]; }
+    if (g_seen.cam) g_seen.proj[8] = g_seen.proj[9] = 0;
+    ReleaseSRWLockExclusive(&g_seenLock);
+    g_seenAt = NowMs();
+}
 void FrameGen_Capture(ID3D11DeviceContext* imm, const DlssCapture& c, const float* view, const float* proj, bool preserveState)
 {
-    if (!FrameGen_Active()) return;
+    if (!FrameGen_Active()) { if (g_look.load(std::memory_order_relaxed)) See(c, view, proj); return; }
     Guard g;
     if (!FrameGen_Active()) return;
     ID3D11Device* d = nullptr; imm->GetDevice(&d); const bool same = d == g_dev; SafeRelease(d);
@@ -665,6 +799,121 @@ static bool BehindOn()
 constexpr bool BehindOn() { return true; }
 #endif
 
+static const char* MissingFile(int kind) { return kind == kFgDlss ? "nvngx_dlssg.dll" : kind == kFgFsr ? "amd_fidelityfx_framegeneration_dx12.dll" : Verify_Missing(kVerXefg) ? "libxess_fg.dll" : "libxell.dll"; }
+
+// ---------------------------------------------------------------- the window over the game's
+// The game keeps its own swapchain, and nothing here touches it until the player switches frame generation on. From then on the
+// pictures are shown in a window of the mod's own: a child of the game's, exactly over it, without input, and see-through until
+// it gets its first picture. The game's own Present is left out meanwhile. RELINK_TEST_FG_LAYER=0: the stand-in instead.
+static bool LayerMode() { static const bool on = !TestIs(L"RELINK_TEST_FG_LAYER", L"0"); return on; }
+
+static struct { HWND parent, w; HANDLE thread, made; DWORD error; LONG cx, cy; } g_win{};
+
+static LRESULT CALLBACK OverProc(HWND w, UINT m, WPARAM a, LPARAM b)
+{
+    switch (m) {
+    case WM_NCHITTEST: return HTTRANSPARENT;         // the mouse belongs to the game's window
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: ValidateRect(w, nullptr); return 0;
+    case WM_APP: DestroyWindow(w); return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;   // also when the game destroys its own window
+    }
+    return DefWindowProcW(w, m, a, b);
+}
+
+// The thread that owns it: whoever makes a window has to answer its messages, and the thread that presents does not.
+static DWORD WINAPI OverThread(LPVOID)
+{
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&OverProc, &self);
+    if (HMODULE u = GetModuleHandleW(L"user32.dll")) { // a child sees the screen's scaling as its parent does, or it cannot be made (Windows 10 1607 and later)
+        auto of = (DPI_AWARENESS_CONTEXT(WINAPI*)(HWND))GetProcAddress(u, "GetWindowDpiAwarenessContext");
+        auto set = (DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT))GetProcAddress(u, "SetThreadDpiAwarenessContext");
+        if (of && set) set(of(g_win.parent));
+    }
+    static const wchar_t* const cls = L"relink_hook_frames";
+    static const ATOM atom = [&] { WNDCLASSW c{}; c.lpfnWndProc = OverProc; c.hInstance = self; c.lpszClassName = cls; return RegisterClassW(&c); }();
+    (void)atom;
+    g_win.w = CreateWindowExW(WS_EX_NOPARENTNOTIFY | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP, cls, L"", WS_CHILD | WS_VISIBLE | WS_DISABLED,
+                              0, 0, g_win.cx, g_win.cy, g_win.parent, nullptr, self, nullptr);
+    g_win.error = g_win.w ? 0 : GetLastError();
+    SetEvent(g_win.made);
+    MSG m;
+    if (g_win.w) while (GetMessageW(&m, nullptr, 0, 0) > 0) DispatchMessageW(&m);
+    return 0;
+}
+
+static void CloseOver()
+{
+    if (g_win.thread) {
+        if (g_win.w) PostMessageW(g_win.w, WM_APP, 0, 0);
+        if (WaitForSingleObject(g_win.thread, 2000) != WAIT_OBJECT_0) Log("frame generation: the window over the game's did not close within 2 s");
+        CloseHandle(g_win.thread);
+    }
+    if (g_win.made) CloseHandle(g_win.made);
+    g_win = {};
+}
+
+static bool OpenOver(HWND parent, UINT w, UINT h, char* why, size_t n)
+{
+    CloseOver();
+    RECT rc{}; GetClientRect(parent, &rc);           // empty while the game is minimised
+    g_win.parent = parent; g_win.cx = rc.right > 0 ? rc.right : (LONG)w; g_win.cy = rc.bottom > 0 ? rc.bottom : (LONG)h;
+    g_win.made = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_win.thread = g_win.made ? CreateThread(nullptr, 0, OverThread, nullptr, 0, nullptr) : nullptr;
+    if (g_win.thread && WaitForSingleObject(g_win.made, 2000) == WAIT_OBJECT_0 && g_win.w) return true;
+    snprintf(why, n, "no window over the game's (error %lu)", g_win.error);
+    CloseOver();
+    return false;
+}
+
+static void FitOver()                                // the game's window was resized
+{
+    RECT rc{};
+    if (!g_win.w || !GetClientRect(g_win.parent, &rc) || rc.right <= 0 || rc.bottom <= 0 || (rc.right == g_win.cx && rc.bottom == g_win.cy)) return;
+    g_win.cx = rc.right; g_win.cy = rc.bottom;
+    SetWindowPos(g_win.w, nullptr, 0, 0, rc.right, rc.bottom, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_ASYNCWINDOWPOS);
+}
+
+// The game waits for its swapchain's latency object before every frame, and Windows gives nobody else the right to raise it. It is
+// raised when a frame was shown, or by the difference when more frames are allowed than before; allowing fewer again takes
+// nothing back. So for a frame its own swapchain did not get: one more, and back.
+static void RaiseLatency(IDXGISwapChain1* game, UINT scFlags)
+{
+    IDXGISwapChain2* s2 = nullptr; UINT n = 0;
+    if (!(scFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) || FAILED(game->QueryInterface(__uuidof(IDXGISwapChain2), (void**)&s2))) return;
+    HRESULT hr = s2->GetMaximumFrameLatency(&n);
+    if (SUCCEEDED(hr) && n) hr = n < 16 ? s2->SetMaximumFrameLatency(n + 1) : s2->SetMaximumFrameLatency(n - 1);
+    if (SUCCEEDED(hr) && n) hr = s2->SetMaximumFrameLatency(n);
+    s2->Release();
+    static bool logged = false;
+    if (FAILED(hr) && !logged) { logged = true; Log("frame generation: the game's latency object could not be raised (0x%08X, %u frames allowed)", (unsigned)hr, n); }
+}
+
+// The game's own picture has been presented under ours, which may go once Windows has taken it (else an old one would show for a
+// moment): the card is done with it, and the desktop was put together once more.
+static void WaitOwnShown(ID3D11Query* q)
+{
+    static HRESULT(WINAPI* const flush)() = [] { HMODULE m = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); return m ? (HRESULT(WINAPI*)())GetProcAddress(m, "DwmFlush") : nullptr; }();
+    const double end = NowMs() + 200;
+    for (; q && NowMs() < end; Sleep(1)) { ImmGuard g; if (g_imm4->GetData(q, nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_FALSE) break; }
+    if (flush) flush();
+}
+
+// The frame's textures, before the first frame needs them: nobody else touches them while nothing is added.
+static void MakeInputs(UINT tw, UINT th, UINT w, UINT h)
+{
+    if (TestIs(kFail, L"inputs")) return;
+    for (Inputs& i : g_inp) {
+        if (!MakeShared(i.depth, tw, th, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET) || !MakeShared(i.motion, tw, th, DXGI_FORMAT_R16G16_FLOAT, 0)
+            || FAILED(g_dev->CreateRenderTargetView(i.depth.t11, nullptr, &i.depthRtv))) return; // each frame tries again, see FrameGen_Capture
+        i.tw = tw; i.th = th;
+        if (!MakeShared(i.hudless, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, 0)) return;
+        i.hw = w; i.hh = h;
+    }
+}
+
 // ---------------------------------------------------------------- the stand-in swapchain
 namespace {
 void Barrier(ID3D12GraphicsCommandList* cl, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
@@ -681,6 +930,12 @@ public:
         f->AddRef(); ++s_alive;
         m_latencySem = CreateSemaphoreW(nullptr, 1, 64, nullptr); // a waitable swapchain starts with a latency of 1
     }
+    static FgSwapChain* ForGame(IDXGISwapChain* game); // over the game's window instead; null: no such swapchain
+    bool LayerPresent(IDXGISwapChain* game, UINT sync, UINT flags, HRESULT* hr); // true: shown
+    void LayerPresented() { if (m_leaving) LeaveOver(); }
+    bool Settle(bool leave);                         // waits for the other thread; leave: and takes ours away
+    HWND Window() const { return m_hwnd; }
+    void NewSwapChain() { Settle(true); }            // the game makes another one for the same window
     static std::atomic<int> s_alive;                 // the state above belongs to one of them
     bool Begin(char* why, size_t n, FgWhy* plain);   // when the game asks for its swapchain; false: use TakeNormal, else a normal one
     IDXGISwapChain1* TakeNormal() { StopPassing(); IDXGISwapChain1* s = m_native; m_native = nullptr; return s; }
@@ -805,7 +1060,7 @@ public:
     }
 
 private:
-    ~FgSwapChain() { Stop(); StopPassing(); if (m_native) { SafeRelease(m_native); FlushReleased(); } SafeRelease(m_back); m_factory->Release(); if (m_latencySem) CloseHandle(m_latencySem); --s_alive; }
+    ~FgSwapChain() { if (m_over) Settle(true); Stop(); StopPassing(); if (m_native) { SafeRelease(m_native); FlushReleased(); } SafeRelease(m_back); m_factory->Release(); if (m_latencySem) CloseHandle(m_latencySem); --s_alive; }
     IDXGISwapChain* Shown() { return m_native ? static_cast<IDXGISwapChain*>(m_native) : m_fg; } // the one on the window; null: see NoPicture
     bool Waitable() const { return (m_desc.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) != 0; }
     HRESULT NoPicture();
@@ -828,6 +1083,25 @@ private:
     static DWORD WINAPI PassThread(LPVOID p);
     bool MakeFinals();
     void SetLimit(bool again);
+    void FollowOver(IDXGISwapChain* game, const DXGI_SWAP_CHAIN_DESC1& d);
+    void LeaveOver();
+    void Go();                                       // from here on the game's frames are for the generator (Present thread)
+    enum Work { kIdle, kStarting, kStopping, kFreeing };
+    static DWORD WINAPI FreeThread(LPVOID) { Dlss_StepAside(true); FgDlss_Forget(); Dlss_StepAside(false); return 0; } // DLSS may be back by now
+    void Begin(Work w, LPTHREAD_START_ROUTINE f);
+    static DWORD WINAPI StartThread(LPVOID p);
+    static DWORD WINAPI StopThread(LPVOID p);
+    // Over the game's window: a generator comes and goes on a thread of its own, one thing at a time, while the game shows its own
+    // pictures. Until m_doing is kIdle again, everything a generator has belongs to that thread.
+    HANDLE m_work = nullptr; Work m_doing = kIdle; bool m_on = false; // m_on: ours are shown
+    struct { FgKind kind; bool ok; char why[240]; FgWhy plain; double t0; } m_start{};
+    ID3D11Query* m_ownDone = nullptr; double m_stopT0 = 0;
+    bool ResizeGenerator(const DXGI_SWAP_CHAIN_DESC1& d, char* why, size_t n, FgWhy* plain);
+    bool m_over = false, m_leaving = false;          // over the game's window; it goes after the game's next own Present
+    bool m_full = false;                             // the same: waits for the game to leave exclusive full screen
+    bool m_wasOn = false;                            // the same: the one that goes was shown
+    UINT m_sizeW = 0, m_sizeH = 0; double m_sizeAt = 0; // the size of the game's picture, and since when it has it
+    IDXGISwapChain1* m_game = nullptr;               // the same: the game's own swapchain, only during its Present
     HMONITOR m_monitor = nullptr; double m_hz = 0; int m_fps = 0; // the display and the player's number the limit belongs to
 
     volatile LONG m_refs = 1;
@@ -840,7 +1114,7 @@ private:
     UINT m_fgFlags = 0; bool m_enabled = false, m_exclusive = false;
     HANDLE m_latencySem = nullptr; UINT m_latency = 1;
     DXGI_COLOR_SPACE_TYPE m_space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709; // of the normal swapchain
-    uint64_t m_presents = 0;
+    uint64_t m_presents = 0, m_frames = 0;           // of the game; shown by a generator since it was switched on
     bool m_gap = true, m_addedNow = false;           // GenerateOwn: nothing before this frame / this frame got an added picture
     struct { bool known; float jx, jy, view[16]; } m_was = {}; // GenerateOwn: the frame before
     FgShowStats m_dl{};                              // since the last log line
@@ -852,6 +1126,7 @@ private:
 };
 
 std::atomic<int> FgSwapChain::s_alive{ 0 };
+FgSwapChain* g_over = nullptr;                       // over the game's window
 
 bool FgSwapChain::MakeFinals()
 {
@@ -865,30 +1140,35 @@ bool FgSwapChain::MakeFinals()
 // The limit is kept by the mod's own frame rate limiter (latency.cpp, through Overlay_FpsLimit). Measured on an RTX 5070 Ti
 // at 120 Hz: with vsync XeLL's own limit was ignored (50 asked, 60 drawn), and at exactly half the refresh rate the
 // finished frames queue up in front of the display (about 15 ms on the D3D12 queue per frame instead of 1.5 to 2).
-// Follows the window to another display and a change of the display's mode (which comes with a resize).
+// Follows the window to another display and, looking every two seconds, a change of the display's refresh rate (a laptop on battery, say).
 // The driver's "Max Frame Rate" counts the shown frames. Above half of it the finished frames queue up in the same way
 // (165 Hz display with that setting at 120: 27.9 ms from input to picture with 82, 17.8 to 18.5 ms with 59).
+// So the player's own limit only counts below that. In a play session it stood at 120 with that same setting: 50 ms instead
+// of 20, and automatic resolution aimed at 120 frames that no resolution could reach.
 void FgSwapChain::SetLimit(bool again)
 {
     const HMONITOR mon = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTOPRIMARY); const int fps = g_iniFps.load(std::memory_order_relaxed);
     if (mon == m_monitor && fps == m_fps && !again) return;
     m_monitor = mon;
-    const double hz = RefreshHz(m_hwnd);
+    const double hz = FrameGen_RefreshHz(m_hwnd);
     if (hz == m_hz && fps == m_fps) return;
     m_hz = hz; m_fps = fps;
     const int driverMax = DriverMaxFps();
     const bool driver = driverMax > 0 && driverMax < hz;
     const int automatic = (int)((driver ? driverMax : hz) / 2 + 0.5) - 1;
-    g_limit = fps ? fps : automatic < 20 ? 20 : automatic;
+    const int most = automatic < 20 ? 20 : automatic;
+    const bool own = fps && fps < most;
+    g_limit = own ? fps : most; g_most = most;
     char max[24] = "none"; if (driverMax > 0) snprintf(max, sizeof(max), "%d", driverMax);
-    Log("frame generation: at most %d frames per second drawn by the game (%s, display %.0f Hz, NVIDIA Max Frame Rate %s)", g_limit.load(),
-        fps ? "[framegen] fps_limit" : driver ? "just under half the driver's Max Frame Rate" : "just under half the refresh rate", hz, max);
+    Log("frame generation: at most %d frames per second drawn by the game (%s%s, display %.0f Hz, NVIDIA Max Frame Rate %s)", g_limit.load(),
+        own ? "[framegen] fps_limit" : driver ? "just under half the driver's Max Frame Rate" : "just under half the refresh rate",
+        fps > most ? "; [framegen] fps_limit is above that and not used" : "", hz, max);
 }
 
 bool FgSwapChain::Start(char* why, size_t n, FgWhy* plain)
 {
     m_noInput = 120; m_gap = true; m_addedNow = m_enabled = m_exclusive = false; m_last = {}; m_frameMs = 0; m_hz = 0; // nothing from an earlier time
-    m_dl = {}; m_ui = {}; m_st = {};
+    m_dl = {}; m_ui = {}; m_st = {}; g_line = {};
     *plain = kFgCard;
     if (g_kind == kFgXe) {
     xell_result_t lr = X.llCreate(g_d12, &g_xell);
@@ -912,24 +1192,27 @@ bool FgSwapChain::Start(char* why, size_t n, FgWhy* plain)
     d.Flags = m_fgFlags = tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     const FgMaker* const maker = Maker(g_kind);
     if (maker) {
-        if (!FgShow_Start(maker, g_d12, g_q, g_done, m_orig, m_factory, m_hwnd, d, kFinals, &m_fg, why, n)) { Stop(); return false; }
+        if (!FgShow_Start(maker, g_d12, g_q, g_done, m_orig, m_factory, m_over ? g_win.w : m_hwnd, d, kFinals, &m_fg, why, n)) { Stop(); return false; }
     } else {
     xefg_swapchain_d3d12_init_params_t ip{}; ip.maxInterpolatedFrames = 1; ip.uiMode = XEFG_SWAPCHAIN_UI_MODE_AUTO; // with or without the pictures below
-    xefg_swapchain_result_t r = X.initDesc(g_xefg, m_hwnd, &d, nullptr, g_q, m_factory, &ip);
+    xefg_swapchain_result_t r = X.initDesc(g_xefg, m_over ? g_win.w : m_hwnd, &d, nullptr, g_q, m_factory, &ip);
     if (r >= 0) r = X.getPtr(g_xefg, __uuidof(IDXGISwapChain3), (void**)&m_fg);
     if (r < 0 || !m_fg) { snprintf(why, n, "XeSS-FG swapchain: %d", (int)r); Stop(); return false; }
     }
-    if (Waitable()) m_factory->MakeWindowAssociation(m_hwnd, DXGI_MWA_NO_ALT_ENTER); // Alt+Enter does nothing to the game's own swapchain either
+    if (m_over) m_factory->MakeWindowAssociation(g_win.w, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
+    else if (Waitable()) m_factory->MakeWindowAssociation(m_hwnd, DXGI_MWA_NO_ALT_ENTER); // Alt+Enter does nothing to the game's own swapchain either
 
     if (TestIs(kFail, L"swapchain")) { snprintf(why, n, "test: swapchain"); Stop(); return false; }
     if (SmoothMotionLoaded()) { snprintf(why, n, "NVIDIA Smooth Motion is on for this game"); *plain = kFgSmoothMotion; Stop(); return false; }
-    { ImmGuard g; if (!MakeFinals()) { snprintf(why, n, "shared textures"); *plain = kFgMemory; Stop(); return false; } }
+    { std::optional<ImmGuard> g; if (!m_over) g.emplace(); // over the game's window nobody uses them yet, and the game's frames go on
+      if (!MakeFinals()) { g.reset(); snprintf(why, n, "shared textures"); *plain = kFgMemory; Stop(); return false; } }
 
     if (maker) {
         SetLimit(true);
         Log("frame generation: %s on the game's window, %ux%u fmt %d", maker->name, m_desc.Width, m_desc.Height, (int)m_desc.Format);
         { Guard g; g_st = {}; }
-        g_inputFails = 0; g_phase = 1; g_gpuMs = -1.0f; g_active = true;
+        g_inputFails = 0;
+        if (!m_over) Go();
         return true;
     }
     static const bool ui = !TestIs(L"RELINK_TEST_FG_UI", L"0");
@@ -947,18 +1230,25 @@ bool FgSwapChain::Start(char* why, size_t n, FgWhy* plain)
         m_desc.Width, m_desc.Height, (int)m_desc.Format, ui ? "taken from the finished picture" : "interpolated");
     { Guard g; g_st = {}; }
     g_inputFails = 0;
-    Mark(XELL_SIMULATION_START); g_phase = 1;
-    g_gpuMs = -1.0f; g_active = true;
+    if (!m_over) Go();
     return true;
+}
+
+void FgSwapChain::Go()
+{
+    if (g_xell) Mark(XELL_SIMULATION_START);
+    m_frames = 0; g_startMs = 0; g_msSleep = g_msPresent = g_msRoom = 0; // not the time it was off
+    g_phase = 1; g_gpuMs = -1.0f; g_active = true;
 }
 
 // Takes the generator off the window. XeSS-FG before XeLL, both after the GPU is done with them.
 void FgSwapChain::Stop()
 {
     if (!g_xell && !g_xefg && !m_fg) return;
-    ImmGuard g;
+    std::optional<ImmGuard> g; g.emplace();
     g_active = false; g_limitOn = false; g_gpuMs = 0; g_phase = 0;
-    if (!WaitIdle()) Log("frame generation: the Direct3D 12 queue did not go idle within 5 s");
+    if (m_over) g.reset();                           // on its own thread: nobody uses any of it now, and the game's frames go on
+    if (!WaitIdle()) Log("frame generation: the Direct3D 12 queue did not go idle");
     if (g_xefg && m_enabled) X.setEnabled(g_xefg, 0);
     m_enabled = false;
     if (Maker(g_kind)) FgShow_Stop();
@@ -1061,7 +1351,6 @@ bool FgSwapChain::WindowFree(ULONGLONG waitMs)
     return hr != E_ACCESSDENIED;                     // any other error: the real one will tell
 }
 
-static const char* MissingFile(int kind) { return kind == kFgDlss ? "nvngx_dlssg.dll" : kind == kFgFsr ? "amd_fidelityfx_framegeneration_dx12.dll" : Verify_Missing(kVerXefg) ? "libxess_fg.dll" : "libxell.dll"; }
 
 // Puts a generator on the window. What can be found out beforehand comes first, while the picture goes on as it is.
 bool FgSwapChain::SwitchOn(FgKind kind, bool later, char* why, size_t n, FgWhy* plain)
@@ -1075,7 +1364,9 @@ bool FgSwapChain::SwitchOn(FgKind kind, bool later, char* why, size_t n, FgWhy* 
     *plain = kFgError;
     if (TestIs(kFail, L"init")) { snprintf(why, n, "test: start failed"); return false; }
     WaitReady();
-    if (!GetReady(kind, why, n, plain)) return false;
+    const bool ready = GetReady(kind, why, n, plain) && JoinGame(why, n);
+    Dlss_StepAside(false);
+    if (!ready) return false;
     *plain = kFgError;
     if (!DropNormal(why, n)) return false;
     if (later && !WindowFree(1000)) { snprintf(why, n, "another program holds the window's last swapchain"); return false; }
@@ -1126,7 +1417,7 @@ bool FgSwapChain::Begin(char* why, size_t n, FgWhy* plain)
     if (m_tried == kFgOff) {
         Log("frame generation: off, can be switched on in the menu (normal swapchain %ux%u fmt %d, %u buffers, swap effect %d, flags 0x%X)",
             m_desc.Width, m_desc.Height, (int)m_desc.Format, m_desc.BufferCount, (int)m_desc.SwapEffect, m_desc.Flags);
-        StartReady();
+        StartReady((FgKind)g_last.load());
         return true;
     }
     if (SwitchOn((FgKind)m_tried, false, why, n, plain)) return true;
@@ -1173,21 +1464,208 @@ HRESULT FgSwapChain::ResizeBuffers(UINT n, UINT w, UINT h, DXGI_FORMAT f, UINT f
     m_desc = d;
     if (!m_fg) return S_OK;                          // the next Present makes one of this size
     char why[160] = ""; FgWhy plain = kFgError;
-    if (d.Format != DXGI_FORMAT_R8G8B8A8_UNORM) plain = kFgFormat, snprintf(why, sizeof(why), "back buffer format %d is not handled", (int)d.Format);
-    else {
-        ImmGuard g;
-        if (!WaitIdle()) snprintf(why, sizeof(why), "the Direct3D 12 queue is stuck");
-        else {
-            hr = m_fg->ResizeBuffers(d.BufferCount < 3 ? 3 : d.BufferCount, w, h, d.Format, m_fgFlags);
-            if (TestIs(kFail, L"resize")) hr = E_FAIL;
-            if (FAILED(hr)) snprintf(why, sizeof(why), "ResizeBuffers %ux%u failed (0x%08X)", w, h, (unsigned)hr);
-            else if (!MakeFinals() || (Maker(g_kind) && !FgShow_Resize(w, h))) plain = kFgMemory, snprintf(why, sizeof(why), "shared textures for %ux%u failed", w, h);
-        }
-    }
-    if (why[0]) { FallBack(why, plain); return S_OK; }
-    Log("frame generation: back buffer now %ux%u", w, h);
-    SetLimit(true);
+    if (!ResizeGenerator(d, why, sizeof(why), &plain)) FallBack(why, plain);
     return S_OK;
+}
+
+bool FgSwapChain::ResizeGenerator(const DXGI_SWAP_CHAIN_DESC1& d, char* why, size_t n, FgWhy* plain)
+{
+    *plain = kFgError;
+    if (d.Format != DXGI_FORMAT_R8G8B8A8_UNORM) { *plain = kFgFormat; snprintf(why, n, "back buffer format %d is not handled", (int)d.Format); return false; }
+    {
+        ImmGuard g;
+        if (!WaitIdle()) { snprintf(why, n, "the Direct3D 12 queue is stuck"); return false; }
+        HRESULT hr = m_fg->ResizeBuffers(d.BufferCount < 3 ? 3 : d.BufferCount, d.Width, d.Height, d.Format, m_fgFlags);
+        if (TestIs(kFail, L"resize")) hr = E_FAIL;
+        if (FAILED(hr)) { snprintf(why, n, "ResizeBuffers %ux%u failed (0x%08X)", d.Width, d.Height, (unsigned)hr); return false; }
+        if (!MakeFinals() || (Maker(g_kind) && !FgShow_Resize(d.Width, d.Height))) { *plain = kFgMemory; snprintf(why, n, "shared textures for %ux%u failed", d.Width, d.Height); return false; }
+    }
+    Log("frame generation: back buffer now %ux%u", d.Width, d.Height);
+    SetLimit(true);
+    return true;
+}
+
+// ---- over the game's window
+HRESULT STDMETHODCALLTYPE CreateOwn(IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fd, IDXGIOutput* o, IDXGISwapChain1** out)
+{
+    Overlay_OwnSwapChains(true);
+    const HRESULT hr = f->CreateSwapChainForHwnd(dev, w, d, fd, o, out);
+    Overlay_OwnSwapChains(false);
+    return hr;
+}
+
+FgSwapChain* FgSwapChain::ForGame(IDXGISwapChain* game)
+{
+    IDXGISwapChain1* s1 = nullptr; IDXGIFactory2* f = nullptr; HWND w = nullptr; DXGI_SWAP_CHAIN_DESC1 d{}; FgSwapChain* r = nullptr;
+    if (FAILED(game->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1))) return nullptr;
+    if (SUCCEEDED(s1->GetDesc1(&d)) && SUCCEEDED(s1->GetHwnd(&w)) && SUCCEEDED(s1->GetParent(__uuidof(IDXGIFactory2), (void**)&f))) {
+        r = new FgSwapChain(&CreateOwn, f, w, d); r->m_over = true;
+        f->Release();
+    }
+    s1->Release();
+    return r;
+}
+
+// The player's choice, before a frame is shown. Off first, also from one generator to another: the game's own Present shows this frame,
+// then ours goes, and the other one comes with the next frame.
+void FgSwapChain::FollowOver(IDXGISwapChain* game, const DXGI_SWAP_CHAIN_DESC1& d)
+{
+    const FgKind want = FrameGen_Kind();
+    if (d.Width != m_sizeW || d.Height != m_sizeH) { m_sizeW = d.Width; m_sizeH = d.Height; m_sizeAt = NowMs(); }
+    const auto exclusive = [game] { BOOL fs = FALSE; return SUCCEEDED(game->GetFullscreenState(&fs, nullptr)) && fs; }; // nothing can lie over it there
+    if (m_work) {
+        if (WaitForSingleObject(m_work, 0) != WAIT_OBJECT_0) return; // at it: the game goes on with its own pictures
+        const bool started = m_doing == kStarting; Settle(false);
+        static int logs = 0;
+        if (started && m_start.ok) {
+            // The player thought better of it, or the game's picture has another size by now: away with it, nobody has seen it, and once more if it is wanted.
+            const bool fits = d.Width == m_desc.Width && d.Height == m_desc.Height && d.Format == m_desc.Format;
+            if (!fits) Log("frame generation: ready for %ux%u, but the game's picture is %ux%u by now: once more", m_desc.Width, m_desc.Height, d.Width, d.Height);
+            if (want != m_start.kind || !fits || exclusive()) { m_leaving = true; m_tried = kFgOff; return; }
+            if (logs++ < 4 * kMaxNotes) Log("frame generation: switched on in %.0f ms, the game went on meanwhile", NowMs() - m_start.t0);
+            m_on = true; Go();
+            return;
+        }
+        if (started) { Log("frame generation: not switched on, %s; normal swapchain", m_start.why); Guard g; g_st = {}; g_st.why = m_start.plain; g_st.kind = m_start.kind; }
+    }
+    g_starting = false;
+    if (want != kFgOff && (m_on || m_full || want != m_tried) && exclusive()) {
+        if (m_on) m_leaving = true;
+        if (!m_full) { Log("frame generation: paused, exclusive full screen"); Guard g; g_st = {}; g_st.exclusive = true; }
+        m_full = true; m_tried = kFgOff;
+        return;
+    }
+    if (m_full) { m_full = false; Guard g; g_st = {}; }
+    // Off, and the upscaler has not run for half a second (a loading screen): the moment to give NVIDIA's memory back, nobody waits.
+    if (!m_on && want == kFgOff && FgDlss_Kept() && NowMs() - g_seenAt > 500) { Begin(kFreeing, FreeThread); return; }
+    if (want == m_tried) return;
+    if (m_on) { m_leaving = true; m_tried = kFgOff; return; }
+    { Guard g; g_st = {}; }
+    if (want == kFgOff) { m_tried = kFgOff; return; }
+    if (NowMs() - m_sizeAt < 500) { g_starting = true; return; } // Relink starts with 1920x1080 and changes to the display's size a moment later: once is enough
+    m_desc = d;                                      // for the other thread
+    char why[240] = ""; FgWhy plain = kFgError;
+    ID3D11Device* d11 = nullptr;
+    if (Hook_WineVersion()) plain = kFgProton, snprintf(why, sizeof(why), "not under Wine / Proton");
+    else if (Hook_D3DWrapped()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
+    else if (FrameGen_FilesMissing(want)) plain = kFgFiles, snprintf(why, sizeof(why), "%s is not next to the mod", MissingFile(want));
+    else if (SmoothMotionLoaded()) plain = kFgSmoothMotion, snprintf(why, sizeof(why), "NVIDIA Smooth Motion is on for this game");
+    else if (m_desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || m_desc.SampleDesc.Count != 1) plain = kFgFormat, snprintf(why, sizeof(why), "back buffer format %d is not handled", (int)m_desc.Format);
+    else if (FAILED(game->GetDevice(__uuidof(ID3D11Device), (void**)&d11))) snprintf(why, sizeof(why), "not a Direct3D 11 swapchain");
+    else if (TestIs(kFail, L"init")) snprintf(why, sizeof(why), "test: start failed");
+    else if (InitGame(d11, why, sizeof(why))) {
+        m_start = {}; m_start.kind = want; m_start.t0 = NowMs();
+        Begin(kStarting, StartThread);
+    }
+    SafeRelease(d11);
+    m_tried = want;
+    if (m_work || m_doing != kIdle) return;
+    Log("frame generation: not switched on, %s; normal swapchain", why);
+    Guard g; g_st.why = plain; g_st.kind = want;
+}
+
+void FgSwapChain::Begin(Work w, LPTHREAD_START_ROUTINE f)
+{
+    m_doing = w; g_starting = w == kStarting || (w == kStopping && FrameGen_Kind() != m_tried); // or another one comes after it
+    m_work = CreateThread(nullptr, 0, f, this, 0, nullptr);
+    if (!m_work) { f(this); m_work = CreateEventW(nullptr, TRUE, TRUE, nullptr); } // the picture stands still for it
+}
+
+DWORD WINAPI FgSwapChain::StartThread(LPVOID p)
+{
+    FgSwapChain* const s = (FgSwapChain*)p; auto& st = s->m_start; [[maybe_unused]] const double t0 = NowMs();
+    struct Aside { ~Aside() { Dlss_StepAside(false); } } aside; // on: see StartNgx and Prepare in dlssg.cpp
+    WaitReady();
+    if (!GetReady(st.kind, st.why, sizeof(st.why), &st.plain) || !JoinGame(st.why, sizeof(st.why))) return 0;
+    st.plain = kFgError; [[maybe_unused]] const double t1 = NowMs();
+    if (!OpenOver(s->m_hwnd, s->m_desc.Width, s->m_desc.Height, st.why, sizeof(st.why))) return 0;
+    if (st.kind != kFgDlss && FgDlss_Kept()) { Dlss_StepAside(true); FgDlss_Forget(); Dlss_StepAside(false); }
+    g_kind = st.kind;
+    Overlay_OwnSwapChains(true);                     // XeSS-FG makes its own through the function the overlay hooks
+    st.ok = s->Start(st.why, sizeof(st.why), &st.plain);
+    Overlay_OwnSwapChains(false);
+    if (!st.ok) { g_kind = kFgOff; CloseOver(); return 0; }
+    [[maybe_unused]] const double t2 = NowMs();
+    for (int i = 0; i < 40 && g_seenAt < st.t0; ++i) Sleep(5); // without an upscaler the sizes are only noted from the start on: a frame or two
+    AcquireSRWLockShared(&g_seenLock); auto seen = g_seen; ReleaseSRWLockShared(&g_seenLock);
+    if (seen.known) {
+        MakeInputs(seen.tw, seen.th, s->m_desc.Width, s->m_desc.Height);
+        DlssCalib cal{}; Overlay_GetDlssCalib(&cal);
+        FgFrame f{}; f.renderW = seen.rw; f.renderH = seen.rh; f.maxW = seen.tw; f.maxH = seen.th; f.view = seen.cam ? seen.view : nullptr; f.proj = seen.cam ? seen.proj : nullptr;
+        f.depthReversed = cal.depthMode == 2 ? 1 : cal.depthMode == 1 ? 0 : -1; f.anySize = Overlay_AutoRes() || seen.tw != seen.rw || seen.th != seen.rh;
+        char why[200] = "";
+        if (Maker(st.kind) && !FgShow_Prepare(f, why, sizeof(why))) Log("frame generation: %s", why); // the first frame tries again
+    }
+    LogDev("frame generation: on its thread: getting ready %.0f ms, window and swapchain %.0f ms, textures and generator %.0f ms", t1 - t0, t2 - t1, NowMs() - t2);
+    return 0;
+}
+
+// After the game's own Present: its picture is on the way, ours goes.
+void FgSwapChain::LeaveOver()
+{
+    m_wasOn = m_on; m_leaving = m_on = false; m_stopT0 = NowMs(); g_seenAt = m_stopT0;
+    {
+        ImmGuard g;
+        g_active = false; g_limitOn = false; g_gpuMs = 0; g_phase = 0; // from here on nobody takes anything for the generator
+        const D3D11_QUERY_DESC d{ D3D11_QUERY_EVENT, 0 };
+        if (SUCCEEDED(g_dev->CreateQuery(&d, &m_ownDone))) { g_imm4->End(m_ownDone); g_imm4->Flush(); }
+    }
+    Begin(kStopping, StopThread);
+}
+
+DWORD WINAPI FgSwapChain::StopThread(LPVOID p)
+{
+    FgSwapChain* const s = (FgSwapChain*)p;
+    if (Maker(g_kind)) FgShow_WaitIdle(500);         // ours that are still to come belong before the game's
+    WaitOwnShown(s->m_ownDone); SafeRelease(s->m_ownDone);
+    if (g_win.w) SetWindowPos(g_win.w, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW | SWP_ASYNCWINDOWPOS);
+    const double t1 = NowMs();
+    s->Stop();
+    CloseOver();
+    static int logs = 0;
+    if (logs++ < 4 * kMaxNotes) Log("frame generation: %s in %.0f ms, the game went on meanwhile (its own picture was there after %.0f ms)", s->m_wasOn ? "switched off" : "let go of", NowMs() - s->m_stopT0, t1 - s->m_stopT0);
+    return 0;
+}
+
+bool FgSwapChain::Settle(bool leave)
+{
+    if (m_work) { WaitForSingleObject(m_work, INFINITE); CloseHandle(m_work); m_work = nullptr; }
+    const bool there = m_on || (m_doing == kStarting && m_start.ok);
+    m_doing = kIdle; g_starting = false;
+    if (!leave || !there) return there;
+    LeaveOver();
+    WaitForSingleObject(m_work, INFINITE); CloseHandle(m_work); m_work = nullptr; m_doing = kIdle; m_start.ok = false;
+    return false;
+}
+
+bool FgSwapChain::LayerPresent(IDXGISwapChain* game, UINT sync, UINT flags, HRESULT* hr)
+{
+    IDXGISwapChain1* s1 = nullptr; DXGI_SWAP_CHAIN_DESC1 d{};
+    if (FAILED(game->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1))) return false;
+    s1->GetDesc1(&d);
+    ++m_presents;
+    FollowOver(game, d);
+    if (!m_on || m_leaving) { s1->Release(); return false; }
+    char why[160] = ""; FgWhy plain = kFgError; bool shown = false;
+    FitOver();
+    const bool same = d.Width == m_desc.Width && d.Height == m_desc.Height && d.Format == m_desc.Format;
+    m_desc = d;
+    if (!same && !ResizeGenerator(d, why, sizeof(why), &plain)) {}
+    else if (m_presents % 64 == 0 && SmoothMotionLoaded()) plain = kFgSmoothMotion, snprintf(why, sizeof(why), "NVIDIA Smooth Motion was loaded");
+    else if (g_inputFails >= 3) plain = kFgMemory, snprintf(why, sizeof(why), "no shared textures for the frame's inputs");
+    else if (TestIs(kFail, L"present") && m_presents >= 100) snprintf(why, sizeof(why), "test: Present failed");
+    else { m_game = s1; shown = Generate(sync, flags, hr, why, sizeof(why)); m_game = nullptr; }
+    if (shown) RaiseLatency(s1, d.Flags);
+    s1->Release();
+    if (shown) return true;
+    // Something failed: the game's own Present shows this frame and all others, until the player chooses again.
+    const HRESULT lost = g_d12 ? g_d12->GetDeviceRemovedReason() : S_OK;
+    if (FAILED(lost)) { Log("frame generation: its Direct3D 12 device was lost (0x%08X)", (unsigned)lost); DredReport(); }
+    Log("frame generation: stopped, %s; normal swapchain -> 0x%08X", why, 0u);
+    const FgKind kind = g_kind;
+    m_leaving = true;
+    { Guard g; g_st = {}; g_st.why = plain; g_st.kind = kind; }
+    return false;
 }
 
 HRESULT FgSwapChain::DoPresent(UINT sync, UINT flags)
@@ -1281,7 +1759,6 @@ bool FgSwapChain::GenerateOwn(Inputs* in, Final& fin, UINT sync, UINT flags, HRE
         m_was.known = in->haveCam; m_was.jx = in->jx; m_was.jy = in->jy; memcpy(m_was.view, in->view, sizeof(m_was.view));
         if (g_tsHeap) g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_finalAt * 2);
         if (f.hudless && BehindOn()) if (ID3D12Resource* blurred = FgBehind_Run(g_cl, g_finalAt, f.hudless, f.final).scene) f.hudless = blurred;
-        ImmGuard g;                                  // the upscaler uses NGX as well
         if (!FgShow_Evaluate(g_cl, g_finalAt, f, &added, why, n)) { g_cl->Close(); return false; }
         if (g_tsHeap) { g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_finalAt * 2 + 1);
             g_cl->ResolveQueryData(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_finalAt * 2, 2, g_tsBuf, g_finalAt * 2 * sizeof(UINT64)); fin.ts = true; }
@@ -1290,6 +1767,7 @@ bool FgSwapChain::GenerateOwn(Inputs* in, Final& fin, UINT sync, UINT flags, HRE
     hr = g_cl->Close();
     if (FAILED(hr)) { snprintf(why, n, "command list (0x%08X)", (unsigned)hr); return false; }
     g_q->Wait(g_in12, g_inVal);
+    StallOnce(m_frames);
     ID3D12CommandList* lists[] = { g_cl };
     g_q->ExecuteCommandLists(1, lists);
     g_q->Signal(g_done, ++g_doneVal);
@@ -1305,7 +1783,9 @@ bool FgSwapChain::GenerateOwn(Inputs* in, Final& fin, UINT sync, UINT flags, HRE
     g_finalAt = (g_finalAt + 1) % kFinals;
     // For the next frame: a free slot, and at most this frame's work waiting on the card (more would only be delay).
     const double t0 = NowMs();
-    const bool room = WaitDone(g_doneVal - 1, 3000) && FgShow_WaitSlot(g_finalAt, 3000);
+    bool room = WaitDone(g_doneVal - 1, kFgPatience);
+    PlanStart(t0, NowMs());
+    room = room && FgShow_WaitSlot(g_finalAt, kFgPatience);
     { const double ms = NowMs() - t0; g_msRoom += ms; m_ui.present += ms; }
     if (!room) { snprintf(why, n, "the Direct3D 12 queue is stuck (device 0x%08X)", (unsigned)g_d12->GetDeviceRemovedReason()); return false; }
     g_frame.fetch_add(1);
@@ -1329,7 +1809,7 @@ bool FgSwapChain::Generate(UINT sync, UINT flags, HRESULT* result, char* why, si
     {
         ImmGuard g;
         ID3D11Texture2D* bb = nullptr;
-        if (FAILED(m_back->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb))) { snprintf(why, n, "back buffer lost"); return false; }
+        if (FAILED((m_over ? m_game : m_back)->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb))) { snprintf(why, n, "back buffer lost"); return false; }
         g_imm4->CopyResource(fin.tex.t11, bb);
         bb->Release();
         for (Inputs& i : g_inp) if (i.state == kFull) {  // the newest complete inputs belong to this frame
@@ -1338,7 +1818,7 @@ bool FgSwapChain::Generate(UINT sync, UINT flags, HRESULT* result, char* why, si
         }
         if (in) { in->state = kUsed; in->done = 0; }
 #ifdef RELINK_DEV
-        CompareHudLess(m_presents, in && in->haveHudless && in->hw == m_desc.Width && in->hh == m_desc.Height ? in->hudless.t11 : nullptr, fin.tex.t11, m_desc.Width, m_desc.Height);
+        CompareHudLess(m_frames, in && in->haveHudless && in->hw == m_desc.Width && in->hh == m_desc.Height ? in->hudless.t11 : nullptr, fin.tex.t11, m_desc.Width, m_desc.Height);
         DumpStep(in, fin.tex.t11, m_frameMs);
 #endif
         g_imm4->Signal(g_in11, ++g_inVal);           // from here on the textures belong to Direct3D 12
@@ -1400,6 +1880,7 @@ bool FgSwapChain::Generate(UINT sync, UINT flags, HRESULT* result, char* why, si
     if (FAILED(hr) || bad < 0) { snprintf(why, n, "frame inputs refused (XeSS-FG %d, command list 0x%08X)", (int)bad, (unsigned)hr); return false; }
     g_q->Wait(g_in12, g_inVal);
     ID3D12CommandList* lists[] = { g_cl };
+    StallOnce(m_frames);
     g_q->ExecuteCommandLists(1, lists);
 
     X.setPresentId(g_xefg, id);
@@ -1426,7 +1907,7 @@ bool FgSwapChain::Generate(UINT sync, UINT flags, HRESULT* result, char* why, si
     AfterPresent(tagged);
     g_finalAt = (g_finalAt + 1) % kFinals;
     t0 = NowMs();
-    const bool room = WaitDone(g_final[g_finalAt].done, 3000); // for the next frame
+    const bool room = WaitDone(g_final[g_finalAt].done, kFgPatience); // for the next frame
     g_msRoom += NowMs() - t0;
     if (!room) {
         snprintf(why, n, "the Direct3D 12 queue is stuck (device 0x%08X)", (unsigned)g_d12->GetDeviceRemovedReason());
@@ -1444,6 +1925,7 @@ void FgSwapChain::UpdateStatus(const LARGE_INTEGER& now, const LARGE_INTEGER& qp
     ++m_ui.real; m_ui.shown += shown;
     const double sec = (double)(now.QuadPart - m_ui.t0.QuadPart) / qpf.QuadPart;
     if (sec < 2) return;
+    SetLimit(true);
     const double real = m_ui.real / sec;
     // Frames pile up in XeSS-FG's Present: something else is the brake, and the pile adds input delay.
     const int slow = m_enabled && real < g_limit.load() * 0.95 && m_ui.present / m_ui.real > 5 ? m_ui.slow + 1 : 0;
@@ -1475,7 +1957,7 @@ void FgSwapChain::AfterPresent(bool tagged)
     } else X.lastStatus(g_xefg, &s);
     LARGE_INTEGER now, qpf; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&qpf);
     if (!m_st.t0.QuadPart) { m_st.t0 = now; return; }
-    ++m_st.real; m_st.shown += s.framesPresented;
+    ++m_frames; ++m_st.real; m_st.shown += s.framesPresented;
     UpdateStatus(now, qpf, s.framesPresented);
     if (tagged) {
         ++m_st.tagged;
@@ -1488,13 +1970,15 @@ void FgSwapChain::AfterPresent(bool tagged)
     }
     const double sec = (double)(now.QuadPart - m_st.t0.QuadPart) / qpf.QuadPart;
 #ifdef RELINK_DEV
-    const uint64_t every = m_presents < 2000 ? 300 : 3600;
+    const uint64_t every = m_frames < 2000 ? 300 : 3600;
 #else
-    const uint64_t every = m_presents < 310 ? 300 : m_presents < 5000 ? 3600 : 36000; // after 300 frames, about a minute, then rarely
+    static int early = 0;                            // after 300 frames, about a minute, then rarely; the first also when it is switched on again
+    const uint64_t every = m_frames < 310 && early < 4 * kMaxNotes ? 300 : m_frames < 5000 ? 3600 : 36000;
+    if (every == 300 && m_st.real == 300) ++early;
 #endif
     if (m_st.real < every) return;
     Log("frame generation: %.1f fps drawn by the game, %.1f shown; %llu frames: %llu with inputs, %llu with a picture without HUD, %llu got a generated frame; "
-        "%.2f ms per frame on the D3D12 queue (its waits included); waited per frame: XeLL %.2f, Present %.2f, free slot %.2f ms; inputs dropped %llu, no free slot %llu",
+        "%.2f ms per frame on the D3D12 queue (its waits included); waited per frame: before its start %.2f, Present %.2f, free slot %.2f ms; inputs dropped %llu, no free slot %llu",
         m_st.real / sec, m_st.shown / sec, (unsigned long long)m_st.real, (unsigned long long)m_st.tagged, (unsigned long long)m_st.hudless,
         (unsigned long long)m_st.generated, m_st.gpuN ? m_st.gpuMs / m_st.gpuN : 0.0, g_msSleep / m_st.real, g_msPresent / m_st.real, g_msRoom / m_st.real, (unsigned long long)g_nDropped, (unsigned long long)g_nNoSlot);
     if (Maker(g_kind) && m_dl.lagN) Log("frame generation: start of a frame to its picture handed to the display %.1f ms, real pictures %.2f ms after their planned time",
@@ -1505,10 +1989,29 @@ void FgSwapChain::AfterPresent(bool tagged)
 }
 } // namespace
 
+// The game makes its swapchain two or three seconds before it shows its first frame, and spends them loading: the time for the
+// slow part of a start. Nothing of the game's is needed for it but the graphics card, so another window of this program does no harm.
+static void ReadyEarly(IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1& d)
+{
+    const FgKind kind = FrameGen_Kind() != kFgOff ? FrameGen_Kind() : (FgKind)g_last.load();
+    RECT rc{}; GetClientRect(w, &rc);
+    if (kind == kFgOff || Hook_WineVersion() || Hook_D3DWrapped() || SmoothMotionLoaded() || d.Format != DXGI_FORMAT_R8G8B8A8_UNORM
+        || (d.Width ? d.Width : (UINT)rc.right) < 640 || (d.Height ? d.Height : (UINT)rc.bottom) < 360) return; // tools open a tiny window to find DXGI's functions
+    ID3D11Device* d11 = nullptr;
+    if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device), (void**)&d11))) return;
+    if (TakeAdapter(d11)) StartReady(kind);
+    d11->Release();
+}
+
 bool FrameGen_CreateSwapChain(FgCreateFn orig, IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d,
                               const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fd, IDXGIOutput* o, IDXGISwapChain1** out)
 {
     if (!f || !dev || !d || !out || !w) return false; // let DXGI answer that
+    if (LayerMode()) {                               // the game gets its own, untouched; ours goes with the last one of the same window
+        if (g_over && g_over->Window() == w) { g_over->NewSwapChain(); g_over->Release(); g_over = nullptr; }
+        ReadyEarly(dev, w, *d);
+        return false;
+    }
     const FgKind want = FrameGen_Kind(); bool none = true; for (int i = 1; i < kFgKinds; ++i) none = none && FrameGen_FilesMissing(i);
     if (want == kFgOff && none) return false;        // nothing that could be switched on
     RECT rc{}; GetClientRect(w, &rc);
@@ -1537,3 +2040,28 @@ bool FrameGen_CreateSwapChain(FgCreateFn orig, IDXGIFactory2* f, IUnknown* dev, 
     Log("frame generation: %s, %s; the game gets its normal swapchain", want ? "not started" : "cannot be switched on", why);
     return tookWindow && (*out || SUCCEEDED(CreateNormal(orig, f, dev, w, d, fd, out)));
 }
+
+// The game's own Present, see the window over the game's. Nobody chose a generator and none was used before: nothing happens here.
+bool FrameGen_Present(IDXGISwapChain* game, UINT sync, UINT flags, HRESULT* hr)
+{
+    if (!LayerMode() || (!g_over && FrameGen_Kind() == kFgOff && (g_last == kFgOff || FrameGen_FilesMissing(g_last)))) return false;
+    static IDXGISwapChain* last = nullptr;           // the game's; only compared
+    if (g_over && game != last) {                    // another one: of the same window?
+        IDXGISwapChain1* s1 = nullptr; HWND w = nullptr;
+        if (SUCCEEDED(game->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1))) { s1->GetHwnd(&w); s1->Release(); }
+        if (w != g_over->Window()) { g_over->NewSwapChain(); g_over->Release(); g_over = nullptr; }
+    }
+    last = game;
+    if (!g_over) {
+        static bool failed = false;
+        if (failed || (g_over = FgSwapChain::ForGame(game)) == nullptr) { failed = true; return false; }
+        g_look = true;
+        Log("frame generation: %s", FrameGen_Kind() == kFgOff ? "off, can be switched on in the menu; the game has its own swapchain" : "chosen; the game shows its own pictures until it is ready");
+        if (FrameGen_Kind() == kFgOff && !Hook_WineVersion() && !Hook_D3DWrapped()) { // used before: ready when it is switched on
+            ID3D11Device* d = nullptr; char why[160] = "";
+            if (SUCCEEDED(game->GetDevice(__uuidof(ID3D11Device), (void**)&d))) { if (InitGame(d, why, sizeof(why))) StartReady((FgKind)g_last.load()); d->Release(); }
+        }
+    }
+    return g_over->LayerPresent(game, sync, flags, hr);
+}
+void FrameGen_Presented() { if (g_over) g_over->LayerPresented(); }

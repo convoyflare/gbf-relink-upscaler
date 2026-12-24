@@ -16,6 +16,7 @@
 #include <d3d11_4.h>
 #include <xinput.h>
 #include <cstdio>
+#include <io.h>
 #include <cstdint>
 #include <cmath>
 #include "imgui.h"
@@ -203,12 +204,28 @@ static bool MenuKeyDown() // our own GetAsyncKeyState import (not the hooked gam
     for (int i = 0; i < g_nMenuKeys; ++i) if (g_menuKeys[i]) down |= (GetAsyncKeyState(g_menuKeys[i]->vk) & 0x8000) != 0;
     return down;
 }
+// Esc that closed the menu is still down then: the game gets to see that key only when it has been let go of.
+static std::atomic<ULONGLONG> g_escHidden{ 0 };      // until when; 0: not hidden
+static bool EscHidden(bool down, ULONGLONG now)
+{
+    const ULONGLONG until = g_escHidden.load(std::memory_order_relaxed);
+    if (!until) return false;
+    if (down) { g_escHidden = now + 60; return true; }
+    if (now < until) return true;
+    g_escHidden = 0; return false;
+}
+static bool EscHidden() { return g_escHidden.load(std::memory_order_relaxed) && EscHidden((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0, GetTickCount64()); }
+static constexpr DWORD kDikEsc = 0x01;
+#ifdef RELINK_DEV
+static bool g_testEsc = false;                       // RELINK_TEST_PRESS=<at>:esc
+#endif
 // DirectInput keyboard filters (also used by the developer build's self-test).
 // GetDeviceState: 256-byte DIK array. While the menu is open everything reads "up"; otherwise only the menu key(s).
 static void FilterKbState(uint8_t* data, DWORD cb, bool menuOpen)
 {
     if (menuOpen) { memset(data, 0, cb); return; }
     for (int i = 0; i < g_nMenuKeys; ++i) if (g_menuKeys[i] && g_menuKeys[i]->dik < cb) data[g_menuKeys[i]->dik] = 0;
+    if (kDikEsc < cb && data[kDikEsc] && EscHidden()) data[kDikEsc] = 0;
 }
 // GetDeviceData (buffered): DIDEVICEOBJECTDATA records of cbObj bytes, dwOfs = DIK code, dwData bit 7 = pressed.
 // Menu key events are always dropped; while the menu is open presses are dropped and other releases kept.
@@ -217,7 +234,7 @@ static DWORD FilterKbData(uint8_t* p, DWORD n, DWORD cbObj, bool menuOpen)
     DWORD kept = 0;
     for (DWORD i = 0; i < n; ++i) {
         const DWORD ofs = *(DWORD*)(p + i * cbObj), val = *(DWORD*)(p + i * cbObj + 4);
-        const bool keep = !IsMenuDik(ofs) && (!menuOpen || (val & 0x80) == 0);
+        const bool keep = !IsMenuDik(ofs) && (!menuOpen || (val & 0x80) == 0) && !(ofs == kDikEsc && EscHidden());
         if (keep) { if (kept != i) memmove(p + kept * cbObj, p + i * cbObj, cbObj); ++kept; }
     }
     return kept;
@@ -231,11 +248,31 @@ static int KeyIndex(const char* v, const char* const* keys, int n, int def)
 
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+// A mod manager keeps the file in a folder of its own, the one here is a link to it: it must stay one.
+static bool Linked(const wchar_t* p)
+{
+    const HANDLE h = CreateFileW(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION i{}; const bool link = GetFileInformationByHandle(h, &i) && (i.nNumberOfLinks > 1 || (i.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT));
+    CloseHandle(h);
+    return link;
+}
+
+static bool g_saveFailed = false; static ULONGLONG g_saveAgain = 0;
 static void SaveSettings()
 {
-    wchar_t p[MAX_PATH]; IniPath(p);
+    if (g_saveFailed && GetTickCount64() < g_saveAgain) return;
+    wchar_t p[MAX_PATH], made[MAX_PATH + 8]; IniPath(p); swprintf_s(made, L"%s.new", p);
+    auto failed = [] {                               // write-protected, or another program holds it: not again in every frame
+        const DWORD e = GetLastError(); static int logs = 0;
+        g_saveFailed = true; g_saveAgain = GetTickCount64() + 5000;
+        if (logs++ < 3) Log("could not write relink_hook.ini (error %lu), trying again every 5 seconds", e);
+    };
+    if (const DWORD a = GetFileAttributesW(p); a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY)) { SetLastError(ERROR_ACCESS_DENIED); return failed(); }
+    // Written to a new file, which then takes the old one's place: after a power cut in between there is one of the two, not an empty one.
     FILE* f = nullptr;
-    if (_wfopen_s(&f, p, L"w") != 0 || !f) { Log("could not write relink_hook.ini"); return; }
+    const bool fresh = _wfopen_s(&f, made, L"w") == 0 && f;
+    if (!fresh && (_wfopen_s(&f, p, L"w") != 0 || !f)) return failed();
     fprintf(f,
         "; relink_hook settings. Change them in game in the menu (key: [menu] menu_key below); they are saved here.\n"
         "[menu]\n"
@@ -334,7 +371,8 @@ static void SaveSettings()
         "; The menu can switch it on and off while the game runs.\n"
         "mode=%s\n"
         "; fps_limit: limit for the frames the game itself draws while it runs: 0 = automatic (just under half the display's\n"
-        ";            refresh rate, or half of NVIDIA's Max Frame Rate if that is lower), else 20..500\n"
+        ";            refresh rate, or half of NVIDIA's Max Frame Rate if that is lower), else 20 or more; above the automatic\n"
+        ";            value it has no effect\n"
         "fps_limit=%d\n"
         "; last: the one used last. It gets ready while the game loads (about 150 MB of memory), so that switching it on does not stop\n"
         ";       the picture for two seconds. off = nothing gets ready\n"
@@ -350,37 +388,58 @@ static void SaveSettings()
         "; added to the engine's jitter index: -1, 0 or 1\n"
         "jitter_frame_offset=%d\n",
         c.flipJitX, c.flipJitY, c.flipMvX, c.flipMvY, c.noJitter, c.depthMode, c.jitterFrameOffset);
-    fclose(f);
-    g_dirty = false;
+    bool ok = !ferror(f) && fflush(f) == 0; if (ok && fresh && !g_saveFailed) _commit(_fileno(f)); // takes the disk some milliseconds: not at every new try
+    ok = fclose(f) == 0 && ok;
+    if (fresh) {                                     // the copy: for a file somebody links to or holds open
+        ok = ok && ((!Linked(p) && MoveFileExW(made, p, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) || CopyFileW(made, p, FALSE));
+        const DWORD e = GetLastError(); DeleteFileW(made); SetLastError(e);
+    }
+    if (!ok) return failed();
+    g_dirty = g_saveFailed = false;
     Log("settings saved: mode=%s dlss_quality=%s custom=%d%% preset=%s sharpening=%d taa_scale=%d%%",
         kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct);
 }
 
+// The ini file, by its wide name. (With the functions for the system's code page, a game folder with letters outside of it was not
+// found: every start began with the default settings and wrote them over the player's.)
+static DWORD IniStr(const char* section, const char* key, const char* def, char* out, DWORD n, const wchar_t* path)
+{
+    wchar_t s[64], k[64], d[128], v[256];
+    swprintf_s(s, L"%hs", section); swprintf_s(k, L"%hs", key); swprintf_s(d, L"%hs", def);
+    GetPrivateProfileStringW(s, k, d, v, _countof(v), path);
+    if (!WideCharToMultiByte(CP_ACP, 0, v, -1, out, (int)n, nullptr, nullptr)) out[n - 1] = 0; // longer than there is room for
+    return (DWORD)strlen(out);
+}
+static int IniInt(const char* section, const char* key, int def, const wchar_t* path)
+{
+    wchar_t s[64], k[64]; swprintf_s(s, L"%hs", section); swprintf_s(k, L"%hs", key);
+    return (int)GetPrivateProfileIntW(s, k, def, path);
+}
+
 void Overlay_Init()
 {
-    wchar_t p[MAX_PATH]; IniPath(p);
-    char path[MAX_PATH * 2]; WideCharToMultiByte(CP_ACP, 0, p, -1, path, sizeof(path), nullptr, nullptr);
+    wchar_t path[MAX_PATH]; IniPath(path);
     char v[64];
     // read here, before the first-run defaults below can be written: an ini with only [framegen] keeps it
-    auto fgKind = [&](const char* key) { GetPrivateProfileStringA("framegen", key, "off", v, sizeof(v), path); return FrameGen_FromKey(v); };
+    auto fgKind = [&](const char* key) { IniStr("framegen", key, "off", v, sizeof(v), path); return FrameGen_FromKey(v); };
     g_set.frameGen = fgKind("mode"); g_set.frameGenLast = fgKind("last"); FrameGen_UsedLast(g_set.frameGenLast);
-    { const int fl = (int)GetPrivateProfileIntA("framegen", "fps_limit", 0, path); g_set.frameGenFps = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
+    { const int fl = IniInt("framegen", "fps_limit", 0, path); g_set.frameGenFps = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
     FrameGen_Choose(g_set.frameGen, g_set.frameGenFps);
     {   // menu key first: also read when the rest of the file is missing (a user who only wrote [menu])
         char mk[128] = "";
-        const bool haveKey = GetPrivateProfileStringA("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
+        const bool haveKey = IniStr("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
         SetMenuKeys(haveKey ? mk : "insert", g_set.menuKey, sizeof(g_set.menuKey));
         Log("menu key: %s%s", g_menuKeyLabel, haveKey ? "" : " (default)");
-        g_set.menuTextPct = Clamp((int)GetPrivateProfileIntA("menu", "text_size", 100, path), 75, 200);
-        GetPrivateProfileStringA("menu", "theme", "dark", v, sizeof(v), path);
+        g_set.menuTextPct = Clamp(IniInt("menu", "text_size", 100, path), 75, 200);
+        IniStr("menu", "theme", "dark", v, sizeof(v), path);
         g_set.menuTheme = KeyIndex(v, kThemeKeys, 4, 0);
-        GetPrivateProfileStringA("menu", "language", "en", v, sizeof(v), path);
+        IniStr("menu", "language", "en", v, sizeof(v), path);
         for (char& c : v) if (c == '_') c = '-'; // pt_BR = pt-BR
         if (LangCodeOk(v)) strcpy_s(g_set.language, v); // at most 11 characters
-        g_set.frameGraph = GetPrivateProfileIntA("menu", "frame_graph", 0, path) != 0;
-        GetPrivateProfileStringA("menu", "frame_graph_corner", "top_right", v, sizeof(v), path);
+        g_set.frameGraph = IniInt("menu", "frame_graph", 0, path) != 0;
+        IniStr("menu", "frame_graph_corner", "top_right", v, sizeof(v), path);
         g_set.frameGraphCorner = KeyIndex(v, kCornerKeys, 4, 1);
-        if (!haveKey && GetPrivateProfileStringA("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // v20 ini: add [menu]
+        if (!haveKey && IniStr("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // v20 ini: add [menu]
 #ifdef RELINK_DEV
         wchar_t ev[8];
         if (DevEnv(L"RELINK_TEST_KEYFILTER", ev, 8) && ev[0] == L'1') {
@@ -397,68 +456,70 @@ void Overlay_Init()
             struct Rec r2[2] = { { 0x1E, 0x80 }, { 0x1E, 0x00 } };
             k = FilterKbData((uint8_t*)r2, 2, sizeof(Rec), true);
             ok &= k == 1 && r2[0].data == 0;
+            // Esc that closed the menu: hidden while it is down and for a moment after that, then its next press is the game's
+            g_escHidden = 1060; ok &= EscHidden(true, 1500) && EscHidden(false, 1530) && !EscHidden(false, 1600) && !EscHidden(true, 9000);
             Log("key filter self-test (%s): %s", g_menuKeyLabel, ok ? "OK" : "FAILED");
         }
 #endif
     }
-    if (GetPrivateProfileStringA("upscaler", "mode", "", v, sizeof(v), path)) {
+    if (IniStr("upscaler", "mode", "", v, sizeof(v), path)) {
         g_set.upscaler = KeyIndex(v, kUpKeys, 6, kUpAuto);
-        GetPrivateProfileStringA("upscaler", "dlss_quality", "quality", v, sizeof(v), path);
+        IniStr("upscaler", "dlss_quality", "quality", v, sizeof(v), path);
         g_set.dlssMode = KeyIndex(v, kModeKeys, kDlssModeCount, kDlssQuality);
-        g_set.customPct = Clamp((int)GetPrivateProfileIntA("upscaler", "dlss_custom_percent", 67, path), 33, 100);
-        GetPrivateProfileStringA("upscaler", "dlss_preset", "default", v, sizeof(v), path);
+        g_set.customPct = Clamp(IniInt("upscaler", "dlss_custom_percent", 67, path), 33, 100);
+        IniStr("upscaler", "dlss_preset", "default", v, sizeof(v), path);
         g_set.preset = KeyIndex(v, kPresetKeys, 7, 0);
-        g_set.dlssSharpPct = Clamp((int)GetPrivateProfileIntA("upscaler", "dlss_sharpening", 0, path), 0, 100);
-        g_set.movingSharpPct = Clamp((int)GetPrivateProfileIntA("upscaler", "moving_sharpening", -1, path), -1, 100);
-        g_set.taaPct = Clamp((int)GetPrivateProfileIntA("upscaler", "taa_scale_percent", 100, path), 33, 100);
-        g_set.mipBias = GetPrivateProfileIntA("upscaler", "mip_bias", 1, path) != 0;
-        g_set.af16 = GetPrivateProfileIntA("upscaler", "anisotropic_16x", 0, path) != 0;
-        g_set.skipPasses = GetPrivateProfileIntA("upscaler", "skip_game_passes", 0, path) != 0;
-        g_set.autoRes = GetPrivateProfileIntA("upscaler", "auto_resolution", 0, path) != 0;
-        { const int t = (int)GetPrivateProfileIntA("upscaler", "auto_target_fps", 0, path); g_set.autoTarget = t <= 0 ? 0 : Clamp(t, 20, 500); }
-        g_set.autoMinPct = Clamp((int)GetPrivateProfileIntA("upscaler", "auto_min_percent", 50, path), 33, 100);
-        g_set.autoMaxPct = Clamp((int)GetPrivateProfileIntA("upscaler", "auto_max_percent", 100, path), g_set.autoMinPct, 100);
-        GetPrivateProfileStringA("xess", "quality", "ultra_quality", v, sizeof(v), path);
+        g_set.dlssSharpPct = Clamp(IniInt("upscaler", "dlss_sharpening", 0, path), 0, 100);
+        g_set.movingSharpPct = Clamp(IniInt("upscaler", "moving_sharpening", -1, path), -1, 100);
+        g_set.taaPct = Clamp(IniInt("upscaler", "taa_scale_percent", 100, path), 33, 100);
+        g_set.mipBias = IniInt("upscaler", "mip_bias", 1, path) != 0;
+        g_set.af16 = IniInt("upscaler", "anisotropic_16x", 0, path) != 0;
+        g_set.skipPasses = IniInt("upscaler", "skip_game_passes", 0, path) != 0;
+        g_set.autoRes = IniInt("upscaler", "auto_resolution", 0, path) != 0;
+        { const int t = IniInt("upscaler", "auto_target_fps", 0, path); g_set.autoTarget = t <= 0 ? 0 : Clamp(t, 20, 500); }
+        g_set.autoMinPct = Clamp(IniInt("upscaler", "auto_min_percent", 50, path), 33, 100);
+        g_set.autoMaxPct = Clamp(IniInt("upscaler", "auto_max_percent", 100, path), g_set.autoMinPct, 100);
+        IniStr("xess", "quality", "ultra_quality", v, sizeof(v), path);
         g_set.xessMode = KeyIndex(v, kXessModeKeys, kDlssModeCount, kDlssQuality);
-        g_set.xessCustomPct = Clamp((int)GetPrivateProfileIntA("xess", "custom_percent", 67, path), 33, 100);
-        g_set.xessSharpPct = Clamp((int)GetPrivateProfileIntA("xess", "sharpening", 0, path), 0, 100);
-        { char b[32]; GetPrivateProfileStringA("upscaler", "mip_bias_offset", "0", b, sizeof(b), path);
+        g_set.xessCustomPct = Clamp(IniInt("xess", "custom_percent", 67, path), 33, 100);
+        g_set.xessSharpPct = Clamp(IniInt("xess", "sharpening", 0, path), 0, 100);
+        { char b[32]; IniStr("upscaler", "mip_bias_offset", "0", b, sizeof(b), path);
           float x = (float)atof(b); g_set.mipBiasOffset = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x; }
         DlssCalib& c = g_set.cal;
-        c.flipJitX = GetPrivateProfileIntA("dlss_calibration", "flip_jitter_x", 0, path) != 0;
-        c.flipJitY = GetPrivateProfileIntA("dlss_calibration", "flip_jitter_y", 0, path) != 0;
-        c.flipMvX = GetPrivateProfileIntA("dlss_calibration", "flip_motion_x", 0, path) != 0;
-        c.flipMvY = GetPrivateProfileIntA("dlss_calibration", "flip_motion_y", 0, path) != 0;
-        c.noJitter = GetPrivateProfileIntA("dlss_calibration", "no_jitter", 0, path) != 0;
-        c.depthMode = Clamp((int)GetPrivateProfileIntA("dlss_calibration", "depth", 0, path), 0, 2);
-        c.jitterFrameOffset = Clamp((int)GetPrivateProfileIntA("dlss_calibration", "jitter_frame_offset", 0, path), -1, 1);
-        GetPrivateProfileStringA("fsr", "quality", "quality", v, sizeof(v), path);
+        c.flipJitX = IniInt("dlss_calibration", "flip_jitter_x", 0, path) != 0;
+        c.flipJitY = IniInt("dlss_calibration", "flip_jitter_y", 0, path) != 0;
+        c.flipMvX = IniInt("dlss_calibration", "flip_motion_x", 0, path) != 0;
+        c.flipMvY = IniInt("dlss_calibration", "flip_motion_y", 0, path) != 0;
+        c.noJitter = IniInt("dlss_calibration", "no_jitter", 0, path) != 0;
+        c.depthMode = Clamp(IniInt("dlss_calibration", "depth", 0, path), 0, 2);
+        c.jitterFrameOffset = Clamp(IniInt("dlss_calibration", "jitter_frame_offset", 0, path), -1, 1);
+        IniStr("fsr", "quality", "quality", v, sizeof(v), path);
         g_set.fsrMode = KeyIndex(v, kFsrModeKeys, kDlssModeCount, kDlssQuality);
-        g_set.fsrCustomPct = Clamp((int)GetPrivateProfileIntA("fsr", "custom_percent", 67, path), 33, 100);
-        GetPrivateProfileStringA("fsr", "version", "auto", g_set.fsrVersion, sizeof(g_set.fsrVersion), path);
-        g_set.fsrSharpPct = Clamp((int)GetPrivateProfileIntA("fsr", "sharpening", 0, path), 0, 100);
-        g_set.fsrGhost = Clamp((int)GetPrivateProfileIntA("fsr", "reduce_ghosting", 0, path), 0, 3);
-        g_set.fsrSrgb = GetPrivateProfileIntA("fsr", "srgb_input", 1, path) != 0;
-        GetPrivateProfileStringA("fsr", "backend", "auto", v, sizeof(v), path);
+        g_set.fsrCustomPct = Clamp(IniInt("fsr", "custom_percent", 67, path), 33, 100);
+        IniStr("fsr", "version", "auto", g_set.fsrVersion, sizeof(g_set.fsrVersion), path);
+        g_set.fsrSharpPct = Clamp(IniInt("fsr", "sharpening", 0, path), 0, 100);
+        g_set.fsrGhost = Clamp(IniInt("fsr", "reduce_ghosting", 0, path), 0, 3);
+        g_set.fsrSrgb = IniInt("fsr", "srgb_input", 1, path) != 0;
+        IniStr("fsr", "backend", "auto", v, sizeof(v), path);
         g_set.fsrBackend = KeyIndex(v, kFsrBackendKeys, 3, kFsrBackendAuto);
         auto rf = [&](const char* k, float def, float lo, float hi) {
-            char b[32]; GetPrivateProfileStringA("fsr", k, "", b, sizeof(b), path);
+            char b[32]; IniStr("fsr", k, "", b, sizeof(b), path);
             float x = b[0] ? (float)atof(b) : def; return x < lo ? lo : x > hi ? hi : x; };
         g_set.camNear = rf("camera_near", 0.1f, 0.001f, 100.0f);
         g_set.camFar = rf("camera_far", 30000.0f, 1.0f, 1e7f);
         g_set.fovDeg = rf("camera_fov_deg", 50.0f, 10.0f, 150.0f);
         if (g_set.camFar == 3000.0f && g_set.fovDeg == 55.0f) { g_set.camFar = 30000.0f; g_set.fovDeg = 50.0f; } // the guesses every ini got up to v20.4
-        { const int fl = (int)GetPrivateProfileIntA("latency", "fps_limit", 0, path); g_set.fpsLimit = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
+        { const int fl = IniInt("latency", "fps_limit", 0, path); g_set.fpsLimit = fl <= 0 ? 0 : Clamp(fl, 20, 500); }
         { static const char* const kReflexKeys[] = { "off", "on", "boost" };
-          GetPrivateProfileStringA("latency", "reflex", "off", v, sizeof(v), path); g_set.reflex = KeyIndex(v, kReflexKeys, 3, 0); }
-        g_set.antiLag2 = GetPrivateProfileIntA("latency", "antilag2", 0, path) != 0;
+          IniStr("latency", "reflex", "off", v, sizeof(v), path); g_set.reflex = KeyIndex(v, kReflexKeys, 3, 0); }
+        g_set.antiLag2 = IniInt("latency", "antilag2", 0, path) != 0;
         g_applied = g_set;
         Log("relink_hook.ini: mode=%s dlss_quality=%s custom=%d%% preset=%s sharpening=%d taa_scale=%d%%",
             kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.taaPct);
         return;
     }
     // First run of this version: carry over the v7/v8 experiment setting ([render] scale_percent) if present.
-    g_set.taaPct = Clamp((int)GetPrivateProfileIntA("render", "scale_percent", 100, path), 33, 100);
+    g_set.taaPct = Clamp(IniInt("render", "scale_percent", 100, path), 33, 100);
     g_set.upscaler = kUpAuto; // works out of the box: DLSS Quality on NVIDIA RTX, otherwise FSR Quality
     g_applied = g_set;
     Log("relink_hook.ini: no [upscaler] section, writing defaults (automatic: DLSS on NVIDIA RTX, otherwise FSR; Quality)");
@@ -536,7 +597,7 @@ static Settings Effective()
         else if (up == kUpGameTAA) s.taaPct = g_forceTaa;
     }
     if (f >= 0 && f < kDlssModeCount && s.upscaler == kUpDLSS) s.dlssMode = f;
-    if (g_forceSharp >= 0) s.dlssSharpPct = g_forceSharp;
+    if (g_forceSharp >= 0) s.dlssSharpPct = s.fsrSharpPct = s.xessSharpPct = g_forceSharp;
     if (g_forceMip >= 0) s.mipBias = g_forceMip;
     if (g_forceAf >= 0) s.af16 = g_forceAf;
     return s;
@@ -665,6 +726,7 @@ static bool PatchIat(IatHook& h)
             else match = real && *slot == real;
             if (!match) continue;
             if (*slot == h.hook) return true;
+            if (h.logged && *slot != real) return true; // somebody hooked it after us and calls ours: hooking again would have the two call each other for ever
             HMODULE owner = nullptr; // unresolved slots (DRM stub not done yet) do not point into a loaded module
             if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)*slot, &owner) ||
                 owner == (HMODULE)base) return false;
@@ -713,12 +775,12 @@ void Overlay_SetPluginMode(bool plugin) { g_iat[kIatDinput].hook = plugin ? (voi
 
 static SHORT WINAPI H_GetAsyncKeyState(int vk)
 {
-    if (g_menuOpen || IsMenuVk(vk)) return 0;
+    if (g_menuOpen || IsMenuVk(vk) || (vk == VK_ESCAPE && EscHidden())) return 0;
     return ((SHORT(WINAPI*)(int))g_iat[kIatAsyncKey].orig)(vk);
 }
 static SHORT WINAPI H_GetKeyState(int vk)
 {
-    if (g_menuOpen || IsMenuVk(vk)) return 0;
+    if (g_menuOpen || IsMenuVk(vk) || (vk == VK_ESCAPE && EscHidden())) return 0;
     return ((SHORT(WINAPI*)(int))g_iat[kIatKey].orig)(vk);
 }
 static BOOL WINAPI H_SetCursorPos(int x, int y)
@@ -830,6 +892,7 @@ static ID3D11Device* g_dev = nullptr;
 static ID3D11DeviceContext* g_ctx = nullptr;
 static ID3D11RenderTargetView* g_rtv = nullptr;
 static HWND g_hwnd = nullptr;
+double Overlay_RefreshHz() { return FrameGen_RefreshHz(g_hwnd); }
 static WNDPROC g_origWndProc = nullptr;
 static bool g_unicodeWnd = true;
 static bool g_imgui = false, g_imguiFailed = false;
@@ -913,10 +976,16 @@ static LRESULT CallPrevProc(HWND h, UINT m, WPARAM w, LPARAM l)
     return r;
 }
 
+// ImGui collects key presses and mouse moves in a list, which the drawing thread empties. Not a slim lock: letting go of the mouse sends
+// this window another message from within.
+static struct InputLock { CRITICAL_SECTION cs; InputLock() { InitializeCriticalSection(&cs); } } g_inputLock;
+struct InputHold { InputHold() { EnterCriticalSection(&g_inputLock.cs); } ~InputHold() { LeaveCriticalSection(&g_inputLock.cs); } };
+
 static LRESULT CALLBACK H_WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    StepTrace_Event("window message");
     if (t_wndDepth > 0) return CallPrevProc(h, m, w, l); // re-entered through another hook layered on ours
-    if ((m == WM_KEYDOWN || m == WM_KEYUP || m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && IsMenuVk((int)w))
+    if ((m == WM_KEYDOWN || m == WM_KEYUP || m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && (IsMenuVk((int)w) || (w == VK_ESCAPE && !g_menuOpen && EscHidden())))
         return 0; // the menu key never reaches the game (or ImGui: Esc / the menu key itself close the menu)
     if (g_menuOpen && g_imgui) {
         LPARAM l2 = l;
@@ -929,7 +998,7 @@ static LRESULT CALLBACK H_WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
                 l2 = MAKELPARAM(x, y);
             }
         }
-        ImGui_ImplWin32_WndProcHandler(h, m, w, l2);
+        { InputHold hold; ImGui_ImplWin32_WndProcHandler(h, m, w, l2); }
         if (IsInputMsg(m) && !IsReleaseMsg(m)) {
             if (m == WM_INPUT) return g_unicodeWnd ? DefWindowProcW(h, m, w, l) : DefWindowProcA(h, m, w, l);
             return 0;
@@ -967,11 +1036,11 @@ static void SetMenuOpen(bool open)
         ClipCursor(nullptr);
         ScreenToClient(g_hwnd, &p);
         RECT rc; GetClientRect(g_hwnd, &rc);
-        if (rc.right > 0 && rc.bottom > 0) io.AddMousePosEvent((float)p.x * g_bbW / rc.right, (float)p.y * g_bbH / rc.bottom);
+        if (rc.right > 0 && rc.bottom > 0) { InputHold hold; io.AddMousePosEvent((float)p.x * g_bbW / rc.right, (float)p.y * g_bbH / rc.bottom); }
         Log("overlay: menu opened");
     } else {
         g_menuOpen = false;
-        io.AddFocusEvent(false); // drop any keys/buttons ImGui still considers held
+        { InputHold hold; io.AddFocusEvent(false); } // drop any keys/buttons ImGui still considers held
         if (GetTickCount64() - g_lastGameCursorTick < 2000) SetCursorPos(g_frozenCursor.x, g_frozenCursor.y);
         if (g_gameClipSet) ClipCursor(&g_gameClip);
         if (g_dirty) SaveSettings();
@@ -1088,7 +1157,7 @@ static bool AppendFile(std::string& out, const wchar_t* name, const char* title)
     char head[160]; snprintf(head, sizeof(head), "\n==================== %s ====================\n", title); out += head;
     FILE* f = _wfsopen(p, L"rb", _SH_DENYNO); // the log is open for writing by this process
     if (!f) { out += "(not found)\n"; return false; }
-    char buf[65536]; size_t n;
+    char buf[8192]; size_t n;                 // small: this is the game's own thread and its stack
     while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
     fclose(f); return true;
 }
@@ -1863,7 +1932,7 @@ static bool DrawFrameGen(float s)
          "Meant for PCs that cannot reach 120 frames per second.\n\n"
          "Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by "
          "about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-         "You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+         "You can switch it on and off while you play. The first time it takes a few seconds to start; the game goes on meanwhile.\n\n"
          "It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. "
          "A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
          "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested.");
@@ -1871,9 +1940,12 @@ static bool DrawFrameGen(float s)
     if (none) { Dim("Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."); return changed; }
     if (on) {
         ImGui::SetNextItemWidth(320 * s);
-        changed |= ImGui::SliderInt(TL("Limit for the game's own frames"), &g_set.frameGenFps, 0, 500, g_set.frameGenFps ? TF("%d fps") : TF("automatic"));
+        ImGui::BeginDisabled(!st.most); // known as soon as it has started
+        const int most = st.most ? st.most : g_set.frameGenFps > 20 ? g_set.frameGenFps + 1 : 21; int v = g_set.frameGenFps && g_set.frameGenFps < most ? g_set.frameGenFps : most;
+        if (ImGui::SliderInt(TL("Limit for the game's own frames"), &v, 20, most, v < most ? TF("%d fps") : st.most ? TF("automatic (%d fps)") : TF("automatic"))) { g_set.frameGenFps = v < most ? (v < 20 ? 20 : v) : 0; changed = true; }
+        ImGui::EndDisabled();
         Help("How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
-             "Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. "
+             "Automatic is the highest value that helps: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. "
              "If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up.");
     }
     if (st.active && st.generating) {
@@ -1881,6 +1953,7 @@ static bool DrawFrameGen(float s)
         if (st.hintFps) ImGui::TextColored(Warn(), TF("The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."), st.hintFps);
     } else if (st.active && st.exclusive) Dim("Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options.");
     else if (st.active) Dim("Waiting: it pauses while the game loads and in some menus.");
+    else if (on && st.starting) Dim("Starting: the first time this takes a few seconds.");
     else if (on && st.why > kFgNone && st.why < kFgWhyCount) Red(FgWhyText(st.why, st.kind));
     return changed;
 }
@@ -1888,7 +1961,8 @@ static bool DrawFrameGen(float s)
 static bool DrawPerformanceTab(float s, unsigned vendor)
 {
     bool changed = false;
-    const bool gen = FrameGen_Active();
+    FgStatus now; FrameGen_GetStatus(&now);
+    const bool gen = FrameGen_Active() || now.starting; // from the choice on: nothing in the menu jumps when it comes on a moment later
     if (gen) Dim("While frame generation runs, its own limit counts, and Reflex and Anti-Lag 2 are off.");
     ImGui::BeginDisabled(gen);
     ImGui::SetNextItemWidth(320 * s);
@@ -2056,6 +2130,7 @@ static void DrawMenu(const HookStatus& hs)
         ImGui::EndTabBar();
     }
     ImGui::Separator();
+    if (g_saveFailed) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "%s", T("relink_hook.ini cannot be saved: your changes only last until you close the game."));
     ImGui::TextDisabled(TF("%s or Esc closes this menu. Your changes are saved by themselves."), MenuKeyText().c_str());
     ImGui::PopStyleVar();
     ImGui::PopTextWrapPos();
@@ -2077,7 +2152,12 @@ static void DrawMenu(const HookStatus& hs)
     }
     static bool busy = false; // last frame: a list was open, or a number was being typed
     const bool wasBusy = busy;
-    if (!open || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !wasBusy)) SetMenuOpen(false);
+    bool esc = ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !wasBusy;
+#ifdef RELINK_DEV
+    esc |= g_testEsc; g_testEsc = false;
+#endif
+    if (esc) g_escHidden = GetTickCount64() + 60;    // before the game sees keys again
+    if (!open || esc) SetMenuOpen(false);
     busy = g_menuOpen && (popup || ImGui::GetIO().WantTextInput);
 }
 
@@ -2092,6 +2172,11 @@ static void RenderOverlay(IDXGISwapChain* sc)
     ++g_presents;
     if (g_fgFirst) RecordFrameTime();
     EnsureWndProc();
+    if (g_escHidden.load(std::memory_order_relaxed) && !EscHidden()) { // in every frame: a game that only asks while the key is down would never get it back
+#ifdef RELINK_DEV
+        Log("test: Esc is the game's again at present %d", g_presents);
+#endif
+    }
 
     // The menu key ([menu] menu_key, default Insert) toggles the menu (polled: works whatever the game does with its
     // window messages)
@@ -2100,23 +2185,47 @@ static void RenderOverlay(IDXGISwapChain* sc)
     bool focused = fg == g_hwnd || GetAncestor(g_hwnd, GA_ROOT) == fg;
     bool ins = focused && MenuKeyDown();
 #ifdef RELINK_DEV
-    {   // RELINK_TEST_PRESS=<n>[,<n>...]: the menu key reads as pressed at those Present numbers (no window focus needed)
-        static int presses[8]; static int nPresses = -1;
-        if (nPresses < 0) {
-            nPresses = 0; wchar_t ev[64];
-            if (DevEnv(L"RELINK_TEST_PRESS", ev, 64))
-                for (wchar_t *ctx = nullptr, *t = wcstok_s(ev, L",", &ctx); t && nPresses < 8; t = wcstok_s(nullptr, L",", &ctx)) presses[nPresses++] = _wtoi(t);
-        }
-        // RELINK_TEST_FGSEQ=<present>:off|xefg|dlssg|fsrfg|<number>[,...]: chooses frame generation, or its limit, as the menu does
-        static wchar_t fgSeq[256] = L"?"; if (fgSeq[0] == L'?' && !DevEnv(L"RELINK_TEST_FGSEQ", fgSeq, 256)) fgSeq[0] = 0;
-        for (const wchar_t* p = fgSeq; *p;) {
-            const int at = _wtoi(p); const wchar_t* c = wcschr(p, L':'); if (!c) break;
-            const size_t len = wcscspn(++c, L",");
-            if (at == g_presents) {
-                if (*c >= L'0' && *c <= L'9') g_set.frameGenFps = _wtoi(c); else g_set.frameGen = *c == L'x' ? kFgXe : *c == L'd' ? kFgDlss : *c == L'f' ? kFgFsr : kFgOff;
-                Log("test: frame generation %.*ls picked at present %d", (int)len, c, g_presents); g_dirty = true; g_dirtyTick = 0;
+    {   // Steps at a Present number, or with an s behind it that many seconds after the first Present: RELINK_TEST_PRESS=<at>[,<at>...]:
+        // the menu key reads as pressed (no window focus needed); RELINK_TEST_FGSEQ=<at>:off|xefg|dlssg|fsrfg|<number>[,...]: chooses
+        // frame generation, or its limit, as the menu does; <at>:@taa|@off|@dlss|@fsr|@xess the upscaler
+        struct Step { int at; bool sec, done; wchar_t what[8]; };
+        struct Steps {
+            Step s[400]{}; int n = 0; const ULONGLONG t0 = GetTickCount64();
+            explicit Steps(const wchar_t* name)
+            {
+                static wchar_t ev[6000]; if (!DevEnv(name, ev, 6000)) return;
+                for (wchar_t *ctx = nullptr, *t = wcstok_s(ev, L",", &ctx); t && n < 400; t = wcstok_s(nullptr, L",", &ctx)) {
+                    wchar_t* c = nullptr; Step& p = s[n++]; p.at = (int)wcstol(t, &c, 10);
+                    if (*c == L's') { p.sec = true; ++c; }
+                    if (*c == L':') wcsncpy_s(p.what, c + 1, _TRUNCATE);
+                }
             }
-            p = c + len; if (*p) ++p;
+            const Step* Due() { for (int i = 0; i < n; ++i) if (Step& p = s[i]; !p.done && (p.sec ? GetTickCount64() - t0 >= p.at * 1000ull : p.at == g_presents)) { p.done = true; return &p; } return nullptr; }
+        };
+        static Steps presses(L"RELINK_TEST_PRESS"), fgSeq(L"RELINK_TEST_FGSEQ");
+        while (const Step* p = fgSeq.Due()) {
+            const wchar_t c = p->what[0];
+            if (c == L'@') g_set.upscaler = p->what[1] == L't' ? kUpGameTAA : p->what[1] == L'o' ? kUpOff : p->what[1] == L'd' ? kUpDLSS : p->what[1] == L'f' ? kUpFSR : kUpXeSS;
+            else if (c >= L'0' && c <= L'9') g_set.frameGenFps = _wtoi(p->what); else g_set.frameGen = c == L'x' ? kFgXe : c == L'd' ? kFgDlss : c == L'f' ? kFgFsr : kFgOff;
+            Log("test: frame generation %ls picked at present %d", p->what, g_presents); g_dirty = true; g_dirtyTick = 0;
+        }
+        // RELINK_TEST_SOAK=<presents>: every so many presents the next of 14 settings (upscaler, quality level, model, sharpening, FSR
+        // version), round and round; test\soak.py watches memory, handles and threads meanwhile
+        static int soak = -1; if (soak < 0) { wchar_t ev[8]; soak = DevEnv(L"RELINK_TEST_SOAK", ev, 8) ? _wtoi(ev) : 0; }
+        if (soak && g_presents && g_presents % soak == 0) {
+            struct Pick { int up, mode, preset, sharp, backend; };
+            static const Pick picks[] = {
+                { kUpDLSS, kDlssQuality, 0, 0, 0 }, { kUpDLSS, kDlssPerformance, 1, 50, 0 }, { kUpDLSS, kDlssDLAA, 6, 0, 0 }, { kUpDLSS, kDlssUltraPerf, 4, 30, 0 }, { kUpGameTAA, 0, 0, 0, 0 },
+                { kUpFSR, kDlssQuality, 0, 0, kFsrBackendBuiltin }, { kUpFSR, kDlssPerformance, 0, 50, kFsrBackendBuiltin }, { kUpFSR, kDlssDLAA, 0, 0, kFsrBackendAmd }, { kUpFSR, kDlssPerformance, 0, 40, kFsrBackendAmd },
+                { kUpOff, 0, 0, 0, 0 }, { kUpXeSS, kDlssQuality, 0, 0, 0 }, { kUpXeSS, kDlssPerformance, 0, 50, 0 }, { kUpDLSS, kDlssBalanced, 2, 0, 0 }, { kUpFSR, kDlssBalanced, 0, 0, kFsrBackendAuto } };
+            const int k = g_presents / soak - 1; const Pick& p = picks[k % _countof(picks)];
+            g_set.upscaler = p.up; g_set.dlssMode = g_set.fsrMode = g_set.xessMode = p.mode; g_set.preset = p.preset;
+            g_set.dlssSharpPct = g_set.fsrSharpPct = g_set.xessSharpPct = p.sharp; g_set.fsrBackend = p.backend;
+            Log("test: round %d, setting %d of %d at present %d", k / (int)_countof(picks) + 1, k % (int)_countof(picks) + 1, (int)_countof(picks), g_presents);
+        }
+        while (const Step* p = presses.Due()) {      // <at>:esc: Esc instead of the menu key
+            const bool esc = !wcscmp(p->what, L"esc"); (esc ? g_testEsc : ins) = true;
+            Log("test: %s pressed at present %d", esc ? "Esc" : "menu key", g_presents);
         }
         // RELINK_TEST_LANGSEQ=<present>:<code>[,...]: picks a language in the menu's list at those Present numbers;
         // RELINK_TEST_REPORT=<present>: saves a problem report then
@@ -2129,7 +2238,6 @@ static void RenderOverlay(IDXGISwapChain* sc)
             p = c + len; if (*p) ++p;
         }
         if (reportAt && reportAt == g_presents) { static char shown[MAX_PATH * 2]; Log("test: problem report %s", SaveReport(shown, sizeof(shown)) ? "saved" : "NOT saved"); }
-        for (int i = 0; i < nPresses; ++i) if (presses[i] == g_presents) { ins = true; Log("test: menu key (%s) pressed at present %d", g_menuKeyLabel, g_presents); }
     }
 #endif
     if (ins && !prevIns) SetMenuOpen(!g_menuOpen);
@@ -2141,7 +2249,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
 
     if (!g_menuOpen || !ImGui::IsAnyItemActive()) g_applied = g_set; // sliders apply on release (avoids reallocating targets while dragging)
     FrameGen_Choose(g_applied.frameGen, g_applied.frameGenFps);
-    if (g_applied.frameGen) g_set.frameGenLast = g_applied.frameGen; // saved with the choice itself
+    if (const int on = FrameGen_Running(); on && on != g_set.frameGenLast) { g_set.frameGenLast = on; g_dirty = true; g_dirtyTick = GetTickCount64(); } // it works here, so it gets ready with the game from now on
     if (g_dirty && !g_menuOpen) SaveSettings();
     else if (g_dirty && GetTickCount64() - g_dirtyTick > 1500 && !ImGui::IsAnyItemActive()) SaveSettings();
 
@@ -2158,9 +2266,12 @@ static void RenderOverlay(IDXGISwapChain* sc)
     if (g_menuOpen) io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange; else io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     LanguageBeforeFrame();
     ImGui_ImplDX11_NewFrame();
-    ImGui_ImplWin32_NewFrame();
-    io.DisplaySize = ImVec2((float)g_bbW, (float)g_bbH); // lay out in backbuffer pixels
-    ImGui::NewFrame();
+    {
+        InputHold hold;                              // no longer than this: later parts may send the window messages
+        ImGui_ImplWin32_NewFrame();
+        io.DisplaySize = ImVec2((float)g_bbW, (float)g_bbH); // lay out in backbuffer pixels
+        ImGui::NewFrame();
+    }
     float toastBottom = 0;
     if (g_menuOpen) DrawMenu(hs);
     else if (toast) {
@@ -2273,21 +2384,28 @@ static void AutoResFrame(bool end)
     c->Release();
 }
 
+// Frame generation shows the frame itself while it runs; the game's own Present is left out then.
+static bool FgShows(IDXGISwapChain* sc, UINT sync, UINT flags, HRESULT* r)
+{
+    return t_present == 1 && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc) && FrameGen_Present(sc, sync, flags, r);
+}
+
 static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT flags)
 {
     auto orig = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))ScOrig(sc, 8);
     if (!orig || t_present >= kMaxNest) return CycleStop("Present");
     if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) {
         const bool ours = !g_sc || sc == g_sc;
+        if (ours) { StepTrace_WaitHooks(sc); StepTrace_Event("Present >"); }
         if (ours) FgOnPresent();
         if (ours && g_fgFirst) { StepTrace_Frame(); AutoResFrame(true); }
         Hook_OnPresent(); Hook_ProfMenu(true); RenderOverlay(sc); Hook_ProfMenu(false);
         if (ours && g_fgFirst) Latency_OnPresentStart();
     } // nested: pass through only
-    HRESULT r; { STEP_TIME(kStPresent); ++t_present; r = orig(sc, sync, flags); --t_present; }
+    HRESULT r; { STEP_TIME(kStPresent); ++t_present; if (!FgShows(sc, sync, flags, &r)) { r = orig(sc, sync, flags); if (t_present == 1 && (!g_sc || sc == g_sc)) FrameGen_Presented(); } --t_present; }
     // start of the game's next frame: only for the swapchain the menu draws on (another layer's own swapchain, or an
     // old one still presenting, must not be paced too) and only when the Present went through (a retried one is not a new frame)
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { StepTrace_Event("shown, mod waits >"); Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); StepTrace_Event("Present <"); }
     if (t_present == 0 && g_fgLayer && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc)) QueryPerformanceCounter(&g_fgDone);
     return r;
 }
@@ -2297,13 +2415,14 @@ static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT
     if (!orig || t_present >= kMaxNest) return CycleStop("Present1");
     if (t_present == 0 && !(flags & DXGI_PRESENT_TEST)) {
         const bool ours = !g_sc || sc == g_sc;
+        if (ours) { StepTrace_WaitHooks(sc); StepTrace_Event("Present >"); }
         if (ours) FgOnPresent();
         if (ours && g_fgFirst) { StepTrace_Frame(); AutoResFrame(true); }
         Hook_OnPresent(); Hook_ProfMenu(true); RenderOverlay(sc); Hook_ProfMenu(false);
         if (ours && g_fgFirst) Latency_OnPresentStart();
     }
-    HRESULT r; { STEP_TIME(kStPresent); ++t_present; r = orig(sc, sync, flags, pp); --t_present; }
-    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); }
+    HRESULT r; { STEP_TIME(kStPresent); ++t_present; if (!FgShows(sc, sync, flags, &r)) { r = orig(sc, sync, flags, pp); if (t_present == 1 && (!g_sc || sc == g_sc)) FrameGen_Presented(); } --t_present; }
+    if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { StepTrace_Event("shown, mod waits >"); Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); StepTrace_Event("Present <"); }
     if (t_present == 0 && g_fgLayer && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc)) QueryPerformanceCounter(&g_fgDone);
     return r;
 }

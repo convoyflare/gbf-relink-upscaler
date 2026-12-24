@@ -22,6 +22,9 @@ struct DlssCapture {
 // NGX is not thread-safe, and DLSS-FG starts on a thread of its own while the game loads: every start and every use of DLSS
 // takes this, after the immediate context's lock.
 struct NgxGuard { NgxGuard(); ~NgxGuard(); NgxGuard(const NgxGuard&) = delete; NgxGuard& operator=(const NgxGuard&) = delete; };
+void Dlss_StepAside(bool on);                               // for a start that keeps NGX busy for seconds: the game's TAA shows the picture meanwhile
+bool Dlss_Aside();                                         // that is so now: do not start or let go of DLSS, it would wait
+bool Dlss_Tried();                                         // Dlss_EnsureInit has run
 bool Dlss_EnsureInit(ID3D11Device* dev);                   // NGX init on first use; false if unavailable
 bool Dlss_Ready();
 bool Dlss_Failed();                                        // tried and unavailable (no RTX GPU, driver, NGX error)                                         // init succeeded and no runtime failure

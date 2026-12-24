@@ -32,16 +32,17 @@ ID3D12RootSignature* g_hudRoot = nullptr; ID3D12PipelineState* g_hudPso = nullpt
 int g_slots = 0; UINT g_w = 0, g_h = 0;
 double g_prevVp[4][4]; bool g_havePrev = false;
 
-bool WaitFence(ID3D12Fence* f, UINT64 v, DWORD ms)
+bool WaitFence(ID3D12Fence* f, UINT64 v, DWORD ms, const bool* quit = nullptr) // quit: stop waiting when this turns true
 {
     if (!f || f->GetCompletedValue() >= v) return true;
-    static thread_local HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    struct Event { HANDLE h = CreateEventW(nullptr, FALSE, FALSE, nullptr); ~Event() { if (h) CloseHandle(h); } }; // the threads here end with every switching off
+    static thread_local Event ev;
     const double end = Now() + ms;
-    if (FAILED(f->SetEventOnCompletion(v, ev))) return false;
+    if (FAILED(f->SetEventOnCompletion(v, ev.h))) return false;
     while (f->GetCompletedValue() < v) {
         const double left = end - Now();
-        if (left <= 0) return false;
-        WaitForSingleObject(ev, (DWORD)left + 1);
+        if (left <= 0 || (quit && *(const volatile bool*)quit)) return false;
+        WaitForSingleObject(ev.h, left > 200 ? 200 : (DWORD)left + 1);
     }
     return true;
 }
@@ -173,7 +174,7 @@ void TraceCopyTimes(int at)                      // list `at` is done: the times
 HRESULT Show(ID3D12Resource* pic, int kind, UINT sync, UINT flags)
 {
     static int at = 0; at = (at + 1) % kLists;
-    if (!WaitFence(g_lf, g_paVal[at], 3000)) return DXGI_ERROR_DEVICE_HUNG;
+    if (!WaitFence(g_lf, g_paVal[at], kFgPatience, &g_quit)) return DXGI_ERROR_DEVICE_HUNG;
     ID3D12Resource* back = nullptr;
     HRESULT hr = g_sc->GetBuffer(g_sc->GetCurrentBackBufferIndex(), __uuidof(ID3D12Resource), (void**)&back);
     if (SUCCEEDED(hr)) hr = g_pa[at]->Reset();
@@ -210,11 +211,31 @@ HRESULT Show(ID3D12Resource* pic, int kind, UINT sync, UINT flags)
     return hr;
 }
 
+// How far apart the pictures belong: the time a frame takes. An average, in which a single slow frame counts only a little (after one
+// of 28 ms at 59 fps the pictures came unevenly for ten frames, and later than needed), and which three in a row move at once.
+// A slow frame's own two pictures keep its own time: the scene moved on for that long.
+struct Pace {
+    double avg = 0, sum = 0; int n = 0;
+    double Of(double f)
+    {
+        f = f < 4 ? 4 : f > 60 ? 60 : f;
+        if (!avg) return avg = f;
+        const double d = f - avg, most = avg * 0.4;
+        if (fabs(d) <= avg * 0.25) n = 0, sum = 0;
+        else { if (n * d < 0) n = 0, sum = 0; n += d > 0 ? 1 : -1; sum += f; }
+        if (n == 3 || n == -3) avg = sum / 3, n = 0, sum = 0;
+        else avg += (d > most ? most : d < -most ? -most : d) * 0.15;
+        return f > avg * 1.5 ? f : avg;
+    }
+};
+
+std::atomic<double> g_readyAt{ 0 }; std::atomic<UINT64> g_readyVal{ 0 }; // the last frame the card was done with, and when
+
 DWORD WINAPI Presenter(LPVOID)
 {
     Overlay_PassThroughThread();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-    double lastReal = 0, avg = 0;
+    double lastReal = 0; Pace pace;
     for (;;) {
         AcquireSRWLockExclusive(&g_jl);
         while (!g_count && !g_quit) SleepConditionVariableSRW(&g_jc, &g_jl, INFINITE, 0);
@@ -222,17 +243,17 @@ DWORD WINAPI Presenter(LPVOID)
         const Job j = g_job[g_head]; g_head = (g_head + 1) % kJobs; --g_count;
         ReleaseSRWLockExclusive(&g_jl);
         HRESULT hr = g_result.load();
-        if (SUCCEEDED(hr) && !WaitFence(g_qFence, j.ready, 3000)) hr = DXGI_ERROR_DEVICE_HUNG;
+        if (SUCCEEDED(hr) && !WaitFence(g_qFence, j.ready, kFgPatience, &g_quit)) hr = DXGI_ERROR_DEVICE_HUNG;
+        g_readyAt = Now(); g_readyVal = j.ready;
 #ifdef RELINK_DEV
         g_traceJob = j.id; { Cam& c = g_cams[j.id % _countof(g_cams)]; if (c.job == j.id) c.ready = Now(); }
 #endif
         if (SUCCEEDED(hr)) {
-            const double f = j.frameMs < 4 ? 4 : j.frameMs > 60 ? 60 : j.frameMs;
-            avg = avg && fabs(f - avg) < avg * 0.5 ? avg * 0.85 + f * 0.15 : f;
+            const double step = pace.Of(j.frameMs);
             double due = 0;
             if (j.added) {
-                const double ready = Now(), latest = ready + avg / 4; // a frame that came early waits a little, for an even pace
-                double t = lastReal + avg / 2;
+                const double ready = Now(), latest = ready + step / 4; // a frame that came early waits a little, for an even pace
+                double t = lastReal + step / 2;
                 if (t > ready + kSpare) t -= (t - ready - kSpare) * 0.15; // catch up a little each time: waiting is delay
                 if (t > latest) t = latest;
                 if (t > ready) WaitUntil(t);
@@ -241,7 +262,7 @@ DWORD WINAPI Presenter(LPVOID)
                 g_traceDue = t > ready ? t : ready;
 #endif
                 hr = Show(g_gen[j.slot], 1, j.sync, j.flags);
-                if (SUCCEEDED(hr)) { ++g_added; due = shown + avg / 2; WaitUntil(due); }
+                if (SUCCEEDED(hr)) { ++g_added; due = shown + step / 2; WaitUntil(due); }
             }
 #ifdef RELINK_DEV
             g_traceDue = due;
@@ -292,7 +313,7 @@ bool FgShow_Drain()
 {
     if (!g_q || !g_drain) return true;
     g_q->Signal(g_drain, ++g_drainVal);
-    return WaitFence(g_drain, g_drainVal, 3000);
+    return WaitFence(g_drain, g_drainVal, kFgPatience);
 }
 
 void FgShow_Camera(const FgFrame& f, bool reset, FgCamera* c)
@@ -356,8 +377,7 @@ bool FgShow_Start(const FgMaker* m, ID3D12Device* dev, ID3D12CommandQueue* q, ID
 
 bool FgShow_Resize(UINT w, UINT h)
 {
-    g_maker->release(false);
-    for (auto& g : g_gen) Drop(g);
+    for (auto& g : g_gen) Drop(g);                // the generator itself: the next frame has another size, see make
     Drop(g_scene);
     const bool hud = MakeHud();
     g_w = w; g_h = h; g_havePrev = false;
@@ -370,6 +390,8 @@ bool FgShow_Resize(UINT w, UINT h)
     }
     return true;
 }
+
+bool FgShow_Prepare(FgFrame f, char* why, size_t n) { f.w = g_w; f.h = g_h; return g_maker->prepare(f, why, n) && FgShow_Drain(); }
 
 bool FgShow_Evaluate(ID3D12GraphicsCommandList* cl, int slot, FgFrame f, bool* added, char* why, size_t n)
 {
@@ -428,6 +450,7 @@ bool FgShow_WaitIdle(DWORD ms)
     return true;
 }
 HRESULT FgShow_Result() { return g_result.load(); }
+double FgShow_ReadyAt(UINT64 ready) { return g_readyVal.load() == ready ? g_readyAt.load() : 0; }
 void FgShow_Stats(FgShowStats* s)
 {
     s->shown = g_shown.exchange(0); s->added = g_added.exchange(0);

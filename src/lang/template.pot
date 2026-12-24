@@ -676,7 +676,7 @@ msgstr ""
 msgid ""
 "Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. Meant for PCs that cannot reach 120 frames per second.\n\n"
 "Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-"You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+"You can switch it on and off while you play. The first time it takes a few seconds to start; the game goes on meanwhile.\n\n"
 "It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
 "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
 msgstr ""
@@ -690,9 +690,14 @@ msgid "Limit for the game's own frames"
 msgstr ""
 
 #. menu
+#, c-format
+msgid "automatic (%d fps)"
+msgstr ""
+
+#. menu
 msgid ""
 "How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
-"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+"Automatic is the highest value that helps: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
 msgstr ""
 
 #. menu
@@ -711,6 +716,10 @@ msgstr ""
 
 #. menu
 msgid "Waiting: it pauses while the game loads and in some menus."
+msgstr ""
+
+#. menu
+msgid "Starting: the first time this takes a few seconds."
 msgstr ""
 
 #. menu
@@ -937,6 +946,10 @@ msgid "Help"
 msgstr ""
 
 #. menu
+msgid "relink_hook.ini cannot be saved: your changes only last until you close the game."
+msgstr ""
+
+#. menu
 #, c-format
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr ""
@@ -1139,6 +1152,10 @@ msgstr ""
 
 #. status line; keep every {n}, any order
 msgid "Starting..."
+msgstr ""
+
+#. status line; keep every {n}, any order
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
 msgstr ""
 
 #. status line; keep every {n}, any order

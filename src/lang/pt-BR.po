@@ -99,6 +99,11 @@ msgid "automatic"
 msgstr "automático"
 
 #. menu
+#, c-format, fuzzy
+msgid "automatic (%d fps)"
+msgstr "automático (%d fps)"
+
+#. menu
 #, fuzzy
 msgid ""
 "The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
@@ -848,13 +853,13 @@ msgstr "Geração de quadros (experimental)"
 msgid ""
 "Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. Meant for PCs that cannot reach 120 frames per second.\n\n"
 "Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-"You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+"You can switch it on and off while you play. The first time it takes a few seconds to start; the game goes on meanwhile.\n\n"
 "It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
 "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
 msgstr ""
 "Mostra um quadro adicionado entre cada dois quadros que o jogo renderiza (criado pelo Intel XeSS, NVIDIA DLSS ou AMD FSR). Feito para PCs que não alcançam 120 quadros por segundo.\n\n"
 "O movimento parece mais fluido, mas os comandos não respondem mais rápido: o atraso entre apertar um botão e ver o resultado aumenta cerca de 10 a 20 ms (medido em um programa de teste em uma única RTX 5070 Ti). O HUD e os números de dano continuam se movendo na taxa de quadros real do jogo.\n\n"
-"Você pode ativar e desativar enquanto joga. A imagem para por um instante; na primeira vez, por alguns segundos.\n\n"
+"Você pode ativar e desativar enquanto joga. Na primeira vez, leva alguns segundos para iniciar; o jogo continua enquanto isso.\n\n"
 "Funciona com todas as opções da aba Imagem. O jogo precisa estar sem bordas ou em janela, e o NVIDIA Smooth Motion precisa estar desativado. O ideal é uma tela de 120 Hz ou mais: o próprio jogo renderiza então no máximo metade dos quadros que a tela mostra.\n\n"
 "Testado apenas em uma RTX 5070 Ti em 4K. Placas de vídeo AMD e Intel não foram testadas."
 
@@ -872,10 +877,10 @@ msgstr "Limite para os quadros do próprio jogo"
 #, fuzzy
 msgid ""
 "How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
-"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+"Automatic is the highest value that helps: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
 msgstr ""
 "Quantos quadros por segundo o próprio jogo pode renderizar enquanto a geração de quadros funciona. Cerca do dobro é exibido.\n\n"
-"Automático: logo abaixo da metade da taxa de atualização da sua tela, ou da configuração \"Taxa máxima de quadros\" (Max Frame Rate) da NVIDIA, se for menor. Se outro programa limita a taxa de quadros (por exemplo, o RivaTuner), use aqui um valor logo abaixo da metade desse limite; caso contrário, o atraso aumenta."
+"Automático é o valor mais alto que ajuda: logo abaixo da metade da taxa de atualização da sua tela, ou da configuração \"Taxa máxima de quadros\" (Max Frame Rate) da NVIDIA, se for menor. Se outro programa limita a taxa de quadros (por exemplo, o RivaTuner), use aqui um valor logo abaixo da metade desse limite; caso contrário, o atraso aumenta."
 
 #. menu
 #, c-format, fuzzy
@@ -896,6 +901,11 @@ msgstr "Em pausa: o jogo está em tela cheia exclusiva. Escolha sem bordas ou ja
 #, fuzzy
 msgid "Waiting: it pauses while the game loads and in some menus."
 msgstr "Aguardando: pausa enquanto o jogo carrega e em alguns menus."
+
+#. menu
+#, fuzzy
+msgid "Starting: the first time this takes a few seconds."
+msgstr "Iniciando: na primeira vez, isso leva alguns segundos."
 
 #. menu
 #, fuzzy
@@ -1177,6 +1187,11 @@ msgid "Help"
 msgstr "Ajuda"
 
 #. menu
+#, fuzzy
+msgid "relink_hook.ini cannot be saved: your changes only last until you close the game."
+msgstr "Não é possível salvar relink_hook.ini: suas alterações só valem até você fechar o jogo."
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "%s ou Esc fecha este menu. Suas alterações são salvas automaticamente."
@@ -1420,6 +1435,11 @@ msgstr "XeSS: escala de renderização não aceita pelo XeSS nesta resolução -
 #, fuzzy
 msgid "Now {1}% of your resolution. Target {2} fps ({3} ms); last: {4} ms per frame, GPU {5} ms. {6}"
 msgstr "Agora {1}% da sua resolução. Alvo {2} fps ({3} ms); último: {4} ms por quadro, GPU {5} ms. {6}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "Agora {1}% da sua resolução. Alvo: {2} fps renderizados pelo jogo ({3} fps exibidos); último: {4} ms por quadro, GPU {5} ms. {6}"
 
 #. status line; keep every {n}, any order
 #, fuzzy

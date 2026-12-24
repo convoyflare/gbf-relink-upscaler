@@ -392,7 +392,7 @@ static bool Amd_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool pr
         imm->OMSetRenderTargets(0, nullptr, nullptr);
         if (g_depthReversed < 0) DetectDepthDirection(imm, sw, sh);
         g_cap.rw = rw; g_cap.rh = rh; g_cap.renderW = in.renderW; g_cap.renderH = in.renderH;
-        g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset = in.reset;
+        g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset |= in.reset; // stays until a frame with it was upscaled
         g_cap.valid = true;
         return true;
     });
@@ -563,6 +563,7 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool prese
 
     if (g_nEval++ < 3 || g_cap.reset)
         Log("FSR: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d dt %.1f ms", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)g_cap.reset, dt);
+    g_cap.reset = false;
     snprintf(g_status, sizeof(g_status), "FSR active: %u x %u -> %u x %u (%s%s%s)", g_cap.renderW, g_cap.renderH, ow, oh, g_provider,
              fs.sharpenPct > 0 || byMotion ? ", sharpened" : "", reversed ? ", reversed depth" : "");
     return true;

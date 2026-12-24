@@ -11,7 +11,7 @@ function Run-Case([string]$Name, [string]$Ini, [hashtable]$Env, [string[]]$Expec
     $log = Join-Path $Dir 'relink_hook.log'
     if (Test-Path $log) { Remove-Item $log }
     Remove-Item (Join-Path $Dir 'relink_bench.txt') -ErrorAction SilentlyContinue
-    foreach ($k in 'FAKE_DYN', 'RELINK_TEST_MAXIN', 'RELINK_TEST_BENCH', 'JIT_OUT', 'FAKE_GHOST', 'FAKE_GHOST_SHAPE', 'FAKE_PAN', 'FAKE_STRIP') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+    foreach ($k in 'FAKE_DYN', 'RELINK_TEST_MAXIN', 'RELINK_TEST_BENCH', 'JIT_OUT', 'FAKE_GHOST', 'FAKE_GHOST_SHAPE', 'FAKE_PAN', 'FAKE_STRIP', 'RELINK_TEST_CARDLOAD') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
     $env:FAKE_ADAPTER = $nv; $env:FAKE_PRESENT_SYNC = '0'; $env:RELINK_TEST_FRAMES = $Frames
     foreach ($k in $Env.Keys) { Set-Item "Env:$k" $Env[$k] }
     if ($Out) { New-Item -ItemType Directory -Force $Out | Out-Null; Get-ChildItem $Out -Filter *.raw | Remove-Item; $env:JIT_OUT = $Out }
@@ -52,6 +52,17 @@ $fb = "[upscaler]`r`nmode=fsr`r`n$auto[fsr]`r`nquality=quality`r`nbackend=builti
 $null = Run-Case 'fsr_builtin_auto_dyn' $fb @{ FAKE_DYN = '1'; RELINK_TEST_MAXIN = '1' } @('automatic resolution: 0\.0% -> ') $bad '600'
 # 4b. Target left on automatic: the display's refresh rate, but never above the game's own limit of 120 (needs a display above 120 Hz to prove anything)
 $null = Run-Case 'dlss_auto_target' ($dl + "auto_resolution=1`r`nauto_target_fps=0`r`nauto_min_percent=50`r`n") @{ RELINK_TEST_MAXIN = '1' } @('automatic resolution: 0\.0% -> [^\r\n]*target (\d\d|1[01]\d|120) fps') $bad '300'
+# 4c. How busy the card is comes from Windows (cardload.cpp): on both cards (AMD's have two 3D engines), and without an answer it goes on
+$ask = 'automatic resolution: Windows says how busy the graphics card is \((\d) 3D engines?, now \d+%\)'
+$slow = @{ RELINK_TEST_MAXIN = '1'; FAKE_PRESENT_SYNC = '1' }
+$t = Run-Case 'load_nvidia' ($dl + $auto) $slow @($ask) ($bad + @('Windows does not say')) '400'
+if (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'AMD' }) {
+    $nv = 'AMD'
+    $t = Run-Case 'load_amd' $fb $slow @($ask) ($bad + @('Windows does not say')) '400'
+    if ($t -match $ask) { Write-Host "  3D engines on the AMD card: $($Matches[1])" }
+}
+$nv = 'NVIDIA'
+$null = Run-Case 'load_no_answer' ($dl + $auto) ($slow + @{ RELINK_TEST_CARDLOAD = '0' }) @('Windows does not say how busy', 'automatic resolution: 0\.0% -> ') ($bad + @('Windows says how busy')) '400'
 # 5. XeSS with automatic resolution set: not used (XeSS keeps its own level)
 $null = Run-Case 'xess_auto_ignored' ("[upscaler]`r`nmode=xess`r`n$auto[xess]`r`nquality=balanced`r`n") @{ RELINK_TEST_MAXIN = '1' } @('XeSS: context created') ($bad + @('automatic resolution: ')) '300'
 # 6. Image check: DLSS and AMD FSR from the largest-size inputs vs. the normal path (same fake scene, fixed size)

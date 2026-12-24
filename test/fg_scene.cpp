@@ -13,6 +13,7 @@
 // selfcap: checks the capture on a D3D12 swap chain of its own (colours written are the colours read back)
 // latency: frames the swap chain may queue (2; what the game asks for is not known, with 1 it could not hold its 120)
 // load: extra work per scene pixel, to make the graphics card the limit
+// hitch=<ms> every=<n>: every n-th measured frame takes that much longer on the processor
 // busy:    prints how busy other programs keep the graphics card (percent, over one second)
 // sim=<blend|perfect|dup|burst>: the program itself adds a picture before each real one (no mod feature needed), to
 //          prove that the measurement sees it: a plain blend, the true picture, the last one again, a badly timed one.
@@ -210,7 +211,7 @@ struct Cap12 {
         if (SUCCEEDED(rb->Map(0, &r, (void**)&p))) { TakeId(*to[i], p + sz * i, kIdW * 4, f[i]); rb->Unmap(0, &none); }
         to[i] = nullptr;
     }
-    void copy(ID3D12Resource* src, IdData* dst, int full)
+    void copy(ID3D12Resource* src, IdData* dst, int full, UINT x, UINT y) // x, y: where the bar code is; the game may be changing its size at this moment
     {
         const int i = at++ % N;
         fetch(i, true); wait(val[i]);
@@ -222,7 +223,7 @@ struct Cap12 {
         D3D12_TEXTURE_COPY_LOCATION s{}, o{}; s.pResource = src; s.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         o.pResource = rb; o.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         o.PlacedFootprint.Offset = (UINT64)i * kIdW * 4 * kIdH; o.PlacedFootprint.Footprint = { d.Format, (UINT)kIdW, (UINT)kIdH, 1, (UINT)kIdW * 4 };
-        const D3D12_BOX box{ g_idX, g_idY, 0, g_idX + kIdW, g_idY + kIdH, 1 };
+        const D3D12_BOX box{ x, y, 0, x + kIdW, y + kIdH, 1 };
         cl->CopyTextureRegion(&o, 0, 0, 0, &s, &box);
         P p{};
         if (full >= 0) {
@@ -231,7 +232,8 @@ struct Cap12 {
             if (p.r) { o.pResource = p.r; o.PlacedFootprint.Offset = 0; o.PlacedFootprint.Footprint = { d.Format, (UINT)d.Width, d.Height, 1, pitch }; cl->CopyTextureRegion(&o, 0, 0, 0, &s, nullptr); }
         }
         std::swap(b.Transition.StateBefore, b.Transition.StateAfter); cl->ResourceBarrier(1, &b);
-        cl->Close(); ID3D12CommandList* l = cl; q->ExecuteCommandLists(1, &l);
+        if (FAILED(cl->Close())) { printf("NOTE: capture: copy refused\n"); Drop(p.r); return; } // running it would cost the generator its device
+        ID3D12CommandList* l = cl; q->ExecuteCommandLists(1, &l);
         val[i] = next++; q->Signal(fence, val[i]);
         to[i] = dst; f[i] = d.Format;
         if (p.r) { p.v = val[i]; pend.push_back(p); }
@@ -280,7 +282,8 @@ static Ev* BeforePresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     Ev* e = &g_ev[n]; e->full = -1; e->id.m = -1; e->sync = sync; e->flags = flags; e->sc = s->serial; e->tid = GetCurrentThreadId(); e->hr = E_PENDING;
     int full = -1;
     DXGI_SWAP_CHAIN_DESC d{}; sc->GetDesc(&d);
-    const bool fits = d.BufferDesc.Width >= g_idX + kIdW && d.BufferDesc.Height >= g_idY + kIdH;
+    const UINT idX = g_idX, idY = g_idY;       // once: another thread may be changing the size
+    const bool fits = d.BufferDesc.Width >= idX + kIdW && d.BufferDesc.Height >= idY + kIdH;
     if (g_armed > 0 && InterlockedDecrement(&g_armed) >= 0) {
         EnterCriticalSection(&g_lock);
         full = (int)g_full.size(); g_full.push_back(new Full{ d.BufferDesc.Width, d.BufferDesc.Height, d.BufferDesc.Format, {} });
@@ -293,7 +296,7 @@ static Ev* BeforePresent(IDXGISwapChain* sc, UINT sync, UINT flags)
         if (!s->c12) { s->c12 = new Cap12(); s->c12->bad = !s->c12->init(s->q); if (s->c12->bad) printf("capture: D3D12 copy objects refused\n"); }
         IDXGISwapChain3* s3 = nullptr; ID3D12Resource* bb = nullptr;
         if (fits && !s->c12->bad && SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain3), (void**)&s3)) &&
-            SUCCEEDED(sc->GetBuffer(s3->GetCurrentBackBufferIndex(), __uuidof(ID3D12Resource), (void**)&bb))) s->c12->copy(bb, &e->id, full);
+            SUCCEEDED(sc->GetBuffer(s3->GetCurrentBackBufferIndex(), __uuidof(ID3D12Resource), (void**)&bb))) s->c12->copy(bb, &e->id, full, idX, idY);
         Drop(bb); Drop(s3);
     } else if (SUCCEEDED(sc->GetDevice(__uuidof(ID3D11Device), (void**)&d11))) {
         e->api = 11;
@@ -364,10 +367,11 @@ static HRESULT STDMETHODCALLTYPE W_Create(IDXGIFactory2* f, IUnknown* dev, HWND 
     HRESULT r = g_oCreate(f, dev, w, d, fd, o, out);
     if (SUCCEEDED(r) && out && *out) {
         ID3D12CommandQueue* q = nullptr; dev->QueryInterface(__uuidof(ID3D12CommandQueue), (void**)&q);
+        const bool over = g_wnd && w != g_wnd && GetAncestor(w, GA_ROOT) == g_wnd; // a window of the mod's own over the test window counts as the test window
         EnterCriticalSection(&g_lock);
-        g_scs.push_back({ *out, ++g_scSerial, w, q, nullptr });
+        g_scs.push_back({ *out, ++g_scSerial, over ? g_wnd : w, q, nullptr });
         Gone* gone = new Gone(*out); (*out)->SetPrivateDataInterface(kGoneId, gone); gone->Release();
-        char b[160]; snprintf(b, sizeof(b), "#%d %s %ux%u fmt %d buffers %u effect %d flags 0x%X%s", g_scSerial, q ? "D3D12" : "D3D11", d->Width, d->Height, (int)d->Format, d->BufferCount, (int)d->SwapEffect, d->Flags, w == g_wnd ? "" : " (other window)");
+        char b[160]; snprintf(b, sizeof(b), "#%d %s %ux%u fmt %d buffers %u effect %d flags 0x%X%s", g_scSerial, q ? "D3D12" : "D3D11", d->Width, d->Height, (int)d->Format, d->BufferCount, (int)d->SwapEffect, d->Flags, w == g_wnd ? "" : over ? " (window over it)" : " (other window)");
         g_scLog.push_back(b);
         LeaveCriticalSection(&g_lock);
         printf("swap chain %s\n", b);
@@ -435,15 +439,15 @@ static DWORD WINAPI StatThread(LPVOID)
     UINT last = 0; void* lastSc = nullptr;
     while (g_statRun) {
         LARGE_INTEGER d; d.QuadPart = -5000; if (t) { SetWaitableTimer(t, &d, 0, nullptr, nullptr, FALSE); WaitForSingleObject(t, 10); } else Sleep(1);
-        EnterCriticalSection(&g_lock);
-        IDXGISwapChain* sc = (IDXGISwapChain*)g_mainSc;
+        // Not under the lock: DXGI calls Gone::Release with a lock of its own held, and that one wants ours.
+        EnterCriticalSection(&g_lock); IDXGISwapChain* sc = (IDXGISwapChain*)g_mainSc; if (sc) sc->AddRef(); const Sc* const x = sc ? FindSc(sc) : nullptr; const int serial = x ? x->serial : 0; LeaveCriticalSection(&g_lock);
         if (sc) {
             DXGI_FRAME_STATISTICS s{}; const HRESULT h = sc->GetFrameStatistics(&s);
             if (h == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) ++g_statDisjoint;
-            if (SUCCEEDED(h)) { g_statHr = h; if (s.PresentCount && (s.PresentCount != last || g_mainSc != lastSc)) { Sc* x = FindSc(g_mainSc); g_shown.push_back({ x ? x->serial : 0, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQPCTime.QuadPart }); last = s.PresentCount; lastSc = g_mainSc; } }
+            if (SUCCEEDED(h)) { g_statHr = h; if (s.PresentCount && (s.PresentCount != last || sc != lastSc)) { g_shown.push_back({ serial, s.PresentCount, s.PresentRefreshCount, s.SyncRefreshCount, s.SyncQPCTime.QuadPart }); last = s.PresentCount; lastSc = sc; } }
             else if (FAILED(g_statHr)) g_statHr = h;
+            g_oRelease(sc);
         }
-        LeaveCriticalSection(&g_lock);
     }
     if (t) CloseHandle(t);
     return 0;
@@ -683,7 +687,7 @@ struct GameFrame { int m; LONGLONG input, present0, present1; IdData id; HRESULT
 static std::vector<GameFrame*> g_frames;
 struct Game {
     ID3D11Device* dev = nullptr; ID3D11DeviceContext* ctx = nullptr; ID3D11DeviceContext1* rec = nullptr; IDXGISwapChain1* sc = nullptr; HANDLE waitable = nullptr;
-    UINT W = 0, H = 0, RW = 0, RH = 0; int renderPct = 50; HANDLE execGo = nullptr, execDone = nullptr; ID3D11CommandList* execList = nullptr; int load = 0, sync = 0, step = 2; UINT flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT; LONG waitTimeouts = 0; int seq = 0;
+    UINT W = 0, H = 0, RW = 0, RH = 0; int renderPct = 50; HANDLE execGo = nullptr, execDone = nullptr; ID3D11CommandList* execList = nullptr; int load = 0, sync = 0, step = 2; UINT flags = ArgI("waitable", 1) ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0; /* 0x40 as in the game; with it Windows refuses exclusive full screen */ LONG waitTimeouts = 0; int seq = 0;
     ID3D11Texture2D *col = nullptr, *his = nullptr, *his2 = nullptr, *z0 = nullptr, *z1 = nullptr, *mot = nullptr, *B = nullptr, *C = nullptr, *Cprev = nullptr, *X = nullptr;
     ID3D11RenderTargetView *rCol = nullptr, *rMot = nullptr, *rHis2 = nullptr, *rB = nullptr, *rC = nullptr, *rX = nullptr; ID3D11DepthStencilView* dsv = nullptr;
     ID3D11ShaderResourceView *sTaa[5] = {}, *sB = nullptr, *sC = nullptr, *sCprev = nullptr;
@@ -742,7 +746,7 @@ struct Game {
         d.BufferCount = 3; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; d.Flags = flags; CHECK(f->CreateSwapChainForHwnd(dev, g_wnd, &d, nullptr, nullptr, &sc)); f->Release();
         IDXGISwapChain2* s2 = nullptr;
         if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain2), (void**)&s2))) { s2->SetMaximumFrameLatency((UINT)ArgI("latency", 2)); waitable = s2->GetFrameLatencyWaitableObject(); s2->Release(); }
-        if (!waitable) printf("NOTE: the swap chain gives no waitable object although flags 0x40 were asked for\n");
+        if (!waitable && flags) printf("NOTE: the swap chain gives no waitable object although flags 0x40 were asked for\n");
         makeTargets(1920, 1080);
     }
     void resize(UINT w, UINT h)
@@ -844,6 +848,7 @@ struct Pacer { // frame rate cap like the game's own: a fixed rhythm, timer plus
 };
 
 enum Sim { kNone, kBlend, kPerfect, kDup, kBurst };
+static double g_hitch = 0; static int g_hitchEvery = 40;
 static Sim g_sim = kNone; static Pacer g_pace; static const int kSimSpp = 3;
 
 // One frame of the game loop: wait, "read the input", draw, present. m is the moment shown.
@@ -853,6 +858,7 @@ static GameFrame* Frame(Game& g, int m, bool keepReal)
     GameFrame* f = new GameFrame{}; f->m = m; f->id.m = -1; f->realFull = -1; f->input = Now(); g_frames.push_back(f);
     if (g_sim != kNone) g.ctx->CopyResource(g.Cprev, g.C);
     g.render(m);
+    if (static int n = 0; g_hitch > 0 && ++n % g_hitchEvery == 0) { const LONGLONG e = Now() + (LONGLONG)(g_hitch * g_qpf); while (Now() < e) YieldProcessor(); }
     g_ringGame.copy(g.dev, g.ctx, g.C, DXGI_FORMAT_R8G8B8A8_UNORM, &f->id);
     if (keepReal) {
         D3D11_TEXTURE2D_DESC td; g.C->GetDesc(&td); td.BindFlags = 0; td.Usage = D3D11_USAGE_STAGING; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ; ID3D11Texture2D* t = nullptr; CHECK(g.dev->CreateTexture2D(&td, nullptr, &t));
@@ -943,9 +949,9 @@ static int RunTime(Game& g, UINT w, UINT h, HANDLE stat)
     g_phase = "warm-up"; for (LONGLONG e = Now() + (LONGLONG)(1000 * atof(Arg("warm", "2")) * g_qpf); Now() < e; m += g.step) Frame(g, m, false);
     const GpuUse u0 = ReadGpuUse(); const LONGLONG tu0 = Now(); const size_t fu0 = g_frames.size();
     for (int i = 0; i < 30; ++i, m += g.step) Frame(g, m, false);
-    g_phase = "measuring"; const size_t f0 = g_frames.size();
+    g_phase = "measuring"; const size_t f0 = g_frames.size(); g_hitch = atof(Arg("hitch", "0")); g_hitchEvery = ArgI("every", 40);
     for (LONGLONG e = Now() + (LONGLONG)(secs * 1000 * g_qpf); Now() < e; m += g.step) Frame(g, m, false);
-    const size_t f1 = g_frames.size(); const LONGLONG tu1 = Now(); const GpuUse u1 = ReadGpuUse();
+    g_hitch = 0; const size_t f1 = g_frames.size(); const LONGLONG tu1 = Now(); const GpuUse u1 = ReadGpuUse();
     for (int i = 0; i < 10; ++i, m += g.step) Frame(g, m, false); // the last measured pictures still have to appear
     FlushIds(g); StopStats(stat);
     FILE* f = OpenOut("time.json"); WriteCommon(f, g, "time");
@@ -1028,15 +1034,15 @@ static int RunLife(Game& g, UINT w, UINT h, HANDLE stat)
         for (int i = 0; i < n && !g_quit; ++i, m += g.step) { const LONGLONG t = Now(); Frame(g, m, false); const double d = Ms(Now() - t); if (d > p.maxMs) p.maxMs = d; if (IsIconic(g_wnd)) Sleep(5); }
         p.f1 = g_frames.size(); p.e1 = g_nEv; ph.push_back(p); printf("phase %s: %zu frames, %ld presents, longest frame %.1f ms\n", name, p.f1 - p.f0, p.e1 - p.e0, p.maxMs); fflush(stdout);
     };
-    run("start 1920x1080", 90);
+    run("start 1920x1080", ArgI("first", 90));
     g.resize(w, h); run("resized", 90);
     if (!what.empty()) {
         g_phase = "breaking"; printf("do: %s\n", what.c_str());
         if (what == "exit") ExitProcess(0);                                     // in the middle of play, nothing released
         else if (what == "exit2") { CloseHandle(CreateThread(nullptr, 0, [](LPVOID) -> DWORD { Sleep(40); ExitProcess(0); }, nullptr, 0, nullptr)); for (;; m += g.step) Frame(g, m, false); } // from another thread, while this one presents
         if (const int hold = ArgI("hold", 0)) {                                // an overlay that lets go of the swap chain late (milliseconds)
-            struct H { IUnknown* u; int ms; }; H* x = new H{ nullptr, hold }; EnterCriticalSection(&g_lock); for (auto& s : g_scs) if (s.wnd == g_wnd) { x->u = (IUnknown*)s.p; x->u->AddRef(); } LeaveCriticalSection(&g_lock);
-            CloseHandle(CreateThread(nullptr, 0, [](LPVOID p) -> DWORD { H* h = (H*)p; Sleep(h->ms); if (h->u) h->u->Release(); return 0; }, x, 0, nullptr));
+            struct H { std::vector<IUnknown*> u; int ms; }; H* x = new H{ {}, hold }; EnterCriticalSection(&g_lock); for (auto& s : g_scs) if (s.wnd == g_wnd) { x->u.push_back((IUnknown*)s.p); x->u.back()->AddRef(); } LeaveCriticalSection(&g_lock);
+            CloseHandle(CreateThread(nullptr, 0, [](LPVOID p) -> DWORD { H* h = (H*)p; Sleep(h->ms); for (IUnknown* u : h->u) u->Release(); return 0; }, x, 0, nullptr));
         }
         if (what == "lost") {                                             // only the generator's Direct3D 12 device goes away
             ID3D12Device5* d5 = nullptr; EnterCriticalSection(&g_lock); for (auto& s : g_scs) if (s.wnd == g_wnd && s.q) s.q->GetDevice(__uuidof(ID3D12Device5), (void**)&d5); LeaveCriticalSection(&g_lock);
@@ -1062,8 +1068,10 @@ static int RunLife(Game& g, UINT w, UINT h, HANDLE stat)
             for (int i = 0; i < 20; ++i, m += g.step) Frame(g, m, false);
         }
         else if (what == "res") { for (int i = 0; i < 8; ++i) { g.renderPct = i & 1 ? 50 : 67; g.ctx->ClearState(); g.makeTargets(w, h); for (int k = 0; k < 10; ++k, m += g.step) Frame(g, m, false); } } // automatic resolution
+        else if (what == "resizes") for (int i = 0, n = ArgI("times", 40); i < n && !g_quit; ++i) { g.resize(i & 1 ? w : 1920, i & 1 ? h : 1080); for (int k = 0; k < 25; ++k, m += g.step) Frame(g, m, false); } // ends with the size it had
         else if (what == "fullscreen") {                                       // takes the whole screen for about 2 seconds
             printf("SetFullscreenState(TRUE) 0x%08lX\n", g.sc->SetFullscreenState(TRUE, nullptr)); g.resize(w, h); run("exclusive full screen", 60, true); printf("SetFullscreenState(FALSE) 0x%08lX\n", g.sc->SetFullscreenState(FALSE, nullptr)); g.resize(w, h); }
+        for (const LONGLONG t = Now(); Ms(Now() - t) < ArgI("settle", 0); m += g.step) Frame(g, m, false); // a generator that gets ready while the game goes on
         run("just after", 20, true); run("afterwards", 150);
         if (what == "hook") { printf("late overlay: %ld Presents\n", g_lateCalls); g.resize(1920, 1080); g.resize(w, h); run("resized with it", 90); }
         if (what == "window") { DestroyWindow(g_wnd); Pump(); g_quit = true; }  // before the swap chain is released
@@ -1118,8 +1126,21 @@ static int RunSelfCap()
     printf("selfcap: %d D3D12 presents read back, %s\n", N, bad ? "WRONG" : "all right"); return bad ? 6 : 0;
 }
 
+// NVIDIA's NGX starts ten nvngx_update.exe with every program that uses it; they work one after the other, about 6 s in all. Many tests
+// side by side started them faster than that: 1,672 waited at once and held 45 GB. So this program may not start others;
+// RELINK_TEST_UPDATER=1 leaves it as it is in a game.
+static void NoOtherPrograms()
+{
+    char e[4] = ""; if (GetEnvironmentVariableA("RELINK_TEST_UPDATER", e, sizeof(e)) && e[0] == '1') return;
+    const HANDLE j = CreateJobObjectW(nullptr, nullptr); // open until the program ends
+    JOBOBJECT_BASIC_LIMIT_INFORMATION b{}; b.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS; b.ActiveProcessLimit = 1;
+    if (!j || !SetInformationJobObject(j, JobObjectBasicLimitInformation, &b, sizeof(b)) || !AssignProcessToJobObject(j, GetCurrentProcess()))
+        printf("NOTE: other programs can still be started (%lu)\n", GetLastError());
+}
+
 int main(int argc, char** argv)
 {
+    NoOtherPrograms();
     g_argc = argc; g_argv = argv; volatile auto keep = &DirectInput8Create; (void)keep; // the import that loads the mod
     setvbuf(stdout, nullptr, _IONBF, 0); LARGE_INTEGER qf; QueryPerformanceFrequency(&qf); g_qpf = qf.QuadPart / 1000.0; timeBeginPeriod(1);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

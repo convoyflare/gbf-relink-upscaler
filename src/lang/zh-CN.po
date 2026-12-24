@@ -99,6 +99,11 @@ msgid "automatic"
 msgstr "自动"
 
 #. menu
+#, c-format, fuzzy
+msgid "automatic (%d fps)"
+msgstr "自动（%d fps）"
+
+#. menu
 #, fuzzy
 msgid ""
 "The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
@@ -848,13 +853,13 @@ msgstr "帧生成（实验性）"
 msgid ""
 "Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. Meant for PCs that cannot reach 120 frames per second.\n\n"
 "Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-"You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+"You can switch it on and off while you play. The first time it takes a few seconds to start; the game goes on meanwhile.\n\n"
 "It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
 "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
 msgstr ""
 "在游戏绘制的每两帧之间额外显示一帧（由 Intel XeSS、NVIDIA DLSS 或 AMD FSR 生成）。适合达不到每秒 120 帧的电脑。\n\n"
 "画面看起来更流畅，但操作反应不会变快：从按下按键到在屏幕上看到结果之间的延迟会增加约 10 至 20 ms（在一块 RTX 5070 Ti 上用测试程序测得）。HUD 和伤害数字仍按游戏的实际帧率移动。\n\n"
-"可以在游戏过程中随时开启或关闭。切换时画面会短暂停顿（首次会停顿几秒）。\n\n"
+"可以在游戏过程中随时开启或关闭。首次启动需要几秒钟，期间游戏会继续运行。\n\n"
 "可与“画面”选项卡中的所有选项一起使用。游戏必须处于无边框或窗口模式。必须关闭 NVIDIA Smooth Motion。最好使用 120 Hz 或更高的屏幕：此时游戏自身绘制的帧数最多为屏幕显示帧数的一半。\n\n"
 "仅在一块 RTX 5070 Ti 上以 4K 测试过。未在 AMD 和 Intel 显卡上测试。"
 
@@ -872,10 +877,10 @@ msgstr "游戏自身帧的上限"
 #, fuzzy
 msgid ""
 "How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
-"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+"Automatic is the highest value that helps: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
 msgstr ""
 "帧生成运行时，游戏自身每秒最多可绘制多少帧。实际显示的约为两倍。\n\n"
-"自动：略低于屏幕刷新率的一半；如果 NVIDIA 的“最大帧速率”（Max Frame Rate）设置更低，则略低于该值的一半。如果有其他程序限制帧率（例如 RivaTuner），请把此处设为略低于该上限的一半，否则延迟会增加。"
+"自动是有意义的最高值：略低于屏幕刷新率的一半；如果 NVIDIA 的“最大帧速率”（Max Frame Rate）设置更低，则略低于该值的一半。如果有其他程序限制帧率（例如 RivaTuner），请把此处设为略低于该上限的一半，否则延迟会增加。"
 
 #. menu
 #, c-format, fuzzy
@@ -896,6 +901,11 @@ msgstr "已暂停：游戏处于独占全屏。请在游戏选项中选择无边
 #, fuzzy
 msgid "Waiting: it pauses while the game loads and in some menus."
 msgstr "等待中：游戏加载时和部分菜单中会暂停。"
+
+#. menu
+#, fuzzy
+msgid "Starting: the first time this takes a few seconds."
+msgstr "正在启动：首次需要几秒钟。"
 
 #. menu
 #, fuzzy
@@ -1177,6 +1187,11 @@ msgid "Help"
 msgstr "帮助"
 
 #. menu
+#, fuzzy
+msgid "relink_hook.ini cannot be saved: your changes only last until you close the game."
+msgstr "无法保存 relink_hook.ini：你的更改只在关闭游戏之前有效。"
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "按 %s 或 Esc 关闭此菜单。更改会自动保存。"
@@ -1420,6 +1435,11 @@ msgstr "XeSS：在此分辨率下 XeSS 不支持该渲染比例 - 请选择其�
 #, fuzzy
 msgid "Now {1}% of your resolution. Target {2} fps ({3} ms); last: {4} ms per frame, GPU {5} ms. {6}"
 msgstr "当前为你的分辨率的 {1}%。目标 {2} fps ({3} ms)；最近：每帧 {4} ms，GPU {5} ms。{6}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "当前为你的分辨率的 {1}%。目标：游戏绘制 {2} fps（显示 {3} fps）；最近：每帧 {4} ms，GPU {5} ms。{6}"
 
 #. status line; keep every {n}, any order
 #, fuzzy

@@ -182,6 +182,7 @@ static const char* const kLangStatus[] = {
     "XeSS: its Direct3D 12 device was lost ({1}) - restart the game to use it again",
     "XeSS: render scale not supported by XeSS at this resolution - pick another mode",
     "Now {1}% of your resolution. Target {2} fps ({3} ms); last: {4} ms per frame, GPU {5} ms. {6}", "Starting...",
+    "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}",
     "started at your quality level", "lowest allowed render scale changed", "highest allowed render scale changed",
     "a lower resolution did not raise the frame rate: not lowering for {1} s",
     "below the target frame rate: lower resolution", "headroom: higher resolution",

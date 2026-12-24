@@ -1,5 +1,5 @@
 @echo off
-rem Frame generation (src\framegen.cpp) in the fake game: the three generators on a stand-in swapchain, and what happens when each step
+rem Frame generation (src\framegen.cpp) in the fake game: the three generators in a window over the game's, and what happens when each step
 rem fails. Needs build.cmd run first. Developer build, then the release build: on, off, its two DLLs missing or not Intel's.
 rem The windows of the cases must stay visible: a covered window is not presented at the full rate.
 rem   set RELINK_TEST_ONLY=fail      first: only the cases whose name matches

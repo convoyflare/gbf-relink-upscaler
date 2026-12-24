@@ -3,6 +3,7 @@
 #pragma once
 #include <windows.h>
 #include <d3d11.h>
+#include <dxgi1_3.h>
 
 enum StepBucket { kStPresent, kStExec, kStUpscaler, kStMap, kStFinish, kStCreateTex, kStCreateView, kStCreateBuf, kStCreateShader, kStBuckets };
 struct StepFrame { float ms, sum[kStBuckets], mx[kStBuckets]; int cnt[kStBuckets]; };
@@ -17,6 +18,8 @@ struct StepTimer {
     explicit StepTimer(int bucket) : b(bucket) { QueryPerformanceCounter(&t); }
     ~StepTimer() { LARGE_INTEGER e; QueryPerformanceCounter(&e); StepTrace_Add(b, e.QuadPart - t.QuadPart); }
 };
+void StepTrace_Event(const char* what);        // RELINK_TEST_EVENTS=<present>: the order of things in the 40 frames after it -> relink_dumps\frame_events.csv
+void StepTrace_WaitHooks(IDXGISwapChain* sc);  // the game's waits for its latency object belong to them
 #define STEP_CAT2(a, b) a##b
 #define STEP_CAT(a, b) STEP_CAT2(a, b)
 #define STEP_TIME(bucket) StepTimer STEP_CAT(stepTimer_, __COUNTER__)(bucket)
@@ -25,4 +28,6 @@ inline void StepTrace_HookDevice(ID3D11Device*) {}
 inline void StepTrace_Mark(const char*) {}
 inline void StepTrace_Frame() {}
 #define STEP_TIME(bucket) ((void)0)
+inline void StepTrace_Event(const char*) {}
+inline void StepTrace_WaitHooks(IDXGISwapChain*) {}
 #endif

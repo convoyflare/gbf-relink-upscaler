@@ -12,12 +12,17 @@
 #include <vector>
 #include <algorithm>
 #include <string>
+#include <atomic>
+#include <thread>
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d3dcompiler.lib")
 
 // FAKE_PRESENT_SYNC=0: present without vsync (frame limiter tests); default 1
+static int ResizeAt() { static const char* e = getenv("FAKE_RESIZE"); static const int at = e ? atoi(e) : 5; return at; } // before which frame the swapchain gets its real size
+// FAKE_RESIZE_EVERY=<n>: the window's picture gets another size every n frames (full, three quarters, full, ...)
+static int ResizeEvery() { static const char* e = getenv("FAKE_RESIZE_EVERY"); static const int n = e ? atoi(e) : 0; return n; }
 static UINT PresentSync() { static int v = -1; if (v < 0) { char e[4] = ""; v = GetEnvironmentVariableA("FAKE_PRESENT_SYNC", e, 4) && e[0] == '0' ? 0 : 1; } return (UINT)v; }
 
 static const char* kHlsl = R"(
@@ -132,7 +137,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     IDXGIFactory2* f = nullptr; CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&f);
     DXGI_SWAP_CHAIN_DESC1 sd{}; sd.Width = OW; sd.Height = OH; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1;
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    // FAKE_GAMESC=1: the swapchain as the game makes it (3 buffers, waitable), another size at first, resized before frame 5,
+    // FAKE_GAMESC=1: the swapchain as the game makes it (3 buffers, waitable), another size at first, resized before frame 5 (or FAKE_RESIZE),
     // its waitable object waited for before every frame. FAKE_HUD=1: jit mode draws a HUD quad over the upscaled picture.
     const char* gscEnv = getenv("FAKE_GAMESC"); const bool gameSc = gscEnv && *gscEnv == '1';
     const char* hudEnv = getenv("FAKE_HUD"); const bool jitHud = hudEnv && *hudEnv == '1';
@@ -300,7 +305,12 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     }
     for (int fr = 0; fr < frames; ++fr) {
         if (scWait && WaitForSingleObject(scWait, 1000) != WAIT_OBJECT_0) ++scTimeouts;
-        if (gameSc && fr == 5) printf("ResizeBuffers %ux%u 0x%08lX\n", OW, OH, sc->ResizeBuffers(0, OW, OH, DXGI_FORMAT_UNKNOWN, sd.Flags));
+        if (gameSc && fr == ResizeAt()) printf("ResizeBuffers %ux%u 0x%08lX\n", OW, OH, sc->ResizeBuffers(0, OW, OH, DXGI_FORMAT_UNKNOWN, sd.Flags));
+        static UINT bbW = OW, bbH = OH;
+        if (gameSc && ResizeEvery() && fr > 60 && fr % ResizeEvery() == 0) {
+            bbW = bbW == OW ? OW * 3 / 4 : OW; bbH = bbH == OH ? OH * 3 / 4 : OH;
+            const HRESULT rr = sc->ResizeBuffers(0, bbW, bbH, DXGI_FORMAT_UNKNOWN, sd.Flags); if (FAILED(rr)) printf("ResizeBuffers failed 0x%08lX\n", rr);
+        }
         if (gameSc && fr == frames - 1) printf("waitable object: %d timeouts\n", scTimeouts);
         if (dyn) { static const float sz[3][2] = { { 960, 540 }, { 768, 432 }, { 640, 360 } }; const int k = (fr / 120) % 3; vpR.Width = sz[k][0]; vpR.Height = sz[k][1]; }
         if (jit) {
@@ -367,7 +377,9 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
                 }
             }
             ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
-            ctx->CopyResource(bb, C); bb->Release();
+            if (bbW == OW && bbH == OH) ctx->CopyResource(bb, C);
+            else { const D3D11_BOX part{ 0, 0, 0, bbW, bbH, 1 }; ctx->CopySubresourceRegion(bb, 0, 0, 0, 0, C, 0, &part); }
+            bb->Release();
             sc->Present(PresentSync(), 0);
             if (frameGen) sc->Present(0, 0); // FAKE_FRAMEGEN=1: like Smooth Motion, a second frame right after each one
             MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
@@ -718,7 +730,9 @@ static void ProfReport(HANDLE pt)
 // NO_OVERWRITE of a 64 KB constant-buffer ring + Unmap, VSSetConstantBuffers1 slot 0 (48 constants, the game's view
 // window shape), PSSetShaderResources x4, PSSetSamplers x2 (one material sampler), a draw; OMSetRenderTargets every
 // 25 draws. Then FinishCommandList and ExecuteCommandList on the immediate context. Prints median and mean CPU us/frame.
-static int RunPerfMode(ID3D11Device* dev, ID3D11DeviceContext* imm)
+// perfmt: 400 of these draws on each of seven threads at once (the game records its command lists on about that many; FAKE_THREADS=<n>).
+// Prints what all of them take together: work that several threads write to the same place costs more here than on one thread.
+static int RunPerfMode(ID3D11Device* dev, ID3D11DeviceContext* imm, bool threads)
 {
     ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr;
     ID3DBlob* b = Compile("VS", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs); b->Release();
@@ -741,6 +755,48 @@ static int RunPerfMode(ID3D11Device* dev, ID3D11DeviceContext* imm)
     D3D11_VIEWPORT vp{ 0, 0, 64, 64, 0, 1 };
     int frames = 600;
     { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); }
+    if (threads) {
+        const char* tn = getenv("FAKE_THREADS"); const int n = tn && atoi(tn) > 0 && atoi(tn) < 8 ? atoi(tn) : 7;
+        struct Worker { ID3D11DeviceContext1* c; ID3D11Buffer* ring; ID3D11CommandList* cl; std::vector<double> kc; std::thread t; } w[7]; std::atomic<int> go{ 0 }, done{ 0 };
+        for (int k = 0; k < n; ++k) {
+            ID3D11DeviceContext* d = nullptr; dev->CreateDeferredContext(0, &d); d->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&w[k].c); d->Release();
+            D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 65536; bd.Usage = D3D11_USAGE_DYNAMIC; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; dev->CreateBuffer(&bd, nullptr, &w[k].ring);
+            w[k].t = std::thread([&, k] {
+                SetThreadAffinityMask(GetCurrentThread(), 1ull << (2 * k + 2)); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+                ID3D11DeviceContext1* c = w[k].c;
+                for (int fr = 1; fr <= frames; ++fr) {
+                    while (go < fr) YieldProcessor();
+                    ULONG64 c0 = 0, c1 = 0; QueryThreadCycleTime(GetCurrentThread(), &c0);
+                    c->VSSetShader(vs, nullptr, 0); c->PSSetShader(ps, nullptr, 0); c->RSSetViewports(1, &vp); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                    UINT off = 0;
+                    for (int i = 0; i < 400; ++i) {
+                        if (i % 25 == 0) c->OMSetRenderTargets(1, &rtv[(i / 25) & 1], nullptr);
+                        D3D11_MAPPED_SUBRESOURCE m{}; if (off + 768 > 65536) off = 0;
+                        if (SUCCEEDED(c->Map(w[k].ring, 0, off ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &m))) { memset((char*)m.pData + off, 0, 768); c->Unmap(w[k].ring, 0); }
+                        const UINT first = off / 16, num = 48; c->VSSetConstantBuffers1(0, 1, &w[k].ring, &first, &num); off += 768;
+                        c->PSSetShaderResources(0, 4, &srv[(i * 4) & 15]);
+                        ID3D11SamplerState* s2[2] = { smp[i & 1], smp[(i + 1) & 1] }; c->PSSetSamplers(0, 2, s2);
+                        if (i & 1) c->Draw(36, 0); else c->DrawIndexed(36, 0, 0);
+                    }
+                    c->FinishCommandList(FALSE, &w[k].cl);
+                    QueryThreadCycleTime(GetCurrentThread(), &c1); w[k].kc.push_back((c1 - c0) / 1000.0); ++done;
+                }
+            });
+        }
+        SetThreadAffinityMask(GetCurrentThread(), 3); HANDLE prof = ProfStart();
+        for (int fr = 1; fr <= frames; ++fr) {
+            done = 0; go = fr; while (done < n) YieldProcessor();
+            for (int k = 0; k < n; ++k) { imm->ExecuteCommandList(w[k].cl, FALSE); w[k].cl->Release(); w[k].cl = nullptr; }
+            imm->Flush();
+            if ((fr & 7) == 7) { D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 }; ID3D11Query* q = nullptr; dev->CreateQuery(&qd, &q); imm->End(q); while (imm->GetData(q, nullptr, 0, 0) == S_FALSE) Sleep(0); q->Release(); }
+        }
+        ProfReport(prof);
+        std::vector<double> v; for (auto& x : w) if (x.t.joinable()) x.t.join();
+        for (int fr = frames / 6; fr < frames; ++fr) { double s = 0; for (int k = 0; k < n; ++k) s += w[k].kc[fr]; v.push_back(s); }
+        std::sort(v.begin(), v.end());
+        printf("perfmt: %d threads, %d frames, all threads together per frame: min %.0f kcycles, median %.0f kcycles, p95 %.0f kcycles (%d draws, Maps, view binds, SRV and sampler binds)\n", n, (int)v.size(), v[0], v[v.size() / 2], v[v.size() * 95 / 100], n * 400);
+        return 0;
+    }
     SetThreadAffinityMask(GetCurrentThread(), 1ull << 2); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); // less noise
     double* us = new double[frames];
     HANDLE prof = ProfStart();
@@ -786,8 +842,21 @@ static int RunPerfMode(ID3D11Device* dev, ID3D11DeviceContext* imm)
     return 0;
 }
 
+// NVIDIA's NGX starts ten nvngx_update.exe with every program that uses it; they work one after the other, about 6 s in all. Many tests
+// side by side started them faster than that: 1,672 waited at once and held 45 GB. So this program may not start others;
+// RELINK_TEST_UPDATER=1 leaves it as it is in a game.
+static void NoOtherPrograms()
+{
+    char e[4] = ""; if (GetEnvironmentVariableA("RELINK_TEST_UPDATER", e, sizeof(e)) && e[0] == '1') return;
+    const HANDLE j = CreateJobObjectW(nullptr, nullptr); // open until the program ends
+    JOBOBJECT_BASIC_LIMIT_INFORMATION b{}; b.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS; b.ActiveProcessLimit = 1;
+    if (!j || !SetInformationJobObject(j, JobObjectBasicLimitInformation, &b, sizeof(b)) || !AssignProcessToJobObject(j, GetCurrentProcess()))
+        printf("NOTE: other programs can still be started (%lu)\n", GetLastError());
+}
+
 int main(int argc, char** argv)
 {
+    NoOtherPrograms();
     // keep the dinput8 import alive (this is what loads the proxy)
     volatile auto keep = &DirectInput8Create; (void)keep;
     const char* mode = argc > 1 ? argv[1] : "imm";
@@ -867,7 +936,8 @@ int main(int argc, char** argv)
     if (!strcmp(mode, "dlss")) return debugReport(RunDlssMode(dev, ctx, false));
     if (!strcmp(mode, "jit")) return debugReport(RunDlssMode(dev, ctx, true));
     if (!strcmp(mode, "mip")) return RunMipMode(dev, ctx);
-    if (!strcmp(mode, "perf")) return RunPerfMode(dev, ctx);
+    if (!strcmp(mode, "perf")) return RunPerfMode(dev, ctx, false);
+    if (!strcmp(mode, "perfmt")) return RunPerfMode(dev, ctx, true);
     if (!strcmp(mode, "dyn")) {
         ctx->Release(); dev->Release();
         auto f = (decltype(&D3D11CreateDevice))GetProcAddress(GetModuleHandleA("d3d11.dll"), "D3D11CreateDevice");
@@ -985,7 +1055,7 @@ int main(int argc, char** argv)
             HRESULT fh = rec->FinishCommandList(FALSE, &cl);
             if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); } else printf("FinishCommandList 0x%08lX\n", fh);
         }
-        if (sc && frame == 5) { // the game resizes its swapchain (1080p -> 4K) after the first presents
+        if (sc && frame == ResizeAt()) { // the game resizes its swapchain (1080p -> 4K) after the first presents
             bbRtv->Release(); bbRtv = nullptr;
             HRESULT rh = sc->ResizeBuffers(0, 3840, 2160, DXGI_FORMAT_UNKNOWN, 0);
             printf("ResizeBuffers 3840x2160 0x%08lX\n", rh);

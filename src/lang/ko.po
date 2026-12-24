@@ -99,6 +99,11 @@ msgid "automatic"
 msgstr "자동"
 
 #. menu
+#, c-format, fuzzy
+msgid "automatic (%d fps)"
+msgstr "자동(%d fps)"
+
+#. menu
 #, fuzzy
 msgid ""
 "The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
@@ -848,13 +853,13 @@ msgstr "프레임 생성(실험적)"
 msgid ""
 "Shows one added picture between every two pictures the game draws, made by Intel XeSS, NVIDIA DLSS or AMD FSR. Meant for PCs that cannot reach 120 frames per second.\n\n"
 "Motion looks smoother, but the controls do not react faster: the delay between pressing a button and seeing it goes up by about 10 to 20 ms (measured in a test program on one RTX 5070 Ti). The HUD and damage numbers still move at the game's real rate.\n\n"
-"You can switch it on and off while you play. The picture stops for a moment then, and for a few seconds the first time.\n\n"
+"You can switch it on and off while you play. The first time it takes a few seconds to start; the game goes on meanwhile.\n\n"
 "It works with every choice in the Picture tab. The game must be in borderless or windowed mode, and NVIDIA Smooth Motion must be off. A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
 "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested."
 msgstr ""
 "게임이 그리는 두 프레임 사이마다 추가 프레임을 하나씩 표시합니다(Intel XeSS, NVIDIA DLSS 또는 AMD FSR이 생성). 초당 120프레임에 도달하지 못하는 PC를 위한 기능입니다.\n\n"
 "움직임은 더 부드러워 보이지만 조작 반응이 빨라지지는 않습니다. 버튼을 누른 뒤 화면에 보이기까지의 지연이 약 10~20 ms 늘어납니다(RTX 5070 Ti 한 대에서 테스트 프로그램으로 측정). HUD와 피해 숫자는 게임의 실제 프레임 속도로 움직입니다.\n\n"
-"게임을 하는 동안 켜고 끌 수 있습니다. 이때 화면이 잠시 멈춥니다(처음에는 몇 초 동안).\n\n"
+"게임을 하는 동안 켜고 끌 수 있습니다. 처음에는 시작하는 데 몇 초가 걸리며, 그동안 게임은 계속됩니다.\n\n"
 "'화질' 탭의 모든 선택과 함께 작동합니다. 게임은 테두리 없는 창 또는 창 모드여야 합니다. NVIDIA Smooth Motion은 꺼야 합니다. 120 Hz 이상의 화면이 가장 좋습니다. 이때 게임 자체는 화면에 표시되는 프레임의 최대 절반만 그립니다.\n\n"
 "4K의 RTX 5070 Ti 한 대에서만 테스트했습니다. AMD와 Intel 그래픽 카드는 테스트되지 않았습니다."
 
@@ -872,10 +877,10 @@ msgstr "게임 자체 프레임의 제한"
 #, fuzzy
 msgid ""
 "How many frames per second the game itself may draw while frame generation runs. About twice as many are shown.\n\n"
-"Automatic: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
+"Automatic is the highest value that helps: just under half of your screen's refresh rate, or of NVIDIA's \"Max Frame Rate\" setting if that is lower. If another program limits the frame rate (for example RivaTuner), set this to just under half of that limit; otherwise the delay goes up."
 msgstr ""
 "프레임 생성이 작동하는 동안 게임 자체가 초당 그릴 수 있는 프레임 수입니다. 표시되는 프레임은 약 두 배입니다.\n\n"
-"자동: 화면 주사율의 절반보다 조금 낮은 값입니다. NVIDIA의 '최대 프레임 속도'(Max Frame Rate) 설정이 더 낮으면 그 절반보다 조금 낮은 값을 사용합니다. 다른 프로그램(예: RivaTuner)이 프레임 속도를 제한한다면 그 제한의 절반보다 조금 낮게 설정하십시오. 그렇지 않으면 지연이 늘어납니다."
+"자동은 의미가 있는 가장 높은 값입니다: 화면 주사율의 절반보다 조금 낮은 값입니다. NVIDIA의 '최대 프레임 속도'(Max Frame Rate) 설정이 더 낮으면 그 절반보다 조금 낮은 값을 사용합니다. 다른 프로그램(예: RivaTuner)이 프레임 속도를 제한한다면 그 제한의 절반보다 조금 낮게 설정하십시오. 그렇지 않으면 지연이 늘어납니다."
 
 #. menu
 #, c-format, fuzzy
@@ -896,6 +901,11 @@ msgstr "일시 중지: 게임이 독점 전체 화면입니다. 게임 옵션에
 #, fuzzy
 msgid "Waiting: it pauses while the game loads and in some menus."
 msgstr "대기 중: 게임을 불러오는 동안과 일부 메뉴에서 일시 중지됩니다."
+
+#. menu
+#, fuzzy
+msgid "Starting: the first time this takes a few seconds."
+msgstr "시작하는 중: 처음에는 몇 초가 걸립니다."
 
 #. menu
 #, fuzzy
@@ -1177,6 +1187,11 @@ msgid "Help"
 msgstr "도움말"
 
 #. menu
+#, fuzzy
+msgid "relink_hook.ini cannot be saved: your changes only last until you close the game."
+msgstr "relink_hook.ini를 저장할 수 없습니다. 변경 사항은 게임을 종료할 때까지만 유지됩니다."
+
+#. menu
 #, c-format, fuzzy
 msgid "%s or Esc closes this menu. Your changes are saved by themselves."
 msgstr "%s 또는 Esc 키로 이 메뉴를 닫습니다. 변경 사항은 자동으로 저장됩니다."
@@ -1420,6 +1435,11 @@ msgstr "XeSS: 이 해상도에서는 XeSS가 지원하지 않는 렌더링 배�
 #, fuzzy
 msgid "Now {1}% of your resolution. Target {2} fps ({3} ms); last: {4} ms per frame, GPU {5} ms. {6}"
 msgstr "현재: 화면 해상도의 {1}%. 목표 {2} fps ({3} ms), 최근: 프레임당 {4} ms, GPU {5} ms. {6}"
+
+#. status line; keep every {n}, any order
+#, fuzzy
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "현재: 화면 해상도의 {1}%. 목표: 게임이 그리는 {2} fps (표시 {3} fps), 최근: 프레임당 {4} ms, GPU {5} ms. {6}"
 
 #. status line; keep every {n}, any order
 #, fuzzy

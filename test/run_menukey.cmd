@@ -7,6 +7,7 @@ rem   bogus      menu_key=banana: logged, falls back to Insert
 rem   v20ini     an ini from v20 (no [menu] section): menu_key=insert is added, the other settings are kept
 rem   release    release build with menu_key=home (no test switches there; only the setting itself is checked)
 rem   graph      frame_graph=1: the frame-time graph is shown while playing (its CPU cost is logged), and the ini keeps it
+rem   esc        Esc closes the menu; the game does not see that press, but the next one
 rem   graphbl    frame_graph_corner=bottom_left is used and kept; graphbad: an unknown corner falls back to top_right
 rem Developer build cases also run the key-filter self-test (RELINK_TEST_KEYFILTER: the menu key is removed from
 rem DirectInput keyboard state / buffered data, other keys untouched) and simulate two presses of the menu key at
@@ -47,6 +48,12 @@ set RELINK_TEST_FRAMES=
 findstr /b /c:"frame_graph_corner=top_right" %ROOT%\graph\relink_hook.ini >nul || (echo   FAIL: frame_graph_corner=top_right not written & set /a FAILS+=1)
 findstr /c:"frame-time graph shown while playing (top_right)" %ROOT%\graph\relink_hook.log >nul || (echo   FAIL: frame-time graph not shown & set /a FAILS+=1)
 findstr /c:"frame-time graph shown: overlay CPU time" %ROOT%\graph\relink_hook.log >nul || (echo   FAIL: graph cost not logged & set /a FAILS+=1)
+rem esc: the menu is closed with Esc; the key is hidden from the game until it has been let go of, and no longer
+set RELINK_TEST_FRAMES=700
+call :case esc dev "" "Insert (default)" "menu_key=insert"
+set RELINK_TEST_FRAMES=
+findstr /c:"test: Esc pressed at present 40" %ROOT%\esc\relink_hook.log >nul || (echo   FAIL: Esc was not simulated & set /a FAILS+=1)
+findstr /c:"test: Esc is the game's again at present" %ROOT%\esc\relink_hook.log || (echo   FAIL: Esc stays hidden from the game & set /a FAILS+=1)
 rem graphbl: a chosen corner is used and kept; graphbad: an unknown corner name falls back to top right
 call :case graphbl dev "graphbl" "Insert (default)" "frame_graph_corner=bottom_left"
 findstr /c:"frame-time graph shown while playing (bottom_left)" %ROOT%\graphbl\relink_hook.log >nul || (echo   FAIL: graph not in the bottom-left corner & set /a FAILS+=1)
@@ -105,6 +112,7 @@ echo ################ %1 ^(%2 build, ini: %~3^)
 set RELINK_TEST_KEYFILTER=
 set RELINK_TEST_PRESS=
 if "%2"=="dev" (set RELINK_TEST_KEYFILTER=1& set RELINK_TEST_PRESS=20,40)
+if "%1"=="esc" set RELINK_TEST_PRESS=20,40:esc
 pushd %D%
 "%CD%\fake_game.exe" win > stdout.txt 2>&1
 set RC=!errorlevel!

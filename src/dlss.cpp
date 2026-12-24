@@ -30,7 +30,7 @@
 #include "nvsdk_ngx_helpers_d3d.h"
 
 enum { kNotTried, kReady, kFailed };
-static int g_state = kNotTried;
+static std::atomic<int> g_state{ kNotTried };
 static char g_status[200] = "DLSS: not initialised yet";
 static ID3D11Device* g_dev = nullptr;
 static NVSDK_NGX_Parameter* g_params = nullptr;
@@ -206,8 +206,21 @@ bool Dlss_EnsureInit(ID3D11Device* dev)
     return true;
 }
 
-bool Dlss_Ready() { return g_state == kReady; }
+static std::atomic<bool> g_aside{ false }, g_newHistory{ false };
+bool Dlss_Ready() { return g_state == kReady && !g_aside; }
+void Dlss_StepAside(bool on)                     // not on the threads that draw or show
+{
+    static ULONGLONG since = 0; static bool was = false;
+    if (on == g_aside) return;
+    const bool ready = g_state == kReady;        // before DLSS has started too: it may start and draw its first frame in the meantime
+    if (on) since = GetTickCount64(), was = ready;
+    else { g_newHistory = true; if (was || ready) Log("DLSS: stepped aside for %llu ms, the game's TAA showed the picture", GetTickCount64() - since); }
+    g_aside = on;
+    if (on && ready) Sleep(20);                  // a frame that is about to take the lock comes first
+}
 bool Dlss_Failed() { return g_state == kFailed; }
+bool Dlss_Aside() { return g_aside; }
+bool Dlss_Tried() { return g_state != kNotTried; }
 
 void Dlss_ReleaseFeature()
 {
@@ -337,7 +350,7 @@ template <class F> static bool InPrivateState(ID3D11DeviceContext* imm, bool pre
 
 bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve)
 {
-    if (g_state != kReady) return false;
+    if (!Dlss_Ready()) return false;
     g_cap.valid = false;
     D3D11_TEXTURE2D_DESC cd{}, md{};
     if (!TexDesc(in.color, &cd) || !TexDesc(in.motion, &md)) return false;
@@ -379,7 +392,7 @@ bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
         imm->OMSetRenderTargets(0, nullptr, nullptr);
         if (g_depthReversed < 0) DetectDepthDirection(imm, sw, sh);
         g_cap.rw = rw; g_cap.rh = rh; g_cap.renderW = in.renderW; g_cap.renderH = in.renderH;
-        g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset = in.reset;
+        g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset |= in.reset; // stays until a frame with it was upscaled
         g_cap.valid = true;
         return true;
     });
@@ -448,7 +461,7 @@ int Dlss_AutoPreset() { return Overlay_AutoRes() || Hook_OlderRtx() ? NVSDK_NGX_
 
 bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
 {
-    if (g_state != kReady || !g_cap.valid) return false;
+    if (!Dlss_Ready() || !g_cap.valid) return false;
     NgxGuard ngx;
     g_cap.valid = false; // one evaluate per capture
     D3D11_TEXTURE2D_DESC od{};
@@ -509,7 +522,7 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         ep.pInDepth = g_depth; ep.pInMotionVectors = g_mv;
         ep.InJitterOffsetX = jx; ep.InJitterOffsetY = jy;
         ep.InRenderSubrectDimensions.Width = g_cap.renderW; ep.InRenderSubrectDimensions.Height = g_cap.renderH;
-        ep.InReset = g_cap.reset ? 1 : 0;
+        ep.InReset = g_newHistory.exchange(false) || g_cap.reset ? 1 : 0;
         ep.InMVScaleX = (cal.flipMvX ? 1.0f : -1.0f) * (float)g_cap.renderW;
         ep.InMVScaleY = (cal.flipMvY ? 1.0f : -1.0f) * (float)g_cap.renderH;
         ep.InPreExposure = 1.0f; ep.InExposureScale = 1.0f;
@@ -527,6 +540,7 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
             if (shownPct != lastLogged) { if (shownPct) Log("DLSS: sharpening on, %d%%", shownPct); else Log("DLSS: sharpening off"); lastLogged = shownPct; } }
         if (g_nEval++ < 3 || g_cap.reset)
             Log("DLSS: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d dt %.1f ms", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)g_cap.reset, dt);
+        g_cap.reset = false;
         static const char* const modeNames[] = { "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance", "Custom" };
         const int drv = Dlss_DriverOverridePreset();
         snprintf(g_status, sizeof(g_status), "DLSS active: %u x %u -> %u x %u (%s, %s%s%s)", g_cap.renderW, g_cap.renderH, ow, oh,

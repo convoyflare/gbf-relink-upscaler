@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <atomic>
+#include <algorithm>
 #include "fsr11_shaders.h"
 
 enum { kNotTried, kReady, kFailed };
@@ -150,6 +151,9 @@ static void FreeSized()
     g_rw = g_rh = g_ow = g_oh = 0;
 }
 
+static bool g_first = true;                           // nothing in the history yet: the textures are new
+
+// rw x rh: room for the largest render size (the part in use is a constant of the shaders)
 static bool EnsureSized(UINT rw, UINT rh, UINT ow, UINT oh)
 {
     if (rw == g_rw && rh == g_rh && ow == g_ow && oh == g_oh && g_tex[tOut].t) return true;
@@ -172,7 +176,7 @@ static bool EnsureSized(UINT rw, UINT rh, UINT ow, UINT oh)
            && MakeTex(g_tex[tOut], ow, oh, DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true)
            && MakeTex(g_tex[tColorLin], rw, rh, DXGI_FORMAT_R8G8B8A8_TYPELESS, 1, false, nullptr, 0, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
     if (!ok) { FreeSized(); return Fail("FSR (built-in): internal textures %ux%u -> %ux%u could not be created", rw, rh, ow, oh); }
-    g_rw = rw; g_rh = rh; g_ow = ow; g_oh = oh;
+    g_rw = rw; g_rh = rh; g_ow = ow; g_oh = oh; g_first = true;
     UINT64 bytes = 0;
     for (int i = 0; i < tSizedCount; ++i) {
         D3D11_TEXTURE2D_DESC d; g_tex[i].t->GetDesc(&d);
@@ -399,7 +403,7 @@ static_assert(offsetof(Consts, deviceToViewDepth) == 48 && offsetof(Consts, tanH
 struct SpdConsts { uint32_t mips, numWorkGroups, workGroupOffset[2], renderSize[2], pad[2]; };
 static_assert(sizeof(SpdConsts) == kFsr11CbSize_cbSPD, "cbSPD size");
 static Consts g_c{};
-static bool g_first = true;
+static bool g_reset = false;                          // a history restart asked for, until a frame with it was upscaled
 static unsigned g_frameIdx = 0;
 static LARGE_INTEGER g_lastEval{}, g_qpf{};
 static unsigned long long g_nEval = 0;
@@ -442,7 +446,7 @@ static void ClearU(ID3D11DeviceContext* imm, ID3D11UnorderedAccessView* u, UINT 
 bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserveState)
 {
     if (g_state != kReady) return false;
-    g_outValid = false;
+    g_outValid = false; g_reset |= in.reset;
     D3D11_TEXTURE2D_DESC cd{}, md{};
     if (!TexDesc(in.color, &cd) || !TexDesc(in.motion, &md) || !in.depthSrv) return false;
     if (!Rgba8(cd.Format) || cd.Width < in.renderW || cd.Height < in.renderH || cd.SampleDesc.Count != 1) {
@@ -453,7 +457,11 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
     if (!g_wantOW) return false; // the target size is learnt at the first run point: this frame stays the game's TAA
     FsrSettings fs{}; Overlay_GetFsrSettings(&fs);
     DlssCalib cal{}; Overlay_GetDlssCalib(&cal);
-    const UINT rw = cd.Width, rh = cd.Height, ow = g_wantOW, oh = g_wantOH;
+    const UINT ow = g_wantOW, oh = g_wantOH;
+    // Automatic resolution: room for the largest size it may pick, so that its steps re-create nothing and the history goes on. The
+    // shaders read the game's own textures only pixel by pixel, those may be smaller.
+    UINT rw = cd.Width, rh = cd.Height; { int fps, lo, hi; double start;
+      if (Overlay_AutoResConfig(&fps, &lo, &hi, &start)) { const UINT w = (ow * hi + 99) / 100 + 8, h = (oh * hi + 99) / 100 + 8; rw = (std::max)(rw, (std::min)(w, ow)); rh = (std::max)(rh, (std::min)(h, oh)); } }
     if (!EnsureSized(rw, rh, ow, oh)) return false;
     if (!g_qpf.QuadPart) QueryPerformanceFrequency(&g_qpf);
 
@@ -487,7 +495,7 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
         if (cal.flipJitX) jx = -jx;
         if (cal.flipJitY) jy = -jy;
         if (cal.noJitter) jx = jy = 0;
-        const bool reset = in.reset || g_first;
+        const bool reset = g_reset || g_first;
         const bool odd = (g_frameIdx & 1) != 0;
         Consts& c = g_c;
         c.prevJitter[0] = c.jitter[0]; c.prevJitter[1] = c.jitter[1]; c.jitter[0] = jx; c.jitter[1] = jy;
@@ -579,7 +587,7 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
         for (UINT m = 0; m < T[tSpdMips].mips && m < 6; ++m) ClearF(imm, T[tSpdMips].mip[m], 0); // also on reset in the original
         ClearU(imm, T[tRecon].uav, inv ? 0u : 0x3F800000u); // nearest depth via atomic max (reversed) / min (standard)
         ClearU(imm, T[tSpdAtomic].uav, 0);
-        g_first = false;
+        g_first = g_reset = false;
 
         // ---- passes
         const UINT sx = (in.renderW + 7) / 8, sy = (in.renderH + 7) / 8, dx = (ow + 7) / 8, dy = (oh + 7) / 8;

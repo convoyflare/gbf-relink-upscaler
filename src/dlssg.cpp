@@ -18,6 +18,12 @@ NVSDK_NGX_Handle* g_feature = nullptr;
 struct Key { UINT w, h, rw, rh; bool dyn; } g_key{};
 int g_sizes = 0;                                 // changes of the render size: from the first on, one generator for every size
 ID3D12Device* g_dev = nullptr;
+double VideoMb()                                 // what this program uses of the card's memory
+{
+    static IDXGIAdapter3* a = [] { IDXGIFactory4* f = nullptr; IDXGIAdapter3* r = nullptr; if (SUCCEEDED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory4), (void**)&f))) { f->EnumAdapterByLuid(g_dev->GetAdapterLuid(), __uuidof(IDXGIAdapter3), (void**)&r); f->Release(); } return r; }();
+    DXGI_QUERY_VIDEO_MEMORY_INFO i{}; if (a) a->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i);
+    return (double)i.CurrentUsage / 1048576.0;
+}
 ID3D12CommandQueue* g_q = nullptr;               // framegen.cpp's
 ID3D12CommandAllocator* g_alloc = nullptr; ID3D12GraphicsCommandList* g_cl = nullptr; // for the making of the generator
 
@@ -38,7 +44,9 @@ void ReleaseFeature()
 
 bool MakeFeature(const Key& k, char* why, size_t n)
 {
+    LARGE_INTEGER t0, t1, qf; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&t0);
     ReleaseFeature();
+    const double mb = VideoMb();
     HRESULT hr = S_OK;
     if (!g_cl) {                                 // kept for the session
         if (!g_alloc) hr = g_dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), (void**)&g_alloc);
@@ -55,15 +63,28 @@ bool MakeFeature(const Key& k, char* why, size_t n)
     if (NVSDK_NGX_FAILED(r) || !g_feature || FAILED(hr)) { g_feature = nullptr; snprintf(why, n, "DLSS-FG could not be created (0x%08X)", (unsigned)r); return false; }
     ID3D12CommandList* l[] = { g_cl }; g_q->ExecuteCommandLists(1, l);
     g_key = k;
-    Log("frame generation: DLSS-FG made for %ux%u, render size %ux%u%s", k.w, k.h, k.rw, k.rh, k.dyn ? " (any size)" : "");
+    QueryPerformanceCounter(&t1);
+    Log("frame generation: DLSS-FG made for %ux%u, render size %ux%u%s, in %.0f ms, %.0f MB", k.w, k.h, k.rw, k.rh, k.dyn ? " (any size)" : "", (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)qf.QuadPart, VideoMb() - mb);
     return true;
+}
+
+bool Fresh(const Key& k) { return !g_feature || k.w != g_key.w || k.h != g_key.h || (!g_key.dyn && (k.dyn || k.rw != g_key.rw || k.rh != g_key.rh)); } // another one is needed
+
+bool Prepare(const FgFrame& f, char* why, size_t n)
+{
+    const Key k{ f.w, f.h, f.renderW, f.renderH, f.anySize || g_sizes > 0 };
+    if (!Fresh(k)) return true;                  // still there
+    Dlss_StepAside(true);                        // up to 0.25 s at 4K; whoever asked for the start ends it
+    NgxGuard g;
+    return MakeFeature(k, why, n);
 }
 
 bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color, ID3D12Resource* out, bool* reset, char* why, size_t n)
 {
+    NgxGuard ngx;                                // DLSS may run at the same time: NVIDIA wants every call into NGX synchronized
     Key k{ f.w, f.h, f.renderW, f.renderH, f.anySize || g_sizes > 0 };
     if (g_feature && (k.rw != g_key.rw || k.rh != g_key.rh) && !g_key.dyn) { ++g_sizes; k.dyn = true; } // making it takes up to 0.1 s: not at every change
-    const bool fresh = !g_feature || (!g_key.dyn && (k.dyn || k.rw != g_key.rw || k.rh != g_key.rh));
+    const bool fresh = Fresh(k);
     if (fresh && !MakeFeature(k, why, n)) return false;
     *reset |= fresh;
     FgCamera c; FgShow_Camera(f, *reset, &c);
@@ -75,7 +96,7 @@ bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color
     for (int i = 0; i < 4; ++i) p.clipToLensClip[i][i] = 1;
     memcpy(p.cameraRight, c.right, sizeof(c.right)); memcpy(p.cameraUp, c.up, sizeof(c.up)); memcpy(p.cameraFwd, c.fwd, sizeof(c.fwd)); memcpy(p.cameraPos, c.pos, sizeof(c.pos));
     p.cameraNear = c.zNear; p.cameraFar = c.zFar; p.cameraFOV = c.fovV; p.cameraAspectRatio = c.aspect; p.depthInverted = c.reversed;
-    p.mvecScale[0] = f.mvX; p.mvecScale[1] = f.mvY; p.jitterOffset[0] = f.jx; p.jitterOffset[1] = f.jy;
+    p.mvecScale[0] = f.still ? 0 : f.mvX; p.mvecScale[1] = f.still ? 0 : f.mvY; p.jitterOffset[0] = f.jx; p.jitterOffset[1] = f.jy;
     p.cameraMotionIncluded = true; p.reset = *reset;
     p.mvecsSubrectSize.Width = p.depthSubrectSize.Width = f.renderW; p.mvecsSubrectSize.Height = p.depthSubrectSize.Height = f.renderH;
     const NVSDK_NGX_Result r = NGX_D3D12_EVALUATE_DLSSG(cl, g_feature, g_params, &e, &p);
@@ -83,18 +104,26 @@ bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color
     return true;
 }
 
-void Release(bool off) { ReleaseFeature(); if (off) g_sizes = 0; }
+// Making it takes 0.1 to 0.25 s and letting go of it nearly as long, and NGX must not be used by anybody else then: DLSS would have
+// to step aside each time the player switches. So it stays when it is switched off, until DLSS pauses (FgDlss_Forget).
+void Release(bool off) { if (off) g_sizes = 0; else FgDlss_Forget(); }
 
 bool StartNgx(char* why, size_t n)
 {
+    Dlss_StepAside(true);                        // two seconds, once; whoever asked for the start ends it
     NgxGuard g;                                  // DLSS may start or run at the same time
+    LARGE_INTEGER t0, t1, t2, qf; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&t0);
     static const wchar_t* paths[1]; paths[0] = g_dir;
     NVSDK_NGX_FeatureCommonInfo fi{};
     fi.PathListInfo.Path = paths; fi.PathListInfo.Length = 1;
     fi.LoggingInfo.LoggingCallback = &NgxNote; fi.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_ON; fi.LoggingInfo.DisableOtherLoggingSinks = true;
     NVSDK_NGX_Result r = NVSDK_NGX_D3D12_Init_with_ProjectID("6d1b5c7e-1f0a-4c55-9a3e-2b7f4e8d9c01", NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0", g_dir, g_dev, &fi);
     if (NVSDK_NGX_FAILED(r)) { snprintf(why, n, "NGX for Direct3D 12 did not start (0x%08X): an NVIDIA RTX card and a current driver are needed", (unsigned)r); return false; }
+    QueryPerformanceCounter(&t1);
     r = NVSDK_NGX_D3D12_GetCapabilityParameters(&g_params);
+    QueryPerformanceCounter(&t2);
+    unsigned most = 0; if (!NVSDK_NGX_FAILED(r) && g_params) g_params->Get(NVSDK_NGX_DLSSG_Parameter_MultiFrameCountMax, &most);
+    LogDev("DLSS-FG: NGX start %.0f ms, what the card can do %.0f ms; at most %u added pictures between two", (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)qf.QuadPart, (double)(t2.QuadPart - t1.QuadPart) * 1000.0 / (double)qf.QuadPart, most);
     int ok = 0, drv = 0, res = 0;
     if (!NVSDK_NGX_FAILED(r) && g_params) {
         NVSDK_NGX_Parameter_GetI(g_params, NVSDK_NGX_Parameter_FrameGeneration_Available, &ok);
@@ -121,4 +150,14 @@ bool Init(ID3D12Device* dev, ID3D12CommandQueue* q, char* why, size_t n, FgWhy* 
 }
 } // namespace
 
-const FgMaker kMakeDlss = { "DLSS-FG", Init, Make, Release };
+bool FgDlss_Kept() { return g_feature != nullptr; }
+void FgDlss_Forget()
+{
+    if (!g_feature) return;
+    FgShow_Drain();                              // before the lock: that can take a frame
+    [[maybe_unused]] const double mb = VideoMb();
+    { NgxGuard g; ReleaseFeature(); }
+    LogDev("frame generation: DLSS-FG let go of, %.0f MB", mb - VideoMb());
+}
+
+const FgMaker kMakeDlss = { "DLSS-FG", Init, Make, Prepare, Release };

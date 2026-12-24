@@ -317,16 +317,17 @@ static void ReleaseOutput()
     g_texOW = g_texOH = 0;
 }
 
+static UINT g_refused[4];                            // the last size that fits none: asking takes a context of its own, so once, not in every frame
 void Xess_ReleaseFeature()
 {
-    if (g_state != kReady) return;
+    if (g_state == kNotTried) return;                // after a failure there is memory to give back, too
     DestroyContext();
     WaitIdle();
     SafeRelease(g_depthRtv);
     ReleaseShared(g_color); ReleaseShared(g_depth); ReleaseShared(g_mv);
     ReleaseOutput();
-    g_texRW = g_texRH = g_mvW = g_mvH = 0;
-    snprintf(g_status, sizeof(g_status), "XeSS: ready (idle)");
+    g_texRW = g_texRH = g_mvW = g_mvH = 0; memset(g_refused, 0, sizeof(g_refused));
+    if (g_state == kReady) snprintf(g_status, sizeof(g_status), "XeSS: ready (idle)");
 }
 
 // Created by D3D11 as an NT-handle shared texture and opened by D3D12 (see fsr.cpp MakeShared for why this direction).
@@ -438,7 +439,7 @@ bool Xess_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
         imm->OMSetRenderTargets(0, nullptr, nullptr);
         if (g_depthReversed < 0) DetectDepthDirection(imm, rw, rh);
         g_cap.rw = rw; g_cap.rh = rh; g_cap.renderW = in.renderW; g_cap.renderH = in.renderH;
-        g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset = in.reset;
+        g_cap.jx = in.jitterX; g_cap.jy = in.jitterY; g_cap.reset |= in.reset; // stays until a frame with it was upscaled
         g_cap.valid = true;
         return true;
     });
@@ -460,10 +461,10 @@ static const char* QualityName(int q)
 
 // The quality setting whose allowed input range contains the render size, closest to its optimal input size.
 // Asked on a temporary context: the answers do not depend on initialisation.
-static int PickQuality(UINT rw, UINT rh, UINT ow, UINT oh)
+static int PickQuality(UINT rw, UINT rh, UINT ow, UINT oh) // -1: none fits, -2: could not ask
 {
     xess_context_handle_t c = nullptr;
-    if (pCreate(g_d12, &c) != XESS_RESULT_SUCCESS || !c) return -1;
+    if (pCreate(g_d12, &c) != XESS_RESULT_SUCCESS || !c) return -2;
     const xess_2d_t out{ ow, oh };
     int best = -1; double bestD = 1e30;
     for (int q = XESS_QUALITY_SETTING_ULTRA_PERFORMANCE; q <= XESS_QUALITY_SETTING_AA; ++q) {
@@ -555,10 +556,16 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     // quality setting: re-chosen when the render size changes and the current one does not allow it
     int quality = g_key.quality;
     if (!g_ctx || g_keyRW != g_cap.renderW || g_keyRH != g_cap.renderH || g_key.ow != ow || g_key.oh != oh) {
-        quality = PickQuality(g_cap.renderW, g_cap.renderH, ow, oh);
+        const UINT size[4] = { g_cap.renderW, g_cap.renderH, ow, oh };
+        const bool known = memcmp(g_refused, size, sizeof(size)) == 0; static int logs = 0;
+        quality = known ? -1 : PickQuality(g_cap.renderW, g_cap.renderH, ow, oh);
+        if (quality == -2) {                         // no video memory left for a moment, say
+            if (logs++ < 10) Log("XeSS: no context to ask for the quality ranges - frame left to the game's TAA");
+            snprintf(g_status, sizeof(g_status), "XeSS: context creation failed"); return false;
+        }
         if (quality < 0) {
-            static int logs = 0;
-            if (logs++ < 10) Log("XeSS: render size %ux%u is outside every XeSS quality range for %ux%u - frame left to the game's TAA", g_cap.renderW, g_cap.renderH, ow, oh);
+            memcpy(g_refused, size, sizeof(size));
+            if (!known && logs++ < 10) Log("XeSS: render size %ux%u is outside every XeSS quality range for %ux%u - frame left to the game's TAA", g_cap.renderW, g_cap.renderH, ow, oh);
             snprintf(g_status, sizeof(g_status), "XeSS: render scale not supported by XeSS at this resolution - pick another mode");
             return false;
         }
@@ -600,15 +607,13 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     // skipped: the game's own anti-aliasing shows for that frame and the history restarts on the next one.
     const auto nearEdge = [](float& v) { if (v > 0.5f && v < 0.52f) v = 0.5f; else if (v < -0.5f && v > -0.52f) v = -0.5f; };
     nearEdge(jx); nearEdge(jy);
-    static bool resetNext = false;
     if (fabsf(jx) > 0.5f || fabsf(jy) > 0.5f) {
         static int n = 0;
         if (n++ < 20) Log("XeSS: jitter (%.3f, %.3f) px is outside +-0.5 at %ux%u - frame skipped", jx, jy, g_cap.renderW, g_cap.renderH);
-        resetNext = true;
+        g_cap.reset = true;
         return false;
     }
-    const bool reset = g_cap.reset || resetNext;
-    resetNext = false;
+    const bool reset = g_cap.reset;
     g_alloc[g_allocIdx]->Reset();
     g_cl->Reset(g_alloc[g_allocIdx], nullptr);
     if (g_tsHeap) g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_allocIdx * 2);
@@ -664,6 +669,7 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
 
     if (g_nEval++ < 3 || reset)
         Log("XeSS: evaluate #%llu %ux%u -> %ux%u jitter (%.3f, %.3f) reset %d", g_nEval, g_cap.renderW, g_cap.renderH, ow, oh, jx, jy, (int)reset);
+    g_cap.reset = false;
     snprintf(g_status, sizeof(g_status), "XeSS active: %u x %u -> %u x %u (XeSS %s, %s%s%s)", g_cap.renderW, g_cap.renderH, ow, oh, g_version,
              QualityName(g_key.quality), sharpened ? ", sharpened" : "", reversed ? ", reversed depth" : "");
     return true;

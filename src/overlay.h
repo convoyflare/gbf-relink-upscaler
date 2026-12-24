@@ -79,6 +79,7 @@ int    Overlay_FramesShown();                   // frames shown per game frame: 
 bool   Overlay_SkipGamePasses();                // [upscaler] skip_game_passes
 void   Overlay_OwnSwapChains(bool on);          // this thread makes swapchains for frame generation now: the creation hooks leave them alone
 void   Overlay_PassThroughThread();             // this thread presents for frame generation: the Present hooks do nothing on it
+double Overlay_RefreshHz();                      // of the screen the game's window is on
 int    Overlay_FpsLimit();                      // frame rate limit, 0 = off
 int    Overlay_ReflexMode();                    // ReflexMode (latency.h)
 bool   Overlay_AntiLag2();                      // AMD Anti-Lag 2 on

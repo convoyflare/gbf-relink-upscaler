@@ -69,16 +69,27 @@ bool MakeContext(const Key& k, char* why, size_t n)
     return true;
 }
 
-bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color, ID3D12Resource* out, bool* reset, char* why, size_t n)
+Key KeyFor(const FgFrame& f, const FgCamera& c)
 {
-    FgCamera c; FgShow_Camera(f, *reset, &c);
     uint32_t flags = (c.reversed ? FFX_FRAMEGENERATION_ENABLE_DEPTH_INVERTED : 0) | (c.known && c.zFar > 9e5f ? FFX_FRAMEGENERATION_ENABLE_DEPTH_INFINITE : 0);
     if (g_ctx && !c.known && f.depthReversed < 0) flags = g_key.flags; // a frame without a camera says nothing about the depth
 #ifdef RELINK_DEV
     static const bool check = [] { wchar_t ev[4]; return DevEnv(L"RELINK_TEST_FG_LOG", ev, 4) && ev[0] == L'1'; }();
     if (check) flags |= FFX_FRAMEGENERATION_ENABLE_DEBUG_CHECKING;
 #endif
-    const Key k{ f.w, f.h, f.maxW, f.maxH, flags }; // any render size up to the largest one: no new generator for automatic resolution
+    return Key{ f.w, f.h, f.maxW, f.maxH, flags }; // any render size up to the largest one: no new generator for automatic resolution
+}
+
+bool Prepare(const FgFrame& f, char* why, size_t n)
+{
+    FgCamera c; FgShow_Camera(f, true, &c);
+    return MakeContext(KeyFor(f, c), why, n);
+}
+
+bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color, ID3D12Resource* out, bool* reset, char* why, size_t n)
+{
+    FgCamera c; FgShow_Camera(f, *reset, &c);
+    const Key k = KeyFor(f, c);
     if (!g_ctx || !(k == g_key)) { if (!MakeContext(k, why, n)) return false; *reset = true; }
     ++g_frame;
     const FfxApiRect2D whole{ 0, 0, (int32_t)f.w, (int32_t)f.h };
@@ -139,4 +150,4 @@ bool Init(ID3D12Device* dev, ID3D12CommandQueue*, char* why, size_t n, FgWhy* pl
 }
 } // namespace
 
-const FgMaker kMakeFsr = { "FSR-FG", Init, Make, Release };
+const FgMaker kMakeFsr = { "FSR-FG", Init, Make, Prepare, Release };

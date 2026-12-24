@@ -219,7 +219,10 @@ void StepTrace_Add(int b, long long t)
 
 void StepTrace_Last(StepFrame* f) { *f = g_lastRec; }
 
-void StepTrace_Mark(const char* what) { strncpy_s(g_pend, what, _TRUNCATE); g_smN = 0; g_stkLogs = 0; g_texLogs = 0; g_nSlow = 0;
+void StepTrace_Mark(const char* what) {
+    // RELINK_TEST_STEPTRACE=0: no trace of size changes. Writing it down stops the game for 0.1 to 0.2 s about a second after each one.
+    static const bool off = [] { wchar_t ev[4]; return DevEnv(L"RELINK_TEST_STEPTRACE", ev, 4) && ev[0] == L'0'; }(); if (off) return;
+    strncpy_s(g_pend, what, _TRUNCATE); g_smN = 0; g_stkLogs = 0; g_texLogs = 0; g_nSlow = 0;
     g_smOn = g_sm != nullptr; g_marked = true; }
 
 void StepTrace_Frame()
@@ -229,7 +232,7 @@ void StepTrace_Frame()
     if (!g_sm) { g_sm = (Sample*)VirtualAlloc(nullptr, sizeof(Sample) * kSmMax, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); if (HANDLE t = CreateThread(nullptr, 0, SamplerThread, nullptr, 0, nullptr)) CloseHandle(t); }
     g_tidPresent = GetCurrentThreadId();
     {   // test switch: a made-up change every 60 presents (the fake game has no engine render size to change)
-        static int on = -1, fr = 0; wchar_t ev[4]; if (on < 0) on = DevEnv(L"RELINK_TEST_STEPTRACE", ev, 4) ? 1 : 0;
+        static int on = -1, fr = 0; wchar_t ev[4]; if (on < 0) on = DevEnv(L"RELINK_TEST_STEPTRACE", ev, 4) && ev[0] != L'0' ? 1 : 0;
         if (on && ++fr % 60 == 0 && fr <= 180) StepTrace_Mark("test");
     }
     Rec r{};
@@ -268,5 +271,49 @@ void StepTrace_Frame()
     }
     if (worst > 14) LogSamples(g_recT[wi - 1], g_recT[wi]);
     g_have = 0; g_on = false;
+}
+
+// ---------------------------------------------------------------- the order of things in a frame
+namespace {
+struct Ev { long long t; DWORD tid; const char* what; };
+Ev g_ev[60000]; std::atomic<int> g_nEv{ 0 }; std::atomic<bool> g_evOn{ false }; HANDLE g_latency = nullptr;
+DWORD WINAPI H_Wait1(HANDLE h, DWORD ms); DWORD WINAPI H_Wait2(HANDLE h, DWORD ms, BOOL a); DWORD WINAPI H_WaitN(DWORD n, const HANDLE* h, BOOL all, DWORD ms, BOOL a);
+IatHook g_wait[] = { { "kernel32.dll", "WaitForSingleObject", (void*)&H_Wait1 }, { "kernel32.dll", "WaitForSingleObjectEx", (void*)&H_Wait2 }, { "kernel32.dll", "WaitForMultipleObjectsEx", (void*)&H_WaitN } };
+bool IsLatency(HANDLE h)
+{
+    static const auto same = (BOOL(WINAPI*)(HANDLE, HANDLE))GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "CompareObjectHandles");
+    return g_evOn && g_latency && same && same(h, g_latency);
+}
+DWORD WINAPI H_Wait1(HANDLE h, DWORD ms) { const bool l = IsLatency(h); if (l) StepTrace_Event("latency wait >"); const DWORD r = ((decltype(&WaitForSingleObject))g_wait[0].orig)(h, ms); if (l) StepTrace_Event(r == WAIT_OBJECT_0 ? "latency wait <" : "latency wait < (timeout)"); return r; }
+DWORD WINAPI H_Wait2(HANDLE h, DWORD ms, BOOL a) { const bool l = IsLatency(h); if (l) StepTrace_Event("latency wait >"); const DWORD r = ((decltype(&WaitForSingleObjectEx))g_wait[1].orig)(h, ms, a); if (l) StepTrace_Event(r == WAIT_OBJECT_0 ? "latency wait <" : "latency wait < (timeout)"); return r; }
+DWORD WINAPI H_WaitN(DWORD n, const HANDLE* h, BOOL all, DWORD ms, BOOL a) { bool l = false; for (DWORD i = 0; i < n && g_evOn; ++i) l |= IsLatency(h[i]); if (l) StepTrace_Event("latency wait >"); const DWORD r = ((decltype(&WaitForMultipleObjectsEx))g_wait[2].orig)(n, h, all, ms, a); if (l) StepTrace_Event("latency wait <"); return r; }
+}
+void StepTrace_WaitHooks(IDXGISwapChain* sc)
+{
+    static const int at = [] { wchar_t v[16]; return DevEnv(L"RELINK_TEST_EVENTS", v, 16) ? _wtoi(v) : 0; }(); static int n = 0;
+    if (!at) return;
+    if (++n == at) {
+        for (IatHook& h : g_wait) PatchExeIat(h);
+        IDXGISwapChain2* s2 = nullptr; if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain2), (void**)&s2))) { g_latency = s2->GetFrameLatencyWaitableObject(); s2->Release(); }
+        DXGI_SWAP_CHAIN_DESC d{}; sc->GetDesc(&d);
+        Log("frame events: recording 40 frames; Present on thread %lu, the window's thread %lu, latency object %p", GetCurrentThreadId(), GetWindowThreadProcessId(d.OutputWindow, nullptr), g_latency);
+        g_evOn = true;
+    }
+    if (n == at + 40) {
+        g_evOn = false;
+        wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); if (wchar_t* s = wcsrchr(p, L'\\')) *s = 0;
+        wcscat_s(p, L"\\relink_dumps"); CreateDirectoryW(p, nullptr); wcscat_s(p, L"\\frame_events.csv");
+        FILE* f = nullptr; LARGE_INTEGER q; QueryPerformanceFrequency(&q); const int c = g_nEv < (int)_countof(g_ev) ? g_nEv.load() : (int)_countof(g_ev);
+        if (_wfopen_s(&f, p, L"w") == 0 && f) { fprintf(f, "ms,thread,what\n"); for (int i = 0; i < c; ++i) fprintf(f, "%.3f,%lu,%s\n", (g_ev[i].t - g_ev[0].t) * 1000.0 / q.QuadPart, g_ev[i].tid, g_ev[i].what); fclose(f); }
+        Log("frame events: %d recorded", c);
+    }
+}
+void StepTrace_Event(const char* what)
+{
+    if (!g_evOn.load(std::memory_order_relaxed)) return;
+    static thread_local const char* last = nullptr; static thread_local int same = 0; // the same thing again and again: its first ones
+    if (last == what) { if (++same > 2) return; } else { last = what; same = 0; }
+    const int i = g_nEv++; if (i >= (int)_countof(g_ev)) return;
+    LARGE_INTEGER t; QueryPerformanceCounter(&t); g_ev[i] = { t.QuadPart, GetCurrentThreadId(), what };
 }
 #endif

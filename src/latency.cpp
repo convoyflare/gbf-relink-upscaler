@@ -24,6 +24,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "latency.h"
 #include "overlay.h"
+#include "steptrace.h"
 #include <d3d11.h>
 #include <cstdio>
 #include <cstdint>
@@ -192,6 +193,7 @@ static void Mark(uint32_t type)
 
 void Latency_OnInputRead()
 {
+    StepTrace_Event("input read");
     if (g_mkDev.load(std::memory_order_relaxed) && g_mkPhase.load() == 1 && !g_mkInputSent.exchange(true)) Mark(kMkInput);
 }
 
