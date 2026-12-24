@@ -5,7 +5,7 @@ NVIDIA DLSS, AMD FSR and Intel XeSS upscaling for Granblue Fantasy: Relink, repl
 | | |
 |---|---|
 | **Game** | Granblue Fantasy: Relink (Steam, build 26700131) |
-| **Mod version** | 22.0 |
+| **Mod version** | 23.0 |
 | **Status** | Released. Updates are not guaranteed |
 | **Author** | convoyflare |
 | **Download** | [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909) or [GitHub Releases](https://github.com/convoyflare/gbf-relink-upscaler/releases/latest) |
@@ -14,13 +14,13 @@ NVIDIA DLSS, AMD FSR and Intel XeSS upscaling for Granblue Fantasy: Relink, repl
 
 ## Overview
 
-The game draws at a lower resolution, and DLSS, FSR or XeSS rebuilds a sharp, full-size picture from it: higher frame rates at similar or better image quality. How much you gain depends on your graphics card and the scene.
+The game draws fewer pixels, and DLSS, FSR or XeSS rebuilds a sharp, full-size picture from them: more frames per second at similar or better image quality. How much you gain depends on your graphics card and the scene.
 
-- **Easy to install:** copy 5 files and start the game. The mod picks the right upscaler for your graphics card by itself.
+- **Easy to install:** copy 9 files and start the game. The mod picks the right upscaler for your graphics card by itself.
 - **Easy to remove:** delete those files. The game's own files are never changed.
 - **See the difference:** on the [comparison page](https://convoyflare.github.io/gbf-relink-upscaler-compare/), pick any two settings and drag the divider.
 
-For technical readers: the mod is a `dinput8.dll` that hooks the game's DirectX 11 renderer and replaces its TAA pass. The details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+**More to read:** [full guide](INSTALL.md) (every option explained) · [numbers and technical details](docs/DETAILS.md) (for the curious)
 
 ## Versions and features
 
@@ -34,55 +34,52 @@ For technical readers: the mod is a `dinput8.dll` that hooks the game's DirectX 
 | **NVIDIA RTX** (20 series or newer) | DLSS | ✅ Tested on an RTX 5070 Ti. Other RTX cards: not tested |
 | **NVIDIA GTX** | FSR 3.1 | 🧪 Experimental |
 | **AMD Radeon** | FSR 4 on the cards AMD supports it on, otherwise FSR 3.1 | 🧪 Experimental |
-| **Intel Arc** | FSR 3.1 | 🧪 Experimental |
-| **Steam Deck / Linux** | FSR 3.1 (the mod's own copy) | 🧪 Experimental, never tried there |
+| **Intel Arc** | FSR 3.1, or XeSS if you choose it in the menu | 🧪 Experimental |
+| **Steam Deck / Linux** | FSR 3.1 | 🧪 Experimental, never tried there |
 
-On Windows you can also choose XeSS in the menu if your card supports it. If the upscaler can't run on your PC, the game keeps its own picture and the menu says so.
+If the upscaler can't run on your PC, the game keeps its own picture and the menu says so.
 
 ### What can it do?
 
 | Feature | In plain words | Status |
 |---|---|---|
-| **DLSS** | More frames per second at a similar picture. You can choose between three AI models, each in two variants | ✅ Tested |
-| **FSR 3.1** and **XeSS** | More frames per second at a similar picture, also for cards without DLSS | ✅ Tested on my NVIDIA card<br>🧪 Experimental on AMD and Intel |
+| **DLSS** | More frames per second at a similar picture, with a choice of AI models | ✅ Tested |
+| **FSR 3.1** and **XeSS** | The same, also for cards without DLSS | ✅ Tested on my NVIDIA card<br>🧪 Experimental on AMD and Intel |
 | **FSR 4** | AMD's newest upscaler, for newer Radeon cards | 🧪 Never seen running |
-| **Automatic resolution** | Lowers the resolution by itself when the game gets slow (DLSS and FSR) | 🧪 Experimental |
-| **Frame generation** (extra download) | Adds a picture between every two the game draws. Looks smoother, but your buttons react slightly later (about 10 ms in a test program) | 🧪 Experimental |
+| **Automatic resolution** | Lowers the resolution by itself when the game gets slow, and raises it again | 🧪 Experimental |
+| **Frame generation** | Adds a picture between every two the game draws. Looks smoother, but your buttons react slightly later. You can switch it on and off while you play | 🧪 Experimental |
 | **Sharpening** | A crisper picture | ✅ Tested with DLSS |
 | **16x texture filtering** | Sharper floors and walls | ✅ Tested |
-| **Frame rate limit** | Stops the frame rate from going above a number you choose | ✅ Tested |
-| **NVIDIA Reflex** | Less delay between pressing a button and seeing it | ✅ Tested, but the delay was not measured |
+| **Frame rate limit** | Never more frames per second than you choose | ✅ Tested |
+| **NVIDIA Reflex** | Less delay between pressing a button and seeing it | ✅ Tested |
 | **AMD Anti-Lag 2** | The same for a Radeon RX 5000 or newer | 🧪 Never seen running |
 | **Menu** (Insert key) | Change the settings while you play, with help next to almost every option | ✅ Tested |
-| **Menu languages** | The ten languages the game has | All except English are machine translated, not checked by native speakers |
-| **Screenshots** (F8 key) | Saves the same view with each upscaler, to compare | ✅ Tested |
+| **Menu languages** | The ten languages the game has | Machine translated, except English |
+| **Comparison screenshots** | Saves the same view with each upscaler. Choose a key for it in the menu | ✅ Tested |
 
 **Tested together with:** ReShade, NVIDIA Smooth Motion, Lossless Scaling, MSI Afterburner with RivaTuner, the Steam overlay and Ultimate ASI Loader. Any other mod or tool is not tested.
 
-The full guide has the [exact test list](INSTALL.md#what-was-tested). Some tests were done with earlier versions of the mod and not repeated with v22.0.
+Some tests were done with earlier versions of the mod and not repeated with v23.0. Here is the [exact test list](docs/DETAILS.md#what-was-tested).
 
 ## Requirements
 
 - Granblue Fantasy: Relink on Steam, build 26700131
 - Windows 10 or 11 (tested on Windows 11 only), or Linux / Steam Deck through Proton (not tested)
 - **DLSS:** an NVIDIA RTX 20-series card or newer, with a recent driver
-- **FSR:** practically every desktop card since 2015, and the Steam Deck (DirectX 11). AMD's official FSR, which includes FSR 4, needs a DirectX 12 card; where it can't run, the mod uses its own copy of FSR 3.1
-- **XeSS:** Windows and most graphics cards of the last few years (exactly: DirectX 12, Shader Model 6.4 and DP4a), plus the Microsoft Visual C++ 2015-2022 Redistributable (x64). Most PCs already have it; if it's missing, the menu says so
-- **Frame generation:** see the [full guide](INSTALL.md#frame-generation-optional-experimental)
+- **FSR:** practically every desktop card since 2015, and the Steam Deck
+- **XeSS:** Windows and most graphics cards of the last few years
+- **Frame generation:** Windows. NVIDIA's needs a GeForce RTX 40 or newer. [What else it needs](INSTALL.md#frame-generation-optional-experimental)
+
+If one of them can't run on your PC, the menu says why.
 
 ## Installation
 
 1. In Steam, right-click Granblue Fantasy: Relink > **Manage > Browse local files**.
-2. Copy these 5 files into that folder, next to `granblue_fantasy_relink.exe`:
-   - `dinput8.dll`
-   - `nvngx_dlss.dll`
-   - `amd_fidelityfx_loader_dx12.dll`
-   - `amd_fidelityfx_upscaler_dx12.dll`
-   - `libxess.dll`
+2. Copy the 9 DLL files from the download into that folder, next to `granblue_fantasy_relink.exe`.
 3. Start the game. The upscaler is already on.
 4. Press **Insert** to open the menu.
 
-**Frame generation (optional):** a separate download with 2 more files. [How to add it](INSTALL.md#frame-generation-optional-experimental)
+**Updating:** copy all 9 files again and let Windows replace the old ones. Your settings are kept.
 
 **Steam Deck / Linux:** add `WINEDLLOVERRIDES="dinput8=n,b" %command%` to the game's launch options. For DLSS on an NVIDIA card, also add `PROTON_ENABLE_NVAPI=1` before `%command%`. Not tested.
 
@@ -90,27 +87,35 @@ The full guide has the [exact test list](INSTALL.md#what-was-tested). Some tests
 
 ## Uninstallation
 
-Delete the 5 files above (and `libxess_fg.dll` and `libxell.dll` if you added them), plus everything whose name starts with `relink_hook`. The folder `relink_shots` holds your comparison screenshots, if you took any.
+Delete these 9 files, plus everything whose name starts with `relink_hook`:
+
+`dinput8.dll`, `nvngx_dlss.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`, `libxess.dll`, `libxess_fg.dll`, `libxell.dll`
+
+The folder `relink_shots` holds your comparison screenshots, if you took any.
 
 ## Compatibility and known limitations
 
 - **Tested on:** one PC with Windows 11, an NVIDIA GeForce RTX 5070 Ti and a 4K screen. Anything not listed as tested is untested, and so are other screen sizes (1440p, ultrawide, larger than 4K).
 - **Conflicts with:** other upscaler or anti-aliasing mods (DLSS/FSR/XeSS swappers, TAA replacements).
-- **Game updates:** after some updates (when the game's `.exe` has changed), the upscaling switches itself off until the mod is updated. The game keeps working with its own picture, and the menu says "Game build not recognised". This was tested with a simulated update only.
-- **Online play:** it works in online co-op, but use it there at your own risk: Cygames hasn't published a policy on mods for this game. The mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. While the game runs, it redirects some of the game's graphics calls and changes some of its settings in memory (for example the render resolution).
-- **Frame generation:** turning it on or off needs a game restart.
+- **Game updates:** after some updates (when the game's `.exe` has changed), the upscaling switches itself off until the mod is updated. The game keeps working with its own picture. This was tested with a simulated update only.
+- **Online play:** it works in online co-op, but use it there at your own risk: Cygames hasn't published a policy on mods for this game. The mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. [What it does change](INSTALL.md#good-to-know)
+- **Frame generation:** can't be used together with ReShade. Not tested together with MSI Afterburner / RivaTuner or recording programs.
 
 ## Support
 
 This mod is provided as is. Fixes are made when time allows. Updates for future game patches are not guaranteed.
 
-Report problems on the [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909):
+Report problems [here on GitHub](https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose) or on the [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909):
 
 1. Remove your other mods and check that the problem still happens.
-2. In the game, press **Insert**, open the **Help** tab and press **Save a problem report**.
-3. Attach `relink_hook_report.txt` from the game folder. If the game doesn't start, attach `relink_hook.log` and `relink_hook.prev.log` instead. Say what you saw and when, and which other mods you use.
+2. In the game, press **Insert**, open the **Help** tab and press **Report on GitHub**. That saves a report and opens the right page. (For Nexus: **Save a problem report**.)
+3. Attach `relink_hook_report.txt` from the game folder and say what you saw and when.
 
-Reports without one of these files can't be looked into. GitHub issues are not monitored.
+If the game doesn't start, attach `relink_hook.log` and `relink_hook.prev.log` instead. **Reports without one of these files can't be looked into.**
+
+**You have an AMD or Intel card, a Steam Deck or Linux?** I can't really test these myself. [Tell me how it runs](https://github.com/convoyflare/gbf-relink-upscaler/issues/new?template=2-amd-intel-linux.yml), even when everything works.
+
+**You have an idea for a feature?** [Suggest it here](https://github.com/convoyflare/gbf-relink-upscaler/issues/new?template=3-idea.yml).
 
 ## How this was made
 
@@ -118,7 +123,12 @@ Reports without one of these files can't be looked into. GitHub issues are not m
 
 ## Building from source
 
-The build never reads or ships game files. You need Visual Studio 2022 (x64 C++ tools) and these SDKs in a folder named `sdk` next to this one:
+The build never reads or ships game files. You need Visual Studio 2022 (x64 C++ tools) and five free SDKs.
+
+<details>
+<summary>SDKs and steps</summary>
+
+Put these SDKs in a folder named `sdk` next to this one:
 
 | SDK | Folder |
 |---|---|
@@ -129,8 +139,10 @@ The build never reads or ships game files. You need Visual Studio 2022 (x64 C++ 
 | [AMD Anti-Lag 2 SDK](https://github.com/GPUOpen-LibrariesAndSDKs/AntiLag2-SDK) (commit 390aa4a) | `..\sdk\AntiLag2` |
 
 1. Run `build.cmd`. It writes `bin\dinput8.dll`.
-2. Run `test\run_test.cmd` to check it with a fake game, without the real one. After that, the other `test\run_*.cmd` scripts each test one part (some also use Python with NumPy).
-3. Optionally run `python tools\pack_release.py` (needs 7-Zip) to build the download packages.
+2. Run `test\run_test.cmd` to check it with a fake game, without the real one. After that, the other `test\run_*.cmd` scripts each test one part (some also use Python with NumPy or psutil).
+3. Optionally run `python tools\pack_release.py` (needs 7-Zip) to build the download package.
+
+</details>
 
 ## Repository layout
 
@@ -139,16 +151,18 @@ The build never reads or ships game files. You need Visual Studio 2022 (x64 C++ 
 | `src/` | The mod |
 | `test/` | A fake game and the test scripts |
 | `tools/` | Image tools, the translation tool and the release packer |
-| `dist/` | Text of the Nexus Mods page and the guide in the frame generation download |
+| `dist/` | Text of the Nexus Mods page |
 | `INSTALL.md` | Full player guide |
+| `docs/DETAILS.md` | Numbers, how it works, what was tested |
 | `docs/DEVELOPMENT.md` | Technical notes for every version |
+| `.github/ISSUE_TEMPLATE/` | The forms for problem reports |
 | `THIRD_PARTY_NOTICES.txt` | Licenses of the NVIDIA, AMD, Intel and Dear ImGui parts |
 
 ## License
 
 © 2026 convoyflare. The mod's own code is released under the [MIT License](LICENSE.txt): you may use, change and share it, **as long as the copyright notice and credit to convoyflare are kept**.
 
-The license covers only convoyflare's own work. The NVIDIA, AMD, Intel and Dear ImGui components stay under their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). In particular, `nvngx_dlss.dll` and NVIDIA's NGX library linked into `dinput8.dll` are under the NVIDIA RTX SDKs licence: they may only be redistributed inside an application or mod under NVIDIA's terms, and may not be placed under an open-source licence. Anyone redistributing a build of this mod must follow those terms too.
+The license covers only convoyflare's own work. The NVIDIA, AMD, Intel and Dear ImGui components stay under their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). In particular, `nvngx_dlss.dll`, `nvngx_dlssg.dll` and NVIDIA's NGX library linked into `dinput8.dll` are under the NVIDIA RTX SDKs licence: they may only be redistributed inside an application or mod under NVIDIA's terms, and may not be placed under an open-source licence. Anyone redistributing a build of this mod must follow those terms too.
 
 ## Credits
 

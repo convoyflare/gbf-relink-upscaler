@@ -8,21 +8,37 @@ rem   v20ini     an ini from v20 (no [menu] section): menu_key=insert is added, 
 rem   release    release build with menu_key=home (no test switches there; only the setting itself is checked)
 rem   graph      frame_graph=1: the frame-time graph is shown while playing (its CPU cost is logged), and the ini keeps it
 rem   esc        Esc closes the menu; the game does not see that press, but the next one
+rem   shotset    screenshot_key=f9: only F9 starts the comparison screenshots (default: no key, F8 does nothing)
+rem   shotold    the folder relink_shots is there from an older version: F8 stays the key, and the ini gets it
+rem   shotsame   the same key for the menu and the screenshots: the menu wins
+rem   report     Help tab: the problem report names the system, and "Report on GitHub" opens the right address (the browser
+rem              is replaced by a program that does nothing); reportbad: the browser cannot be opened
 rem   graphbl    frame_graph_corner=bottom_left is used and kept; graphbad: an unknown corner falls back to top_right
 rem Developer build cases also run the key-filter self-test (RELINK_TEST_KEYFILTER: the menu key is removed from
 rem DirectInput keyboard state / buffered data, other keys untouched) and simulate two presses of the menu key at
 rem presents 20 and 40 (RELINK_TEST_PRESS), which must open and then close the menu.
-rem Needs build.cmd and test\run_test.cmd run first.
+rem usage: run_menukey.cmd [1 | 2 | 3]   only a third of the cases; the three can run at the same time. Needs build.cmd and test\run_test.cmd run first.
 setlocal enabledelayedexpansion
 cd /d "%~dp0.."
 set ROOT=testrun_menukey
 set FAILS=0
 set RELINK_TEST_DINPUT=1
+set PART=%1
+if not "%PART%"=="" goto part%PART%
 
+:part1
+set RELINK_TEST_SHOTKEY=119
 call :case default dev "" "Insert (default)" "menu_key=insert"
+set RELINK_TEST_SHOTKEY=
+call :log default "screenshot key: off (default)"
+call :log default "test: key 119 pressed, the screenshot key is 0"
+call :ini default "screenshot_key=off"
+findstr /c:"comparison screenshots (" %ROOT%\default\relink_hook.log >nul && (echo   FAIL: F8 took screenshots although no key is set & set /a FAILS+=1)
 call :case home dev "menu_key=home" "Home" "menu_key=home"
 call :case two dev "menu_key=insert,home" "Insert or Home" "menu_key=insert,home"
-call :case bogus dev "menu_key=banana" "Insert" "menu_key=insert"
+call :case bogus dev "bogus" "Insert" "menu_key=insert"
+call :log bogus "screenshot_key: unknown key name 'mango', no key is used"
+call :ini bogus "screenshot_key=off"
 findstr /c:"unknown key name 'banana'" %ROOT%\bogus\relink_hook.log >nul || (echo   FAIL: bogus key name not logged & set /a FAILS+=1)
 call :case v20ini dev "v20" "Insert (default)" "menu_key=insert"
 findstr /b /c:"mode=fsr" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: v20 setting mode=fsr not kept & set /a FAILS+=1)
@@ -31,6 +47,9 @@ findstr /b /c:"frame_graph=0" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL
 findstr /b /c:"frame_graph_corner=top_right" %ROOT%\v20ini\relink_hook.ini >nul || (echo   FAIL: frame_graph_corner=top_right not added to a v20 ini & set /a FAILS+=1)
 findstr /c:"frame-time graph shown" %ROOT%\v20ini\relink_hook.log >nul && (echo   FAIL: frame-time graph shown although off & set /a FAILS+=1)
 call :case release rel "menu_key=home" "Home" "menu_key=home"
+if not "%PART%"=="" goto done
+
+:part2
 rem big: 200 %% menu text in high contrast on the 3840x2160 test window, opened half off the screen: it must be moved
 rem back so that it is whole on the screen
 set RELINK_TEST_OFFSCREEN=1
@@ -59,9 +78,51 @@ call :case graphbl dev "graphbl" "Insert (default)" "frame_graph_corner=bottom_l
 findstr /c:"frame-time graph shown while playing (bottom_left)" %ROOT%\graphbl\relink_hook.log >nul || (echo   FAIL: graph not in the bottom-left corner & set /a FAILS+=1)
 call :case graphbad dev "graphbad" "Insert (default)" "frame_graph_corner=top_right"
 findstr /c:"frame-time graph shown while playing (top_right)" %ROOT%\graphbad\relink_hook.log >nul || (echo   FAIL: unknown corner did not fall back to top right & set /a FAILS+=1)
+if not "%PART%"=="" goto done
+
+:part3
+rem the screenshot key: 120 = F9, 119 = F8, 36 = Home
+set RELINK_TEST_SHOTKEY=120
+call :case shotset dev "screenshot_key=f9" "Insert (default)" "screenshot_key=f9"
+call :log shotset "screenshot key: F9"
+call :log shotset "F9 -> comparison screenshots ("
+set RELINK_TEST_SHOTKEY=119
+call :case shotold dev "shotold" "Insert (default)" "screenshot_key=f8"
+call :log shotold "screenshot key: F8 (used before)"
+call :log shotold "F8 -> comparison screenshots ("
+set RELINK_TEST_SHOTKEY=36
+call :case shotsame dev "shotsame" "Home" "screenshot_key=home"
+call :log shotsame "screenshot key: Home, not used: it opens the menu"
+call :log shotsame "test: key 36 pressed, the screenshot key is 0"
+set RELINK_TEST_SHOTKEY=
+set RELINK_TEST_REPORT=30
+set RELINK_TEST_WEB=%SystemRoot%\System32\rundll32.exe
+rem the test programs may not start others, except here
+set RELINK_TEST_UPDATER=1
+call :case report dev "" "Insert (default)" "menu_key=insert"
+set RELINK_TEST_UPDATER=
+call :log report "report: opening https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose?gpu="
+findstr /r /c:"&system=Windows.201[01].20build" %ROOT%\report\relink_hook.log >nul || (echo   FAIL: the address lacks the system & set /a FAILS+=1)
+call :log report "report: browser opened"
+findstr /b /c:"system: Windows 1" %ROOT%\report\relink_hook_report.txt || (echo   FAIL: the report does not name the system & set /a FAILS+=1)
+set RELINK_TEST_WEB=%SystemRoot%\System32\not_there.exe
+call :case reportbad dev "" "Insert (default)" "menu_key=insert"
+call :log reportbad "report: browser NOT opened"
+set RELINK_TEST_WEB=
+set RELINK_TEST_REPORT=
+
+:done
 echo.
 if %FAILS%==0 (echo MENU KEY TESTS: ALL PASSED) else (echo MENU KEY TESTS: %FAILS% FAILED)
 exit /b %FAILS%
+
+rem :log <case> <text that its log must hold>    :ini <case> <start of a line that its ini must hold>
+:log
+findstr /c:%2 %ROOT%\%1\relink_hook.log || (echo   FAIL: %1: the log lacks %2 & set /a FAILS+=1)
+exit /b 0
+:ini
+findstr /b /c:%2 %ROOT%\%1\relink_hook.ini >nul || (echo   FAIL: %1: relink_hook.ini lacks %2 & set /a FAILS+=1)
+exit /b 0
 
 rem :case <name> <dev|rel> <ini content: "" none, "v20" a v20 ini, else one line under [menu]> <expected key label> <expected ini line>
 :case
@@ -94,6 +155,20 @@ if "%~3"=="v20" (
     echo [menu]
     echo frame_graph=1
     echo frame_graph_corner=bottom_left
+  )
+) else if "%~3"=="bogus" (
+  > %D%\relink_hook.ini (
+    echo [menu]
+    echo menu_key=banana
+    echo screenshot_key=mango
+  )
+) else if "%~3"=="shotold" (
+  mkdir %D%\relink_shots
+) else if "%~3"=="shotsame" (
+  > %D%\relink_hook.ini (
+    echo [menu]
+    echo menu_key=home
+    echo screenshot_key=home
   )
 ) else if "%~3"=="graphbad" (
   > %D%\relink_hook.ini (

@@ -1,5 +1,5 @@
 """Judges frame generation (see test\\run_fg.cmd, which builds fg_scene.exe and starts this).
-usage: fg_check.py <project folder> [self | on] [time] [heavy] [heavyon] [hitch] [cpuon] [cpuoff] [quality] [panel] [freeze] [life] [break] [switch] [cost] [release]
+usage: fg_check.py <project folder> [self | on] [time] [heavy] [heavyon] [reflex] [hitch] [cpuon] [cpuoff] [quality] [panel] [freeze] [life] [break] [switch] [cost] [release]
 self (default): generation stays off. Every measurement runs, and the judge is tested on itself: pictures made by a
      plain blend, a repeated picture, badly placed HUD text must be refused, a perfect one accepted.
 on:  the mod's generation (ini switch in RELINK_FG_INI) against off.
@@ -677,6 +677,12 @@ def trial(parts):
         seen = True; time_case('time_off', f'off, game at {CAP}', cap=CAP); time_case('time_on', f'on, game at {CAP}', True, cap=CAP); time_case('time_on120', 'on, game at 120, slowed by the mod', True, cap=120)
         time_case('time_on_heavy', 'on, heavy scene, no limit', True, cap=0, load=HEAVY, more=FG_NO_LIMIT)
     if 'heavyon' in parts: seen = True; time_case('time_on_heavy', 'on, heavy scene, no limit', True, cap=0, load=HEAVY, more=FG_NO_LIMIT)   # for tuning: only this one, no verdict
+    if 'reflex' in parts:                    # NVIDIA Reflex, no added pictures. The card is fully busy, so without Reflex frames wait in line for it
+        print('NVIDIA Reflex, card fully busy'); seen = True; r = {}
+        for v in ('off', 'on', 'boost', 'off again'): quiet(); r[v] = time_case('reflex_' + v.replace(' ', '_'), f'Reflex {v}, heavy scene, no limit', cap=0, load=HEAVY, more=(f'latency:reflex={v.split()[0]}',))[1]
+        if all(r.values()):
+            off = (r['off']['lag'] + r['off again']['lag']) / 2; ran = [v for v in ('on', 'boost') if 'driver status: low-latency on' in r[v]['log']]
+            timing_verdict([] if ran == ['on', 'boost'] else ['the driver did not confirm it'], True, 'input to picture: ' + ', '.join(f'{v} {r[v]["lag"]:.1f} ms ({r[v]["lag"] - off:+.1f})' for v in ('on', 'boost')) + f', off {off:.1f} ms')
     if 'hitch' in parts:                     # NVIDIA's and AMD's: the mod itself spaces the pictures. (Intel's does it on its own.)
         print('Single slow frames'); quiet(); j, on = time_case('time_on_hitch', 'on, every 40th frame 12 ms slower', True, cap=120, hitch=12, every=40, secs=12); h = after_hitch(j) if j and on else None; seen |= bool(on and on['added'] > 5)
         w = ['no result'] if not h else [f'{x}' for x, bad in ((f'{h["late"]:.1f} ms later than other frames', h['late'] > AFTER_SLOW), (f'{h["off"]:.1f} ms off their even spacing', h['off'] > h['off_else'] + 1.5)) if bad and KIND != 'xefg']
@@ -698,7 +704,7 @@ def trial(parts):
     return seen or not {'time', 'quality'} & set(parts)
 
 
-known = ('time', 'heavy', 'heavyon', 'hitch', 'cpuon', 'cpuoff', 'quick', 'quality', 'panel', 'freeze', 'life', 'break', 'switch', 'cost', 'release'); mode = 'on' if 'on' in ARGS else 'self'
+known = ('time', 'heavy', 'heavyon', 'reflex', 'hitch', 'cpuon', 'cpuoff', 'quick', 'quality', 'panel', 'freeze', 'life', 'break', 'switch', 'cost', 'release'); mode = 'on' if 'on' in ARGS else 'self'
 if [a for a in ARGS if a not in known + ('on', 'self')]: raise SystemExit(__doc__)
 parts = [a for a in ARGS if a in known] or list(known)
 seen = trial(parts) if mode == 'on' else (self_test(parts), True)[1]

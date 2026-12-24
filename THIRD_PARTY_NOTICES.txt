@@ -5,29 +5,21 @@ relink_hook (dinput8.dll) is an unofficial mod. It is not made, endorsed or supp
 It includes or is distributed with the third-party software listed below, each under its own licence.
 
   1. Dear ImGui                         compiled into dinput8.dll (in-game menu)
-  2. AMD FidelityFX SDK v2.4.0          amd_fidelityfx_loader_dx12.dll and amd_fidelityfx_upscaler_dx12.dll
-                                        (unmodified, signed by AMD); API headers compiled into dinput8.dll.
-                                        Only in the optional frame generation download:
-                                        amd_fidelityfx_framegeneration_dx12.dll (FSR frame generation), unmodified,
-                                        signed by AMD, with AMD's licence as
-                                        amd_fidelityfx_framegeneration_LICENSE.txt
+  2. AMD FidelityFX SDK v2.4.0          amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_upscaler_dx12.dll and
+                                        amd_fidelityfx_framegeneration_dx12.dll (FSR frame generation), all
+                                        unmodified and signed by AMD; API headers compiled into dinput8.dll
   3. AMD FidelityFX SDK v1.1.4          FSR 3.1.4 shader code compiled into dinput8.dll (built-in FSR); the
                                         DLSS sharpening shader follows its RCAS filter
-  4. NVIDIA DLSS (NVIDIA RTX SDKs)      nvngx_dlss.dll (unmodified, signed by NVIDIA); NGX SDK library linked
-                                        into dinput8.dll. The third-party software inside nvngx_dlss.dll is listed at
-                                        the end of section 4.
-                                        Only in the optional frame generation download: nvngx_dlssg.dll (DLSS Frame
-                                        Generation), unmodified, signed by NVIDIA, with NVIDIA's licence as
-                                        nvngx_dlssg_LICENSE.txt
+  4. NVIDIA DLSS (NVIDIA RTX SDKs)      nvngx_dlss.dll and nvngx_dlssg.dll (DLSS Frame Generation), both unmodified
+                                        and signed by NVIDIA; NGX SDK library linked into dinput8.dll. The
+                                        third-party software inside nvngx_dlss.dll is listed at the end of section 4
   5. AMD Anti-Lag 2 SDK                 ffx_antilag2_dx11.h compiled into dinput8.dll (Anti-Lag 2)
-  6. Intel XeSS SDK 3.0.2               libxess.dll (XeSS Super Resolution 2.0.2; unmodified, signed by Intel);
-                                        API headers compiled into dinput8.dll. The open-source components inside
-                                        libxess.dll and their notices are listed in libxess_third_party_programs.txt
-                                        (Intel's third-party-programs.txt, unchanged), shipped next to this file.
-                                        Only in the optional frame generation download: libxess_fg.dll (XeSS Frame
-                                        Generation 1.3.1) and libxell.dll (Xe Low Latency 1.3.2), unmodified, signed
-                                        by Intel, with Intel's licence and third-party list as libxess_fg_LICENSE.txt
-                                        and libxess_fg_third_party_programs.txt.
+  6. Intel XeSS SDK 3.0.2               libxess.dll (XeSS Super Resolution 2.0.2), libxess_fg.dll (XeSS Frame
+                                        Generation 1.3.1) and libxell.dll (Xe Low Latency 1.3.2), all unmodified and
+                                        signed by Intel; API headers compiled into dinput8.dll. Intel's licence is
+                                        also in libxess_LICENSE.txt. The open-source components inside these files and
+                                        their notices are listed in libxess_third_party_programs.txt (Intel's
+                                        third-party-programs.txt, unchanged). Both are shipped next to this file
 
 NVIDIA Reflex is used through the NVIDIA driver's own nvapi64.dll; no NVAPI SDK file is included. The interface
 IDs and structure layouts the mod uses follow NVIDIA's public NVAPI headers (github.com/NVIDIA/nvapi, MIT licence).
@@ -63,7 +55,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-2. AMD FidelityFX SDK v2.4.0 (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_upscaler_dx12.dll, the optional
+2. AMD FidelityFX SDK v2.4.0 (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_upscaler_dx12.dll,
    amd_fidelityfx_framegeneration_dx12.dll, and the API headers)
 ================================================================================
 
@@ -105,7 +97,7 @@ THE SOFTWARE.
 4. NVIDIA DLSS
 ================================================================================
 
-This mod uses NVIDIA DLSS. nvngx_dlss.dll, the optional nvngx_dlssg.dll and the NGX SDK library are NVIDIA
+This mod uses NVIDIA DLSS. nvngx_dlss.dll, nvngx_dlssg.dll and the NGX SDK library are NVIDIA
 software, distributed with the mod under the NVIDIA RTX SDKs licence below. By using them you agree not to
 reverse engineer, decompile or disassemble them, not to remove NVIDIA's notices, and not to distribute them
 separately from this mod. NVIDIA owns all rights in them.
@@ -434,7 +426,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-6. Intel XeSS SDK (libxess.dll, the optional libxess_fg.dll and libxell.dll, and the XeSS API headers)
+6. Intel XeSS SDK (libxess.dll, libxess_fg.dll, libxell.dll, and the XeSS API headers)
 ================================================================================
 
 Intel Simplified Software License (Version October 2022)

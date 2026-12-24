@@ -648,9 +648,9 @@ static void LogViewCost()
 // Recording-side order across the game's worker threads is not reliable (TUP can be recorded before its TAA draw,
 // on another context, in another list), but execution order on the immediate context is: so markers are placed
 // right AFTER the game's own draws (nothing is skipped) and resolved when the lists execute.
-enum { kMarkCapture = 1, kMarkRun = 2, kMarkSnap = 4, kMarkFg = 8 }; // Snap: game TAA mode, save the finished pre-HUD image (F8). Fg: game TAA mode, inputs for frame generation only
+enum { kMarkCapture = 1, kMarkRun = 2, kMarkSnap = 4, kMarkFg = 8 }; // Snap: game TAA mode, save the finished pre-HUD image (screenshots). Fg: game TAA mode, inputs for frame generation only
 static bool FgWithTaa() { return FrameGen_Active() || FrameGen_Starting(); } // no upscaler: frame generation takes the game's own picture (Off: the raw one)
-static std::atomic<bool> g_snapWant{ false };        // F8 wants a game-TAA image: place Snap markers after TAA / TUP
+static std::atomic<bool> g_snapWant{ false };        // a screenshot wants a game-TAA image: place Snap markers after TAA / TUP
 static void ImgOnSnap(ID3D11DeviceContext* imm, ID3D11Resource* out);
 // taa: the TAA output this draw writes (TAA) or reads (TUP), outW / outH: the output size; own: the cut before the marker
 // holds nothing but that one draw, so it can be left out. Only set with skip_game_passes.
@@ -866,7 +866,7 @@ static bool DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
             if (m.output) FrameGen_HudLess(imm, m.output); // drawn just before: the game's own finished picture
             --t_inDlss;
         }
-        if (m.kind & kMarkSnap) { MapNote("SNAPSHOT (game TAA image, F8)"); ImgOnSnap(imm, m.output); }
+        if (m.kind & kMarkSnap) { MapNote("SNAPSHOT (game TAA image)"); ImgOnSnap(imm, m.output); }
         return true;
     }
     const UpBackend* be = Backend();
@@ -1102,7 +1102,7 @@ static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11Shade
     }
     LeaveCriticalSection(&g_splitLock);
     out->Release();
-    if (!DlssActive() && !TaaCold()) { // F8 with the game's TAA: native size -> the TAA output is the finished image
+    if (!DlssActive() && !TaaCold()) { // a screenshot with the game's TAA: native size -> the TAA output is the finished image
         m.kind = ((m.kind & kMarkRun) && g_snapWant ? kMarkSnap : 0) | (FgWithTaa() ? kMarkFg : 0);
         if (!m.kind) { ReleaseMarker(m); return; }
         if (m.taa) { m.taa->Release(); m.taa = nullptr; } // nothing of the game's is left out here
@@ -1775,7 +1775,7 @@ static bool DumpRes(ID3D11DeviceContext* ctx, ID3D11Resource* res, const wchar_t
     tex->Release();
     return ok;
 }
-static bool g_imgShots = false;                     // F8 screenshots: relink_shots\, no input images / ring dumps
+static bool g_imgShots = false;                     // comparison screenshots: relink_shots\, no input images / ring dumps
 static void ImgRequest(const char* tag) { strcpy_s(g_imgTag, tag); g_imgState = 1; }
 static void ImgPath(wchar_t* p, size_t cap, const char* what)
 {
@@ -2594,6 +2594,7 @@ static volatile bool g_wrapped = false;
 static wchar_t g_wrapperName[96];
 static wchar_t g_underName[96];   // ReShade: the game's D3D11 goes through it, DLSS / FSR run on the real objects underneath
 bool Hook_D3DWrapped() { return g_wrapped; }
+bool Hook_D3DBetween() { return g_wrapped || g_underName[0]; }
 
 static int CountLoadedD3D11()
 {
@@ -3023,7 +3024,7 @@ void Hook_GetStatus(HookStatus* s)
     wcscpy_s(s->adapter, g_adapterName);
 }
 
-// ---------------------------------------------------------------- comparison screenshots (F8)
+// ---------------------------------------------------------------- comparison screenshots ([menu] screenshot_key)
 // Same view, no HUD, at the output resolution: the game's TAA at native resolution, the game's own upscaling at the
 // render scale of the menu's quality level, then DLSS and FSR at that level. Written to relink_shots\ as PNG.
 
@@ -3073,7 +3074,7 @@ static bool DdsToPng(const wchar_t* dds, const wchar_t* png)
     return ok;
 }
 
-static std::atomic<bool> g_seqBusy{ false };         // F8 or F9 running (one at a time)
+static std::atomic<bool> g_seqBusy{ false };         // screenshots or F9 running (one at a time)
 
 // Camera of the captures in g_abCam: true when they all match (moved < 0.05, turned < 0.5 deg).
 static bool ViewsMatch(int n, float* dmax, float* amax)
@@ -3092,7 +3093,7 @@ static bool ViewsMatch(int n, float* dmax, float* amax)
     return cams && *dmax < 0.05f && *amax < 0.5f;
 }
 
-// relink_shots\index.txt (F8, Shift+F8) or all__index.txt (Ctrl+F8): one line per image with what was really
+// relink_shots\index.txt (also with Shift) or all__index.txt (with Ctrl): one line per image with what was really
 // running when it was taken (engine sizes, the upscaler's own status line: model / preset, FSR version...), so
 // captions and comparison pages can be written from facts instead of from the file names
 static wchar_t g_shotIdx[MAX_PATH];
@@ -3116,20 +3117,25 @@ static void ShotsTick()
     auto apply = [](const Step& n) { Overlay_ForceExtras(n.sharp, n.mip, n.af); Overlay_ForceDlssPreset(n.preset); Overlay_ForceUpscaler(n.up, n.level, n.taaPct); };
     static const char* const kLvl[] = { "native", "quality", "balanced", "performance", "ultra_performance" };
     const ULONGLONG now = GetTickCount64();
-    bool k = (GetAsyncKeyState(VK_F8) & 0x8000) != 0 && GameInFront();
+    const char* key = "(test)"; const int vk = Overlay_ShotKey(&key);
+    bool k = vk && (GetAsyncKeyState(vk) & 0x8000) != 0 && GameInFront();
     static bool autoEvery = false;
-    { // test program: RELINK_HOOK_AUTOSHOTS=1 starts the F8 sequence once, after 40 TAA draws; =2 the Ctrl+F8 one
+    { // test program: RELINK_HOOK_AUTOSHOTS=1 starts the sequence once, after 40 TAA draws, =2 the one with Ctrl; RELINK_TEST_SHOTKEY=<virtual key> presses that key then
         static bool autoDone = false; wchar_t ev[8];
-        if (!autoDone && g_nTaa.load() >= 40) { autoDone = true; if (DevEnv(L"RELINK_HOOK_AUTOSHOTS", ev, 8) && (ev[0] == L'1' || ev[0] == L'2')) k = true, prev = false, autoEvery = ev[0] == L'2'; }
+        if (!autoDone && g_nTaa.load() >= 40) {
+            autoDone = true;
+            if (DevEnv(L"RELINK_HOOK_AUTOSHOTS", ev, 8) && (ev[0] == L'1' || ev[0] == L'2')) k = true, prev = false, autoEvery = ev[0] == L'2';
+            if (DevEnv(L"RELINK_TEST_SHOTKEY", ev, 8)) { k = vk && _wtoi(ev) == vk; prev = false; Log("test: key %d pressed, the screenshot key is %d", _wtoi(ev), vk); }
+        }
     }
     if (k && !prev && step < 0) {
-        if (g_seqBusy.exchange(true)) Log("F8: another capture sequence is running");
+        if (g_seqBusy.exchange(true)) Log("%s: another capture sequence is running", key);
         else {
-            // Shift+F8: the full set, every image with the same fixed extras (sharpening off, mip bias on, the game's
+            // with Shift: the full set, every image with the same fixed extras (sharpening off, mip bias on, the game's
             // filtering) plus one image per extra, so each pair differs in one thing only
             const bool full = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-            // Ctrl+F8: everything, for the comparison viewer: every level of the game's own upscaling, DLSS with each
-            // model preset, FSR and XeSS; extras fixed as in Shift+F8. Tags: all__<upscaler>__<level>__<render %>__<variant>
+            // with Ctrl: everything, for the comparison viewer: every level of the game's own upscaling, DLSS with each
+            // model preset, FSR and XeSS; extras fixed as with Shift. Tags: all__<upscaler>__<level>__<render %>__<variant>
             const bool every = autoEvery || (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0; autoEvery = false;
             const int L = Overlay_MenuQualityLevel();
             const int pct = (int)(Overlay_LevelScale(kUpDLSS, L) * 100.0 + 0.5);
@@ -3175,12 +3181,12 @@ static void ShotsTick()
               SYSTEMTIME st; GetLocalTime(&st); HookStatus hs{}; Hook_GetStatus(&hs);
               ShotIndex("relink_hook %s, %s, %04d-%02d-%02d %02d:%02d:%02d\nGPU: %ls\n"
                         "One line per image: file | what the game engine rendered | the upscaler's own status when the image was taken.\n",
-                        RELINK_VERSION, every ? "Ctrl+F8 (every upscaler, level and DLSS preset)" : full ? "Shift+F8" : "F8",
+                        RELINK_VERSION, every ? "every upscaler, level and DLSS preset" : full ? "every upscaler, sharpening, textures" : "every upscaler",
                         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, hs.adapter[0] ? hs.adapter : L"(not known yet)"); }
             apply(steps[0]);
-            if (every) Log("Ctrl+F8 -> every upscaler, level and DLSS preset (%d images, ~%d min): keep the camera still; "
-                           "the game's Photo Mode (Esc, then Tab) also freezes characters and effects", nSteps, (nSteps * 4 + 59) / 60);
-            else Log(full ? "Shift+F8 -> full comparison set (%d images, %s level, ~%d s): keep the camera still" : "F8 -> comparison screenshots (%d images, %s level, ~%d s): keep the camera still", nSteps, kLvl[L], nSteps * 4 + 2);
+            if (every) Log("Ctrl+%s -> every upscaler, level and DLSS preset (%d images, ~%d min): keep the camera still; "
+                           "the game's Photo Mode (Esc, then Tab) also freezes characters and effects", key, nSteps, (nSteps * 4 + 59) / 60);
+            else Log(full ? "Shift+%s -> full comparison set (%d images, %s level, ~%d s): keep the camera still" : "%s -> comparison screenshots (%d images, %s level, ~%d s): keep the camera still", key, nSteps, kLvl[L], nSteps * 4 + 2);
         }
     }
     prev = k;
@@ -3220,7 +3226,7 @@ static void ShotsTick()
         bool known = g_nAbCam >= 2;
         for (int c = 0; c < g_nAbCam; ++c) known &= g_abCam[c].cam;
         Log("comparison screenshots done: %d images in relink_shots\\ (upscaler back to the menu setting); %s (moved %.3f, turned %.2f deg)", done,
-            !known ? "camera position not known - not checked" : same ? "the views match - images comparable" : "CAMERA MOVED between images - press F8 again with the camera still", dm, am);
+            !known ? "camera position not known - not checked" : same ? "the views match - images comparable" : "CAMERA MOVED between images - take them again with the camera still", dm, am);
         ShotIndex("\n%d images. Camera: %s (moved %.3f, turned %.2f deg).", done,
                   !known ? "position not known, not checked" : same ? "the views match" : "MOVED between images", dm, am);
         if (const int drv = Dlss_DriverOverridePreset())

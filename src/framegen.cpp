@@ -1547,7 +1547,7 @@ void FgSwapChain::FollowOver(IDXGISwapChain* game, const DXGI_SWAP_CHAIN_DESC1& 
     char why[240] = ""; FgWhy plain = kFgError;
     ID3D11Device* d11 = nullptr;
     if (Hook_WineVersion()) plain = kFgProton, snprintf(why, sizeof(why), "not under Wine / Proton");
-    else if (Hook_D3DWrapped()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
+    else if (Hook_D3DBetween()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
     else if (FrameGen_FilesMissing(want)) plain = kFgFiles, snprintf(why, sizeof(why), "%s is not next to the mod", MissingFile(want));
     else if (SmoothMotionLoaded()) plain = kFgSmoothMotion, snprintf(why, sizeof(why), "NVIDIA Smooth Motion is on for this game");
     else if (m_desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || m_desc.SampleDesc.Count != 1) plain = kFgFormat, snprintf(why, sizeof(why), "back buffer format %d is not handled", (int)m_desc.Format);
@@ -1995,7 +1995,7 @@ static void ReadyEarly(IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1& d)
 {
     const FgKind kind = FrameGen_Kind() != kFgOff ? FrameGen_Kind() : (FgKind)g_last.load();
     RECT rc{}; GetClientRect(w, &rc);
-    if (kind == kFgOff || Hook_WineVersion() || Hook_D3DWrapped() || SmoothMotionLoaded() || d.Format != DXGI_FORMAT_R8G8B8A8_UNORM
+    if (kind == kFgOff || Hook_WineVersion() || Hook_D3DBetween() || SmoothMotionLoaded() || d.Format != DXGI_FORMAT_R8G8B8A8_UNORM
         || (d.Width ? d.Width : (UINT)rc.right) < 640 || (d.Height ? d.Height : (UINT)rc.bottom) < 360) return; // tools open a tiny window to find DXGI's functions
     ID3D11Device* d11 = nullptr;
     if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device), (void**)&d11))) return;
@@ -2020,7 +2020,7 @@ bool FrameGen_CreateSwapChain(FgCreateFn orig, IDXGIFactory2* f, IUnknown* dev, 
     bool tookWindow = false;                         // a swapchain may have been on the window
     ID3D11Device* d11 = nullptr; *out = nullptr;
     if (Hook_WineVersion()) plain = kFgProton, snprintf(why, sizeof(why), "not under Wine / Proton");
-    else if (Hook_D3DWrapped()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
+    else if (Hook_D3DBetween()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
     else if (SmoothMotionLoaded()) plain = kFgSmoothMotion, snprintf(why, sizeof(why), "NVIDIA Smooth Motion is on for this game");
     else if (FgSwapChain::s_alive) snprintf(why, sizeof(why), "only one swapchain at a time");
     else if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device), (void**)&d11))) snprintf(why, sizeof(why), "not a Direct3D 11 swapchain");
@@ -2057,7 +2057,7 @@ bool FrameGen_Present(IDXGISwapChain* game, UINT sync, UINT flags, HRESULT* hr)
         if (failed || (g_over = FgSwapChain::ForGame(game)) == nullptr) { failed = true; return false; }
         g_look = true;
         Log("frame generation: %s", FrameGen_Kind() == kFgOff ? "off, can be switched on in the menu; the game has its own swapchain" : "chosen; the game shows its own pictures until it is ready");
-        if (FrameGen_Kind() == kFgOff && !Hook_WineVersion() && !Hook_D3DWrapped()) { // used before: ready when it is switched on
+        if (FrameGen_Kind() == kFgOff && !Hook_WineVersion() && !Hook_D3DBetween()) { // used before: ready when it is switched on
             ID3D11Device* d = nullptr; char why[160] = "";
             if (SUCCEEDED(game->GetDevice(__uuidof(ID3D11Device), (void**)&d))) { if (InitGame(d, why, sizeof(why))) StartReady((FgKind)g_last.load()); d->Release(); }
         }

@@ -99,11 +99,6 @@ msgid "automatic"
 msgstr "automático"
 
 #. menu
-#, c-format, fuzzy
-msgid "automatic (%d fps)"
-msgstr "automático (%d fps)"
-
-#. menu
 #, fuzzy
 msgid ""
 "The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
@@ -438,7 +433,7 @@ msgid ""
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
 "Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
-"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"To see how they look on your screen, choose a screenshot key on the Menu / Language tab and press it together with Ctrl in the game: that saves a picture with every model.\n\n"
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "Cuál de los modelos de IA de DLSS de NVIDIA reconstruye la imagen.\n\n"
@@ -447,7 +442,7 @@ msgstr ""
 "Transformer: el modelo de NVIDIA para DLSS 4.\n"
 "Transformer 2: el modelo más nuevo de NVIDIA (DLSS 4.5). El que más tiempo de tarjeta gráfica consume.\n\n"
 "Medido en una RTX 5070 Ti, Calidad 1440p -> 4K: CNN unos 0.8 ms por fotograma, Transformer unos 1.5 ms, Transformer 2 entre unos 3 ms (preajuste M) y 4 ms (preajuste L). Las tarjetas más lentas tardan más.\n\n"
-"Para ver cómo quedan en tu pantalla, pulsa Ctrl+F8 en el juego: guarda una captura con cada modelo.\n\n"
+"Para ver cómo quedan en tu pantalla, elige una tecla de captura en la pestaña Menú / Language y púlsala junto con Ctrl en el juego: guarda una imagen con cada modelo.\n\n"
 "Si has configurado un \"DLSS Override\" en la aplicación de NVIDIA, el controlador usa ese ajuste en lugar de esta elección."
 
 #. menu
@@ -865,13 +860,18 @@ msgstr ""
 
 #. menu
 #, fuzzy
-msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
-msgstr "Necesita la descarga opcional Frame Generation: copia sus archivos junto a los demás archivos del mod y reinicia el juego."
+msgid "Its files are missing. Copy all DLL files from the mod's download next to the other files, then restart the game."
+msgstr "Faltan los archivos necesarios. Copia todos los archivos DLL de la descarga del mod junto a los demás archivos y reinicia el juego."
 
 #. menu
 #, fuzzy
 msgid "Limit for the game's own frames"
 msgstr "Límite de los fotogramas del propio juego"
+
+#. menu
+#, c-format, fuzzy
+msgid "automatic (%d fps)"
+msgstr "automático (%d fps)"
 
 #. menu
 #, fuzzy
@@ -1076,6 +1076,22 @@ msgid "The menu's colours. High contrast uses white text on black with yellow hi
 msgstr "Los colores del menú. Alto contraste usa texto blanco sobre negro con resaltados amarillos, para leer con más facilidad."
 
 #. menu
+#, fuzzy
+msgid "Screenshot key"
+msgstr "Tecla de captura"
+
+#. menu
+#, fuzzy
+msgid ""
+"Press this key in the game to save the same view once with each upscaler, as pictures in the folder relink_shots. That way you can compare them on your own screen. Keep the camera still until it is done (about 20 seconds).\n\n"
+"Together with Shift: also DLSS with sharpening, without the added texture detail and with 16x filtering. Together with Ctrl: every upscaler, quality level and DLSS model (45 pictures, about 3 minutes).\n\n"
+"Off by default, because other mods may use the same key."
+msgstr ""
+"Pulsa esta tecla en el juego para guardar la misma vista una vez con cada reescalador, como imágenes en la carpeta relink_shots. Así puedes compararlos en tu propia pantalla. No muevas la cámara hasta que termine (unos 20 segundos).\n\n"
+"Junto con Mayús (Shift): además, DLSS con nitidez, sin el detalle de texturas añadido y con filtrado 16x. Junto con Ctrl: todos los reescaladores, niveles de calidad y modelos de DLSS (45 imágenes, unos 3 minutos).\n\n"
+"Desactivada por defecto, porque otros mods pueden usar la misma tecla."
+
+#. menu
 #, c-format, fuzzy
 msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
 msgstr "Tecla del menú: %s. Para usar otra tecla, cambia menu_key en relink_hook.ini (consulta INSTALL.md)."
@@ -1092,6 +1108,11 @@ msgstr "¿Algún problema? Pulsa \"Guardar informe de problemas\" y adjunta reli
 
 #. menu
 #, fuzzy
+msgid "Hardly tested on AMD, Intel, Steam Deck and Linux so far. A report from you helps, even when everything works."
+msgstr "Apenas probado en AMD, Intel, Steam Deck y Linux hasta ahora. Un informe tuyo ayuda, aunque todo funcione."
+
+#. menu
+#, fuzzy
 msgid "Save a problem report"
 msgstr "Guardar informe de problemas"
 
@@ -1105,6 +1126,25 @@ msgstr ""
 "Crea relink_hook_report.txt en la carpeta del juego: el registro del mod de esta sesión y la anterior, tus ajustes del mod y tu tarjeta gráfica. Adjunta ese archivo cuando informes de un problema.\n\n"
 "Tu nombre de usuario de Windows y el nombre de tu equipo se eliminan de él.\n\n"
 "Si el juego se cerró por un error, vuelve a iniciarlo y guarda el informe entonces: incluye la sesión en la que falló."
+
+#. menu
+#, fuzzy
+msgid "Report on GitHub"
+msgstr "Informar en GitHub"
+
+#. menu
+#, fuzzy
+msgid ""
+"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
+"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
+msgstr ""
+"Guarda el informe y abre la página de GitHub del mod en tu navegador. Elige allí un formulario y añade relink_hook_report.txt desde la carpeta del juego. Tu tarjeta gráfica y tu sistema ya aparecen rellenados.\n\n"
+"El informe solo se envía cuando lo añades y envías el formulario. Necesitas una cuenta gratuita de GitHub."
+
+#. menu
+#, fuzzy
+msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
+msgstr "No se pudo abrir el navegador. La dirección es github.com/convoyflare/gbf-relink-upscaler/issues"
 
 #. menu
 #, fuzzy
@@ -1438,13 +1478,13 @@ msgstr "Ahora {1}% de tu resolución. Objetivo {2} fps ({3} ms); último: {4} ms
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
-msgstr "Ahora {1}% de tu resolución. Objetivo: {2} fps dibujados por el juego ({3} fps mostrados); último: {4} ms por fotograma, GPU {5} ms. {6}"
+msgid "Starting..."
+msgstr "Iniciando..."
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Starting..."
-msgstr "Iniciando..."
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "Ahora {1}% de tu resolución. Objetivo: {2} fps dibujados por el juego ({3} fps mostrados); último: {4} ms por fotograma, GPU {5} ms. {6}"
 
 #. status line; keep every {n}, any order
 #, fuzzy

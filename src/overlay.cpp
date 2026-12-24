@@ -36,6 +36,7 @@
 #include <intrin.h>
 #include <string>
 #include <share.h>
+#include <shellapi.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -74,6 +75,7 @@ struct Settings {
     int mipBias = 1;                // sharper texture mips when rendering below output resolution
     float mipBiasOffset = 0.0f;     // added to log2(render scale)
     char menuKey[64] = "insert";    // [menu] menu_key, canonical form ("insert", "home", "insert,home", ...)
+    int shotKey = -1;               // [menu] screenshot_key: kMenuKeyDefs index, -1 = off
     int menuTextPct = 100;          // [menu] text_size: 75..200 % of the normal menu size
     int menuTheme = 0;              // [menu] theme: kThemeKeys index
     char language[12] = "en";       // [menu] language: "en" or a code from the menu's Language list
@@ -114,6 +116,11 @@ static const MenuKeyDef kMenuKeyDefs[] = {
     { "f5", "F5", VK_F5, 0x3F }, { "f6", "F6", VK_F6, 0x40 }, { "f7", "F7", VK_F7, 0x41 }, { "f8", "F8", VK_F8, 0x42 },
     { "f9", "F9", VK_F9, 0x43 }, { "f10", "F10", VK_F10, 0x44 }, { "f11", "F11", VK_F11, 0x57 }, { "f12", "F12", VK_F12, 0x58 },
 };
+static const MenuKeyDef* FindKey(const char* name)
+{
+    for (const MenuKeyDef& d : kMenuKeyDefs) if (_stricmp(name, d.name) == 0) return &d;
+    return _stricmp(name, "ins") == 0 ? &kMenuKeyDefs[0] : _stricmp(name, "del") == 0 ? &kMenuKeyDefs[3] : nullptr;
+}
 static constexpr int kMaxMenuKeys = 3;
 static const MenuKeyDef* g_menuKeys[kMaxMenuKeys] = { &kMenuKeyDefs[0] };
 static volatile int g_nMenuKeys = 1;
@@ -142,10 +149,7 @@ static void SetMenuKeys(const char* spec, char* canon, size_t canonN)
     char buf[128]; strncpy_s(buf, spec ? spec : "", _TRUNCATE);
     char* ctx = nullptr;
     for (char* tok = strtok_s(buf, ",|+ \t", &ctx); tok; tok = strtok_s(nullptr, ",|+ \t", &ctx)) {
-        const MenuKeyDef* k = nullptr;
-        for (const MenuKeyDef& d : kMenuKeyDefs) if (_stricmp(tok, d.name) == 0) k = &d;
-        if (!k && (_stricmp(tok, "ins") == 0)) k = &kMenuKeyDefs[0];
-        if (!k && (_stricmp(tok, "del") == 0)) k = &kMenuKeyDefs[3];
+        const MenuKeyDef* k = FindKey(tok);
         if (!k) { Log("relink_hook.ini: [menu] menu_key: unknown key name '%s' ignored", tok); continue; }
         bool dup = false; for (int i = 0; i < n; ++i) dup |= keys[i] == k;
         if (dup) continue;
@@ -197,6 +201,13 @@ static bool IsMenuDik(DWORD dik)
 {
     for (int i = 0; i < g_nMenuKeys; ++i) if (g_menuKeys[i] && g_menuKeys[i]->dik == dik) return true;
     return false;
+}
+// The key for comparison screenshots: none while the menu opens with the same one.
+int Overlay_ShotKey(const char** label)
+{
+    const int i = g_applied.shotKey;
+    if (i < 0 || IsMenuVk(kMenuKeyDefs[i].vk)) return 0;
+    *label = kMenuKeyDefs[i].label; return kMenuKeyDefs[i].vk;
 }
 static bool MenuKeyDown() // our own GetAsyncKeyState import (not the hooked game import)
 {
@@ -279,6 +290,8 @@ static void SaveSettings()
         "; key that opens and closes the menu: insert | home | end | delete | pageup | pagedown | pause | scrolllock | f1 .. f12\n"
         "; Several keys: menu_key=insert,home. The menu key is hidden from the game. Takes effect at the next start.\n"
         "menu_key=%s\n"
+        "; key that saves the same view with each upscaler, to compare them: off | one of the key names above\n"
+        "screenshot_key=%s\n"
         "; menu text size in percent (75..200) and colours: dark | light | classic | high_contrast\n"
         "text_size=%d\n"
         "theme=%s\n"
@@ -320,7 +333,7 @@ static void SaveSettings()
         "; lowest and highest render scale automatic resolution may use, in percent (33..100)\n"
         "auto_min_percent=%d\n"
         "auto_max_percent=%d\n",
-        g_set.menuKey, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.language, g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.movingSharpPct, g_set.taaPct,
+        g_set.menuKey, g_set.shotKey < 0 ? "off" : kMenuKeyDefs[g_set.shotKey].name, g_set.menuTextPct, kThemeKeys[Clamp(g_set.menuTheme, 0, 3)], g_set.language, g_set.frameGraph ? 1 : 0, kCornerKeys[Clamp(g_set.frameGraphCorner, 0, 3)], kUpKeys[g_set.upscaler], kModeKeys[g_set.dlssMode], g_set.customPct, kPresetKeys[g_set.preset], g_set.dlssSharpPct, g_set.movingSharpPct, g_set.taaPct,
         g_set.mipBias, g_set.mipBiasOffset, g_set.af16, g_set.skipPasses, g_set.autoRes, g_set.autoTarget, g_set.autoMinPct, g_set.autoMaxPct);
     fprintf(f,
         "[fsr]\n"
@@ -365,7 +378,7 @@ static void SaveSettings()
     fprintf(f,
         "[framegen]\n"
         "; mode: off | xefg | dlssg | fsrfg   (EXPERIMENTAL: Intel XeSS / NVIDIA DLSS / AMD FSR frame generation, one added picture for each one the game draws)\n"
-        "; xefg needs libxess_fg.dll and libxell.dll (an extra download) next to the mod.\n"
+        "; xefg needs libxess_fg.dll and libxell.dll next to the mod.\n"
         "; dlssg needs nvngx_dlssg.dll next to the mod and a GeForce RTX 40 or newer.\n"
         "; fsrfg needs amd_fidelityfx_framegeneration_dx12.dll next to the mod.\n"
         "; The menu can switch it on and off while the game runs.\n"
@@ -430,6 +443,12 @@ void Overlay_Init()
         const bool haveKey = IniStr("menu", "menu_key", "", mk, sizeof(mk), path) > 0;
         SetMenuKeys(haveKey ? mk : "insert", g_set.menuKey, sizeof(g_set.menuKey));
         Log("menu key: %s%s", g_menuKeyLabel, haveKey ? "" : " (default)");
+        // Off until one is chosen, other mods use such keys too. Up to v22.0 it was always F8: who has used it keeps it.
+        const bool haveShot = IniStr("menu", "screenshot_key", "", v, sizeof(v), path) > 0;
+        if (!haveShot) { wchar_t shots[MAX_PATH]; swprintf_s(shots, L"%s\\relink_shots", g_dir); strcpy_s(v, GetFileAttributesW(shots) != INVALID_FILE_ATTRIBUTES ? "f8" : "off"); }
+        const MenuKeyDef* const shot = FindKey(v); g_set.shotKey = shot ? (int)(shot - kMenuKeyDefs) : -1;
+        if (!shot && _stricmp(v, "off") != 0) Log("relink_hook.ini: [menu] screenshot_key: unknown key name '%s', no key is used", v);
+        Log("screenshot key: %s%s%s", shot ? shot->label : "off", haveShot ? "" : shot ? " (used before)" : " (default)", shot && IsMenuVk(shot->vk) ? ", not used: it opens the menu" : "");
         g_set.menuTextPct = Clamp(IniInt("menu", "text_size", 100, path), 75, 200);
         IniStr("menu", "theme", "dark", v, sizeof(v), path);
         g_set.menuTheme = KeyIndex(v, kThemeKeys, 4, 0);
@@ -439,7 +458,7 @@ void Overlay_Init()
         g_set.frameGraph = IniInt("menu", "frame_graph", 0, path) != 0;
         IniStr("menu", "frame_graph_corner", "top_right", v, sizeof(v), path);
         g_set.frameGraphCorner = KeyIndex(v, kCornerKeys, 4, 1);
-        if (!haveKey && IniStr("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // v20 ini: add [menu]
+        if ((!haveKey || !haveShot) && IniStr("upscaler", "mode", "", v, sizeof(v), path)) g_dirty = true; // an older ini: add them
 #ifdef RELINK_DEV
         wchar_t ev[8];
         if (DevEnv(L"RELINK_TEST_KEYFILTER", ev, 8) && ev[0] == L'1') {
@@ -556,7 +575,7 @@ static void ResolveAuto(Settings& s)
 static Settings Effective();
 int Overlay_Upscaler() { return Effective().upscaler; }
 bool Overlay_MenuOpen() { return g_menuOpen; }
-static volatile int g_forcePreset = -1;             // Ctrl+F8: temporary preset (kPresetKeys index, -1 = the menu setting)
+static volatile int g_forcePreset = -1;             // screenshots with Ctrl: temporary preset (kPresetKeys index, -1 = the menu setting)
 void Overlay_ForceDlssPreset(int idx) { g_forcePreset = idx; }
 int Overlay_DlssPresetValue() { const int f = g_forcePreset; return kPresetValues[Clamp(f >= 0 ? f : g_applied.preset, 0, 6)]; }
 // Resolution audit (F9): a temporary DLSS mode on top of the menu settings, never written to the ini.
@@ -643,7 +662,7 @@ float Overlay_MipBias()
     return b < -3.0f ? -3.0f : b > 0.0f ? 0.0f : b;
 }
 
-// Automatic resolution applies to DLSS and FSR, never while F8 / Ctrl+F8 / F9 force a setting, never when another
+// Automatic resolution applies to DLSS and FSR, never while screenshots or F9 force a setting, never when another
 // tool wraps D3D11 (no upscaler then).
 static bool AutoResOn(const Settings& s)
 {
@@ -1162,13 +1181,24 @@ static bool AppendFile(std::string& out, const wchar_t* name, const char* title)
     fclose(f); return true;
 }
 
+static std::string SystemName() // "Windows 11 build 26200", "Steam Deck, Wine / Proton 10.0"
+{
+    char b[200], deck[8];
+    if (const char* wine = Hook_WineVersion()) { snprintf(b, sizeof(b), "%s, Wine / Proton %s", GetEnvironmentVariableA("SteamDeck", deck, sizeof(deck)) && deck[0] == '1' ? "Steam Deck" : "Linux", wine); return b; }
+    using Version = LONG(WINAPI*)(OSVERSIONINFOW*); OSVERSIONINFOW v{ sizeof(v) };
+    const HMODULE nt = GetModuleHandleW(L"ntdll.dll"); const auto get = nt ? (Version)GetProcAddress(nt, "RtlGetVersion") : nullptr;
+    if (!get || get(&v) != 0) return "Windows";
+    snprintf(b, sizeof(b), "Windows %lu build %lu", v.dwBuildNumber >= 22000 ? 11ul : v.dwMajorVersion, v.dwBuildNumber);
+    return b;
+}
+
 static bool SaveReport(char* shown, size_t shownSize)
 {
     std::string r = "relink_hook problem report\n";
     char line[600]; SYSTEMTIME t; GetLocalTime(&t);
     snprintf(line, sizeof(line), "relink_hook %s, saved %04d-%02d-%02d %02d:%02d\n", RELINK_VERSION, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute); r += line;
     snprintf(line, sizeof(line), "menu language: %s\n", Lang_On() ? Lang_Current()->code.c_str() : "en"); r += line;
-    if (const char* wine = Hook_WineVersion()) { snprintf(line, sizeof(line), "Wine / Proton %s\n", wine); r += line; }
+    r += "system: " + SystemName() + "\n";
     HookStatus hs{}; Hook_GetStatus(&hs);
     snprintf(line, sizeof(line), "GPU: %ls\nengine: render %d x %d, output %d x %d%s%s\n", hs.adapter[0] ? hs.adapter : L"(not known yet)",
              hs.renderW, hs.renderH, hs.outputW, hs.outputH, hs.buildRejected ? ", game build NOT recognised" : "",
@@ -1205,6 +1235,34 @@ static void ShowInExplorer()
     STARTUPINFOW si{ sizeof(si) }; PROCESS_INFORMATION pi{};
     if (CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
     else Log("report: could not start Explorer (error %lu)", GetLastError());
+}
+
+// The mod's GitHub page with its report forms, in the player's browser. The forms take the graphics card and the system from the
+// address (fields "gpu" and "system" in .github/ISSUE_TEMPLATE). On its own thread: the browser can take seconds to answer.
+static std::atomic<bool> g_webBusy{ false }, g_webFailed{ false };
+static void OpenGitHub()
+{
+    if (g_webBusy.exchange(true)) return;
+    auto escaped = [](const std::string& s) {
+        std::string o; char h[4];
+        for (const unsigned char c : s) if (isalnum(c) || strchr("-_.", c)) o += (char)c; else { snprintf(h, sizeof(h), "%%%02X", c); o += h; }
+        return o; };
+    HookStatus hs{}; Hook_GetStatus(&hs);
+    char gpu[400] = ""; WideCharToMultiByte(CP_UTF8, 0, hs.adapter, -1, gpu, sizeof(gpu), nullptr, nullptr);
+    static std::string url; url = "https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose?gpu=" + escaped(gpu) + "&system=" + escaped(SystemName());
+    Log("report: opening %s", url.c_str());
+#ifdef RELINK_DEV
+    if (char t[MAX_PATH]; GetEnvironmentVariableA("RELINK_TEST_WEB", t, sizeof(t))) url = t; // a program that stands in for the browser
+#endif
+    g_webFailed = false;
+    const HANDLE t = CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+        const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        const INT_PTR r = (INT_PTR)ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (SUCCEEDED(co)) CoUninitialize();
+        Log("report: browser %s (%d)", r > 32 ? "opened" : "NOT opened", (int)r);
+        g_webFailed = r <= 32; g_webBusy = false;
+        return 0; }, nullptr, 0, nullptr);
+    if (t) CloseHandle(t); else { g_webFailed = true; g_webBusy = false; }
 }
 
 static void Help(const char* text);
@@ -1728,7 +1786,8 @@ static bool DrawAdvancedPicture(float s, int shown, unsigned vendor)
              "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
              "Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, "
              "Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
-             "To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+             "To see how they look on your screen, choose a screenshot key on the Menu / Language tab and press it together with Ctrl in the game: "
+             "that saves a picture with every model.\n\n"
              "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice.");
         if (!model && autoK && !Dlss_DriverOverridePreset()) { // an override in the NVIDIA app wins: the Picture tab says so
             Dim("Automatic uses Transformer (preset K) here.");
@@ -1937,7 +1996,7 @@ static bool DrawFrameGen(float s)
          "A screen with 120 Hz or more is best: the game itself then draws at most half as many pictures as the screen shows.\n\n"
          "Tested only on one RTX 5070 Ti at 4K. AMD and Intel graphics cards are not tested.");
     if (proton) { Dim(kFgWhyTexts[kFgProton]); return changed; }
-    if (none) { Dim("Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."); return changed; }
+    if (none) { Dim("Its files are missing. Copy all DLL files from the mod's download next to the other files, then restart the game."); return changed; }
     if (on) {
         ImGui::SetNextItemWidth(320 * s);
         ImGui::BeginDisabled(!st.most); // known as soon as it has started
@@ -2023,6 +2082,20 @@ static bool DrawMenuTab(float s)
     static const char* const themes[] = { N_("Dark"), N_("Light"), N_("Classic"), N_("High contrast") };
     changed |= ComboT("Colours", &g_set.menuTheme, themes, 4, 320 * s);
     Help("The menu's colours. High contrast uses white text on black with yellow highlights, for easier reading.");
+    ImGui::SetNextItemWidth(320 * s);
+    if (ImGui::BeginCombo(TL("Screenshot key"), g_set.shotKey < 0 ? T("Off") : kMenuKeyDefs[g_set.shotKey].label, ImGuiComboFlags_HeightLarge)) {
+        for (int i = -1; i < (int)_countof(kMenuKeyDefs); ++i) {
+            if (i >= 0 && IsMenuVk(kMenuKeyDefs[i].vk)) continue; // opens this menu
+            if (ImGui::Selectable(i < 0 ? T("Off") : kMenuKeyDefs[i].label, i == g_set.shotKey)) { g_set.shotKey = i; changed = true; }
+            if (i == g_set.shotKey) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    Help("Press this key in the game to save the same view once with each upscaler, as pictures in the folder relink_shots. That way you can compare them on your "
+         "own screen. Keep the camera still until it is done (about 20 seconds).\n\n"
+         "Together with Shift: also DLSS with sharpening, without the added texture detail and with 16x filtering. Together with Ctrl: every upscaler, "
+         "quality level and DLSS model (45 pictures, about 3 minutes).\n\n"
+         "Off by default, because other mods may use the same key.");
     ImGui::Spacing();
     ImGui::TextDisabled(TF("Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."), MenuKeyText().c_str());
     { const std::string note = MenuKeyNote(); if (!note.empty()) ImGui::TextColored(Warn(), "%s", note.c_str()); }
@@ -2034,12 +2107,20 @@ static void DrawHelpTab(const HookStatus& hs)
     ImGui::TextUnformatted(T("Text too small or hard to read? Change Text size and Colours on the Menu / Language tab."));
     ImGui::Spacing();
     Dim("Problem? Press \"Save a problem report\" and attach relink_hook_report.txt to your report.");
+    if (hs.adapter[0] && (Hook_AdapterVendor() != 0x10DE || Hook_WineVersion()))
+        { ImGui::PushStyleColor(ImGuiCol_Text, Good()); ImGui::TextWrapped("%s", T("Hardly tested on AMD, Intel, Steam Deck and Linux so far. A report from you helps, even when everything works.")); ImGui::PopStyleColor(); }
     {   static char saved[MAX_PATH * 2] = ""; static bool failed = false;
         if (ImGui::Button(TL("Save a problem report"))) { failed = !SaveReport(saved, sizeof(saved)); }
         Help("Writes relink_hook_report.txt into the game folder: the mod's log of this and the previous session, "
              "your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
              "Your Windows user name and computer name are removed from it.\n\n"
              "If the game crashed, start it again and save the report then: it includes the session that crashed.");
+        ImGui::SameLine();
+        if (ImGui::Button(TL("Report on GitHub"))) { failed = !SaveReport(saved, sizeof(saved)); OpenGitHub(); }
+        Help("Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. "
+             "Your graphics card and system are already filled in.\n\n"
+             "The report is only sent when you add it and send the form yourself. You need a free GitHub account.");
+        if (g_webFailed) Red("Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues");
         if (failed) Red("Could not write the report (see relink_hook.log).");
         else if (saved[0]) {
             ImGui::TextColored(Good(), TF("Saved: %s"), saved);
@@ -2237,7 +2318,7 @@ static void RenderOverlay(IDXGISwapChain* sc)
             if (at == g_presents && len < 12) { char code[12]; for (size_t k = 0; k <= len; ++k) code[k] = k < len ? (char)c[k] : 0; Log("test: language '%s' picked at present %d", code, g_presents); strcpy_s(g_set.language, code); g_langReload = g_dirty = true; g_dirtyTick = 0; }
             p = c + len; if (*p) ++p;
         }
-        if (reportAt && reportAt == g_presents) { static char shown[MAX_PATH * 2]; Log("test: problem report %s", SaveReport(shown, sizeof(shown)) ? "saved" : "NOT saved"); }
+        if (reportAt && reportAt == g_presents) { static char shown[MAX_PATH * 2]; Log("test: problem report %s", SaveReport(shown, sizeof(shown)) ? "saved" : "NOT saved"); if (GetEnvironmentVariableA("RELINK_TEST_WEB", nullptr, 0)) OpenGitHub(); }
     }
 #endif
     if (ins && !prevIns) SetMenuOpen(!g_menuOpen);

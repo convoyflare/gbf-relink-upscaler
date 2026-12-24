@@ -1,0 +1,47 @@
+name: AMD, Intel, Steam Deck or Linux - how does it run?
+description: I can't really test these myself. Your report helps, even when everything works.
+title: "Runs on: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Play for a few minutes first. Then press **Insert** in the game, open the **Help** tab and press **Save a problem report**.
+  - type: upload
+    id: report
+    attributes:
+      label: Report file
+      description: "`relink_hook_report.txt` from the game folder. It shows what really ran. Your Windows user name is removed from it."
+    validations:
+      required: true
+      accept: ".txt,.log"
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card
+      placeholder: "Example: Radeon RX 7800 XT, Arc B580, Steam Deck OLED"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Windows 11, Windows 10, Steam Deck or Linux
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What did you try that worked?
+      options:
+        - label: FSR 4
+        - label: FSR 3.1
+        - label: XeSS
+        - label: DLSS
+        - label: Frame generation
+        - label: AMD Anti-Lag 2
+        - label: Automatic resolution
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What didn't work or looked wrong?
+      placeholder: Nothing, all good

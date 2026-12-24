@@ -355,7 +355,7 @@ msgid ""
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
 "Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
-"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"To see how they look on your screen, choose a screenshot key on the Menu / Language tab and press it together with Ctrl in the game: that saves a picture with every model.\n\n"
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 
@@ -682,7 +682,7 @@ msgid ""
 msgstr ""
 
 #. menu
-msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
+msgid "Its files are missing. Copy all DLL files from the mod's download next to the other files, then restart the game."
 msgstr ""
 
 #. menu
@@ -853,6 +853,17 @@ msgid "The menu's colours. High contrast uses white text on black with yellow hi
 msgstr ""
 
 #. menu
+msgid "Screenshot key"
+msgstr ""
+
+#. menu
+msgid ""
+"Press this key in the game to save the same view once with each upscaler, as pictures in the folder relink_shots. That way you can compare them on your own screen. Keep the camera still until it is done (about 20 seconds).\n\n"
+"Together with Shift: also DLSS with sharpening, without the added texture detail and with 16x filtering. Together with Ctrl: every upscaler, quality level and DLSS model (45 pictures, about 3 minutes).\n\n"
+"Off by default, because other mods may use the same key."
+msgstr ""
+
+#. menu
 #, c-format
 msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
 msgstr ""
@@ -866,6 +877,10 @@ msgid "Problem? Press \"Save a problem report\" and attach relink_hook_report.tx
 msgstr ""
 
 #. menu
+msgid "Hardly tested on AMD, Intel, Steam Deck and Linux so far. A report from you helps, even when everything works."
+msgstr ""
+
+#. menu
 msgid "Save a problem report"
 msgstr ""
 
@@ -874,6 +889,20 @@ msgid ""
 "Writes relink_hook_report.txt into the game folder: the mod's log of this and the previous session, your mod settings and your graphics card. Attach that file when you report a problem.\n\n"
 "Your Windows user name and computer name are removed from it.\n\n"
 "If the game crashed, start it again and save the report then: it includes the session that crashed."
+msgstr ""
+
+#. menu
+msgid "Report on GitHub"
+msgstr ""
+
+#. menu
+msgid ""
+"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
+"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
+msgstr ""
+
+#. menu
+msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
 msgstr ""
 
 #. menu

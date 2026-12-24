@@ -1,31 +1,29 @@
-"""Builds the release packages from bin/ (run build.cmd first). Needs Python 3 and 7-Zip; writes nothing outside --out.
+"""Builds the release package from bin/ (run build.cmd first). Needs Python 3 and 7-Zip; writes nothing outside --out.
 
   python tools\\pack_release.py [--out release] [--sdk ..\\sdk] [--7z <path of 7z.exe>]
 
-Packages, <v> = RELINK_VERSION in src/overlay.h:
-  RelinkUpscaler_<v>.7z / .zip                   the mod; the same files in both
-  RelinkUpscaler_<v>_FrameGeneration.7z / .zip   optional add-on: Intel's, NVIDIA's and AMD's frame generation DLLs, not in the main package
-  SHA256SUMS.txt                                 check with: sha256sum -c SHA256SUMS.txt
-The .zip files are for systems that cannot open .7z.
+Files, <v> = RELINK_VERSION in src/overlay.h:
+  RelinkUpscaler_<v>.7z    the mod with everything it can use, frame generation included
+  RelinkUpscaler_<v>.zip   the same files, for systems that cannot open .7z
+  SHA256SUMS.txt           check with: sha256sum -c SHA256SUMS.txt
 
-It stops, and leaves no packages, when bin/dinput8.dll is not a release build of these sources (developer build, other
+It stops, and leaves no package, when bin/dinput8.dll is not a release build of these sources (developer build, other
 version, older than a source file, or a user folder's path inside it), when another vendor's DLL is not byte for byte
-the SDK's own or not named in the texts, or when a file read back from a finished package differs from the original. The packages hold the files
-listed here and nothing else, so .pdb, .lib and .exp files cannot get in; each package is checked for them anyway.
+the SDK's own or not named in the texts, or when a file read back from a finished package differs from the original.
+The package holds the files listed here and nothing else, so .pdb, .lib and .exp files cannot get in; it is checked
+for them anyway.
 """
 import argparse, hashlib, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FFX = 'FidelityFX/Kits/FidelityFX/signedbin'
-VENDOR = {'nvngx_dlss.dll': 'DLSS/lib/Windows_x86_64/rel', 'amd_fidelityfx_loader_dx12.dll': FFX, # name in bin/ -> folder in the SDK
-          'amd_fidelityfx_upscaler_dx12.dll': FFX, 'libxess.dll': 'XeSS/bin'}
-TEXTS = ['INSTALL.md', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt']
+NGX = 'DLSS/lib/Windows_x86_64/rel'
+VENDOR = {'nvngx_dlss.dll': NGX, 'nvngx_dlssg.dll': NGX, # name in bin/ -> folder in the SDK
+          'amd_fidelityfx_loader_dx12.dll': FFX, 'amd_fidelityfx_upscaler_dx12.dll': FFX, 'amd_fidelityfx_framegeneration_dx12.dll': FFX,
+          'libxess.dll': 'XeSS/bin', 'libxess_fg.dll': 'XeSS/bin', 'libxell.dll': 'XeSS/bin'}
+TEXTS = ['INSTALL.md', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt'] # the notices hold NVIDIA's, AMD's and Intel's licences
 XESS_TEXTS = {'libxess_LICENSE.txt': 'XeSS/LICENSE.txt', 'libxess_third_party_programs.txt': 'XeSS/third-party-programs.txt'}
-FG_VENDOR = {'libxess_fg.dll': 'XeSS/bin', 'libxell.dll': 'XeSS/bin', 'nvngx_dlssg.dll': 'DLSS/lib/Windows_x86_64/rel',
-             'amd_fidelityfx_framegeneration_dx12.dll': FFX}
-FG_TEXTS = {'libxess_fg_LICENSE.txt': 'XeSS/LICENSE.txt', 'libxess_fg_third_party_programs.txt': 'XeSS/third-party-programs.txt', # own names: both packages go into one folder
-            'nvngx_dlssg_LICENSE.txt': 'DLSS/LICENSE.txt', 'amd_fidelityfx_framegeneration_LICENSE.txt': 'FidelityFX/docs/license.md'}
 NEVER = ('.pdb', '.lib', '.exp', '.obj', '.ilk', '.log', '.ini', '.cmd', '.bat', '.ps1', '.exe')
 
 
@@ -116,52 +114,46 @@ def verify(out, files, exe, work):
 
 def run(a):
     ver, bin_, sdk = version(), ROOT / 'bin', a.sdk.resolve()
-    base = f'RelinkUpscaler_{ver}'
     a.out.mkdir(parents=True, exist_ok=True)
-    sums = a.out / 'SHA256SUMS.txt'
-    outs, fg_outs = ([a.out / (base + add + ext) for ext in ('.7z', '.zip')] for add in ('', '_FrameGeneration'))
-    for p in (sums, *outs, *fg_outs):                                     # before the checks: a refused run must not leave packages of an
-        p.unlink(missing_ok=True)                               # earlier run that look current (and 7-Zip would add to an old one)
+    sums, outs = a.out / 'SHA256SUMS.txt', [a.out / f'RelinkUpscaler_{ver}{ext}' for ext in ('.7z', '.zip')]
+    for p in (sums, *outs):          # before the checks: a refused run must not leave packages of an earlier run that look
+        p.unlink(missing_ok=True)    # current (and 7-Zip would add to an old one)
     exe = find_7z(a.sevenzip)
     check_build(need(bin_ / 'dinput8.dll'), ver)
-    for name, folder in (VENDOR | FG_VENDOR).items():
+    for name, folder in VENDOR.items():
         if sha(need(bin_ / name)) != sha(need(sdk / folder / name)):
             raise Refused(f'bin/{name} differs from the SDK copy')
-    for text, names in (('THIRD_PARTY_NOTICES.txt', [*VENDOR, *FG_VENDOR, *FG_TEXTS]), ('dist/FRAME_GENERATION.txt', [*FG_VENDOR, *FG_TEXTS])):
+    for text, names in (('THIRD_PARTY_NOTICES.txt', [*VENDOR, *XESS_TEXTS]), ('INSTALL.md', ['dinput8.dll', *VENDOR])):
         missing = [n for n in names if n not in need(ROOT / text).read_text(encoding='utf-8')]
         if missing:
             raise Refused(f'{text} does not name {", ".join(missing)}')
-    main = {n: need(bin_ / n) for n in ('dinput8.dll', *VENDOR)} | {n: need(ROOT / n) for n in TEXTS}
-    main |= {n: need(sdk / src) for n, src in XESS_TEXTS.items()}
-    addon = {n: need(bin_ / n) for n in FG_VENDOR} | {n: need(sdk / src) for n, src in FG_TEXTS.items()}
-    addon['FRAME_GENERATION.txt'] = need(ROOT / 'dist/FRAME_GENERATION.txt')
-    if set(main) & set(addon):
-        raise Refused(f'in both packages: {sorted(set(main) & set(addon))}')
-    if 'libxess_fg.dll'.encode('utf-16-le') not in (bin_ / 'dinput8.dll').read_bytes():
-        print('WARNING: this dinput8.dll has no frame generation: do not publish the add-on with it')
-    todo = [(out, main) for out in outs] + [(out, addon) for out in fg_outs]
+    words = lambda p: ' '.join(re.findall(r'\w+', need(p).read_text(encoding='utf-8-sig', errors='replace').lower()))
+    for lic in ('DLSS/LICENSE.txt', 'XeSS/LICENSE.txt'): # a newer SDK can come with other terms
+        if words(sdk / lic) not in words(ROOT / 'THIRD_PARTY_NOTICES.txt'):
+            raise Refused(f'THIRD_PARTY_NOTICES.txt does not hold the terms of {lic}')
+    files = {n: need(bin_ / n) for n in ('dinput8.dll', *VENDOR)} | {n: need(ROOT / n) for n in TEXTS}
+    files |= {n: need(sdk / src) for n, src in XESS_TEXTS.items()}
     try:
         with tempfile.TemporaryDirectory(prefix='pack_', dir=a.out) as t:
-            for out, files in todo:
+            for out in outs:
                 if out.suffix == '.zip':
                     make_zip(out, files)
                 else:
                     make_7z(out, files, exe, Path(t))
                 verify(out, files, exe, Path(t))
                 print(f'{out.name}: {out.stat().st_size:,} bytes, {len(files)} files, read back and compared')
-        sums.write_text(''.join(f'{sha(p)} *{p.name}\n' for p, _ in todo), encoding='ascii', newline='\n')
+        sums.write_text(''.join(f'{sha(p)} *{p.name}\n' for p in outs), encoding='ascii', newline='\n')
     except BaseException:
-        for p, _ in todo:
+        for p in outs:
             p.unlink(missing_ok=True)
         raise
-    for title, files in ((base, main), (base + '_FrameGeneration', addon)):
-        print(f'{title}: contents')
-        for name, p in files.items():
-            print(f'  {p.stat().st_size:>11,}  {name}')
+    print('contents:')
+    for name, p in files.items():
+        print(f'  {p.stat().st_size:>11,}  {name}')
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(description='Builds the release packages from bin/.')
+    ap = argparse.ArgumentParser(description='Builds the release package from bin/.')
     ap.add_argument('--out', type=Path, default=ROOT / 'release', help='output folder (default: release, ignored by git)')
     ap.add_argument('--sdk', type=Path, default=ROOT.parent / 'sdk', help='SDK folder (default: ../sdk)')
     ap.add_argument('--7z', dest='sevenzip', help='path of 7z.exe')

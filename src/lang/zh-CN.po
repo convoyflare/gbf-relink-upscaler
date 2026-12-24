@@ -99,11 +99,6 @@ msgid "automatic"
 msgstr "自动"
 
 #. menu
-#, c-format, fuzzy
-msgid "automatic (%d fps)"
-msgstr "自动（%d fps）"
-
-#. menu
 #, fuzzy
 msgid ""
 "The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
@@ -438,7 +433,7 @@ msgid ""
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
 "Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
-"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"To see how they look on your screen, choose a screenshot key on the Menu / Language tab and press it together with Ctrl in the game: that saves a picture with every model.\n\n"
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "选择由 NVIDIA 的哪个 DLSS AI 模型来重建画面。\n\n"
@@ -447,7 +442,7 @@ msgstr ""
 "Transformer：NVIDIA 的 DLSS 4 模型。\n"
 "Transformer 2：NVIDIA 最新的模型 (DLSS 4.5)。占用显卡时间最多。\n\n"
 "在一块 RTX 5070 Ti 上测得，质量档 1440p -> 4K：CNN 每帧约 0.8 ms，Transformer 约 1.5 ms，Transformer 2 约 3 ms（预设 M）到 4 ms（预设 L）。较慢的显卡需要更长时间。\n\n"
-"想看它们在你屏幕上的效果，请在游戏中按 Ctrl+F8：它会为每个模型保存一张截图。\n\n"
+"想看它们在你屏幕上的效果，请在“菜单 / Language”选项卡中选择一个截图键，然后在游戏中与 Ctrl 同时按下：它会为每个模型保存一张图片。\n\n"
 "如果你在 NVIDIA app 中设置了 DLSS 覆盖，驱动会使用该设置，而不是这里的选择。"
 
 #. menu
@@ -865,13 +860,18 @@ msgstr ""
 
 #. menu
 #, fuzzy
-msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
-msgstr "需要可选下载“Frame Generation”：把其中的文件复制到本模组的其他文件旁边，然后重启游戏。"
+msgid "Its files are missing. Copy all DLL files from the mod's download next to the other files, then restart the game."
+msgstr "缺少所需文件。请把本模组下载包中的所有 DLL 文件复制到其他文件旁边，然后重启游戏。"
 
 #. menu
 #, fuzzy
 msgid "Limit for the game's own frames"
 msgstr "游戏自身帧的上限"
+
+#. menu
+#, c-format, fuzzy
+msgid "automatic (%d fps)"
+msgstr "自动（%d fps）"
 
 #. menu
 #, fuzzy
@@ -1076,6 +1076,22 @@ msgid "The menu's colours. High contrast uses white text on black with yellow hi
 msgstr "菜单的配色。高对比度使用黑底白字和黄色高亮，更易阅读。"
 
 #. menu
+#, fuzzy
+msgid "Screenshot key"
+msgstr "截图键"
+
+#. menu
+#, fuzzy
+msgid ""
+"Press this key in the game to save the same view once with each upscaler, as pictures in the folder relink_shots. That way you can compare them on your own screen. Keep the camera still until it is done (about 20 seconds).\n\n"
+"Together with Shift: also DLSS with sharpening, without the added texture detail and with 16x filtering. Together with Ctrl: every upscaler, quality level and DLSS model (45 pictures, about 3 minutes).\n\n"
+"Off by default, because other mods may use the same key."
+msgstr ""
+"在游戏中按下此键，会用每种超分辨率各保存一张同一画面的图片，放在 relink_shots 文件夹中。这样你就可以在自己的屏幕上比较它们。完成之前（约 20 秒）请不要移动镜头。\n\n"
+"与 Shift 同时按下：还会保存开启锐化、不保留额外纹理细节以及使用 16x 过滤的 DLSS 图片。与 Ctrl 同时按下：保存每种超分辨率、每个质量等级和每个 DLSS 模型（45 张图片，约 3 分钟）。\n\n"
+"默认关闭，因为其他模组可能使用同一个键。"
+
+#. menu
 #, c-format, fuzzy
 msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
 msgstr "菜单键：%s。如需更换按键，请修改 relink_hook.ini 中的 menu_key（见 INSTALL.md）。"
@@ -1092,6 +1108,11 @@ msgstr "遇到问题？请按“保存问题报告”，并在报告问题时附
 
 #. menu
 #, fuzzy
+msgid "Hardly tested on AMD, Intel, Steam Deck and Linux so far. A report from you helps, even when everything works."
+msgstr "目前在 AMD、Intel、Steam Deck 和 Linux 上几乎没有测试过。即使一切正常，你的报告也很有帮助。"
+
+#. menu
+#, fuzzy
 msgid "Save a problem report"
 msgstr "保存问题报告"
 
@@ -1105,6 +1126,25 @@ msgstr ""
 "将 relink_hook_report.txt 写入游戏文件夹。其中包含：模组本次和上一次运行的日志、你的模组设置和你的显卡。报告问题时请附上该文件。\n\n"
 "你的 Windows 用户名和计算机名会从中移除。\n\n"
 "如果游戏崩溃了，请重新启动游戏，然后保存报告：其中会包含崩溃的那次运行。"
+
+#. menu
+#, fuzzy
+msgid "Report on GitHub"
+msgstr "在 GitHub 上报告"
+
+#. menu
+#, fuzzy
+msgid ""
+"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
+"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
+msgstr ""
+"保存报告，并在浏览器中打开模组的 GitHub 页面。请在那里选择一个表单，并添加游戏文件夹中的 relink_hook_report.txt。你的显卡和系统已经填好。\n\n"
+"只有当你自己添加报告并提交表单时，它才会被发送。需要一个免费的 GitHub 账号。"
+
+#. menu
+#, fuzzy
+msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
+msgstr "无法打开浏览器。地址是 github.com/convoyflare/gbf-relink-upscaler/issues"
 
 #. menu
 #, fuzzy
@@ -1438,13 +1478,13 @@ msgstr "当前为你的分辨率的 {1}%。目标 {2} fps ({3} ms)；最近：�
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
-msgstr "当前为你的分辨率的 {1}%。目标：游戏绘制 {2} fps（显示 {3} fps）；最近：每帧 {4} ms，GPU {5} ms。{6}"
+msgid "Starting..."
+msgstr "正在启动..."
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Starting..."
-msgstr "正在启动..."
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "当前为你的分辨率的 {1}%。目标：游戏绘制 {2} fps（显示 {3} fps）；最近：每帧 {4} ms，GPU {5} ms。{6}"
 
 #. status line; keep every {n}, any order
 #, fuzzy

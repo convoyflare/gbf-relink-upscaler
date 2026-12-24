@@ -1,8 +1,11 @@
 [size=5][b]NVIDIA DLSS, AMD FSR and Intel XeSS for Granblue Fantasy: Relink[/b][/size]
 
-Higher frame rates at similar or better image quality; how much you gain depends on your graphics card and the scene. Copy 5 files into the game folder and start the game: the mod picks the right upscaler for your graphics card by itself. Press [b]Insert[/b] in the game for the menu.
-
-[b]See the difference:[/b] on the [url=https://convoyflare.github.io/gbf-relink-upscaler-compare/]comparison page[/url], pick any two settings and drag the divider.
+More frames per second at similar or better image quality. How much you gain depends on your graphics card and the scene.
+[list]
+[*][b]Easy to install:[/b] copy 9 files into the game folder and start the game. The mod picks the right upscaler for your graphics card by itself.
+[*][b]Menu:[/b] press [b]Insert[/b] in the game.
+[*][b]See the difference:[/b] on the [url=https://convoyflare.github.io/gbf-relink-upscaler-compare/]comparison page[/url], pick any two settings and drag the divider.
+[/list]
 
 [size=4][b]Will it work on my graphics card?[/b][/size]
 [color=#6fcf73][b]TESTED[/b][/color] = used in the real game on my PC (Windows 11, RTX 5070 Ti, 4K).
@@ -12,7 +15,7 @@ Higher frame rates at similar or better image quality; how much you gain depends
 [*][b]NVIDIA GTX:[/b] FSR 3.1. [color=#ff9900][b]EXPERIMENTAL[/b][/color]
 [*][b]AMD Radeon:[/b] FSR 4 on the cards AMD supports it on (RX 9000 and RX 7000, and RX 6000 where AMD offers it), otherwise FSR 3.1. [color=#ff9900][b]EXPERIMENTAL[/b][/color]
 [*][b]Intel Arc:[/b] FSR 3.1, or XeSS if you choose it in the menu. [color=#ff9900][b]EXPERIMENTAL[/b][/color]
-[*][b]Steam Deck / Linux:[/b] FSR 3.1 (the mod's own copy). [color=#ff9900][b]EXPERIMENTAL[/b][/color], never tried there
+[*][b]Steam Deck / Linux:[/b] FSR 3.1. [color=#ff9900][b]EXPERIMENTAL[/b][/color], never tried there
 [/list]
 If the upscaler can't run on your PC, the game keeps its own picture and the menu says so.
 
@@ -20,92 +23,83 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 [size=4][b]Installation[/b][/size]
 [list=1]
 [*]In Steam, right-click Granblue Fantasy: Relink → Manage → Browse local files.
-[*]Copy the 5 DLL files from the download into that folder, next to [i]granblue_fantasy_relink.exe[/i].
+[*]Copy the 9 DLL files from the download into that folder, next to [i]granblue_fantasy_relink.exe[/i].
 [*]Start the game. Press [b]Insert[/b] for the menu.
 [/list]
-[b]Updating from v20.3 or v20.4:[/b] only [i]dinput8.dll[/i] has changed. Your settings are kept.
-[b]Uninstalling:[/b] delete those files (and the 2 frame generation files if you added them) and everything whose name starts with [i]relink_hook[/i]. The game's own files are never changed.
-[b]No Insert key?[/b] Start the game once and quit. Open [i]relink_hook.ini[/i] in the game folder with Notepad and change [i]menu_key=insert[/i] to another key, for example [i]menu_key=end[/i] or [i]menu_key=f10[/i].
+[b]Updating:[/b] copy all 9 files again and let Windows replace the old ones. Your settings are kept.
+[b]Uninstalling:[/b] delete those 9 files and everything whose name starts with [i]relink_hook[/i]. The game's own files are never changed.
+[b]No Insert key?[/b] You can [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md#menu-key-and-language]choose another key[/url].
 [b]Steam Deck / Linux:[/b] add this to the game's launch options:
 [code]WINEDLLOVERRIDES="dinput8=n,b" %command%[/code]
-For DLSS on an NVIDIA card, also add [i]PROTON_ENABLE_NVAPI=1[/i] before [i]%command%[/i].
 
 [line]
 [size=4][b]What it can do[/b][/size]
 [color=#6fcf73][b]TESTED[/b][/color]
 [list]
-[*][b]DLSS[/b] with a choice of three AI models (CNN, Transformer, Transformer 2), each in two variants
+[*][b]DLSS[/b] with a choice of AI models
 [*][b]FSR 3.1[/b] and [b]Intel XeSS[/b], on my NVIDIA card
-[*][b]Sharpening[/b] for a crisper picture (tested with DLSS)
+[*][b]Sharpening[/b] for a crisper picture (with DLSS)
 [*][b]16x texture filtering[/b] for sharper floors and walls
 [*][b]Frame rate limit[/b]
-[*][b]NVIDIA Reflex[/b] for less input delay (the driver confirmed it; the delay itself was not measured)
+[*][b]NVIDIA Reflex[/b] for less delay between pressing a button and seeing it
 [*][b]Menu[/b] with help next to almost every option
-[*][b]F8 screenshots:[/b] the same view with each upscaler, to compare on your own screen
-[*][b]Works together with[/b] ReShade, NVIDIA Smooth Motion, Lossless Scaling, MSI Afterburner with RivaTuner, the Steam overlay and Ultimate ASI Loader (tested versions: see the full guide)
+[*][b]Comparison screenshots:[/b] the same view with each upscaler. Choose a key for it in the menu
+[*][b]Works together with[/b] ReShade, NVIDIA Smooth Motion, Lossless Scaling, MSI Afterburner with RivaTuner, the Steam overlay and Ultimate ASI Loader
 [/list]
 [color=#ff9900][b]EXPERIMENTAL[/b][/color]
 [list]
 [*][b]FSR 4[/b] and [b]AMD Anti-Lag 2:[/b] never seen running, I have no Radeon card
-[*][b]Automatic resolution:[/b] lowers the resolution by itself when the game gets slow (DLSS and FSR, off by default)
-[*][b]Frame generation:[/b] an optional extra download, see below
+[*][b]Automatic resolution:[/b] lowers the resolution by itself when the game gets slow, and raises it again
+[*][b]Frame generation:[/b] adds a picture between every two the game draws, made by NVIDIA DLSS (RTX 40 or newer), AMD FSR or Intel XeSS. Looks smoother, but your buttons react slightly later. Switch it on and off while you play. Not together with ReShade. [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md#frame-generation-optional-experimental]What it needs[/url]
 [*][b]Other screens than 4K:[/b] 1440p, ultrawide and larger than 4K are not tested
 [/list]
-The menu has the game's ten languages. All except English are machine translated and not checked by native speakers.
-Anything not listed as tested has not been tested, and there is no guarantee it works. Some tests were done with earlier versions of the mod and not repeated with v22.0.
+The menu has the game's ten languages. All except English are machine translated.
+Anything not listed as tested has not been tested, and there is no guarantee it works. Some tests were done with earlier versions of the mod.
 
-[size=4][b]Frame generation[/b][/size]
-[b]Optional download, [color=#ff9900]EXPERIMENTAL[/color].[/b] Shows one added picture for each one the game draws (Intel XeSS Frame Generation).
-[list]
-[*][b]Who it helps:[/b] people whose PC does not reach 120 fps, the game's own limit. If yours does, leave it off.
-[*][b]What to expect:[/b] motion looks smoother, but the game reacts to your buttons slightly later, not faster: about 10 ms (measured in a test program on an RTX 5070 Ti, compared with plain 59 fps).
-[*][b]Install:[/b] download the FrameGeneration file, quit the game, and copy its 2 DLL files next to the other files.
-[*][b]Turn on or off:[/b] menu, Frame rate tab, then restart the game.
-[*][b]Needs:[/b] Windows, borderless or windowed mode, and NVIDIA Smooth Motion off. The complete list is in the [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md#frame-generation-optional-experimental]full guide[/url].
-[/list]
+[b]More to read:[/b] [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md]full guide[/url] (every option explained) and [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md]numbers and technical details[/url] (for the curious).
 
 [line]
 [size=4][b]Good to know[/b][/size]
 [list]
-[*][b]Game updates:[/b] after some updates (when the game's .exe has changed), the upscaling switches itself off until the mod is updated. The game keeps working with its own picture, and the menu says "Game build not recognised". This was tested with a simulated update only.
-[*][b]Online play:[/b] it works in online co-op, but use it there at your own risk: Cygames hasn't published a mod policy for this game. The mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. While the game runs, it redirects some of the game's graphics calls and changes some of its settings in memory (for example the render resolution).
-[*][b]ReShade:[/b] install it as usual, nothing to set up. Your effects go on top of the upscaled picture.
+[*][b]Game updates:[/b] after some updates, the upscaling switches itself off until the mod is updated. The game keeps working with its own picture. This was tested with a simulated update only.
+[*][b]Online play:[/b] it works in online co-op, but use it there at your own risk: Cygames hasn't published a mod policy for this game. The mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md#good-to-know]What it does change[/url]
+[*][b]ReShade:[/b] install it as usual, nothing to set up.
 [*][b]Other upscaler or anti-aliasing mods[/b] conflict with this one.
-[*][b]Another mod also has a dinput8.dll, or you use an ASI loader[/b] (a file that loads other mods)? Rename this mod's [i]dinput8.dll[/i] to [i]relink_upscaler.asi[/i]. If the loader is named [i]winmm.dll[/i], as with GBFRelinkFix, rename nothing.
-[*][b]XeSS[/b] runs on most graphics cards of the last few years. It needs the Microsoft Visual C++ 2015-2022 Redistributable (x64), which most PCs already have; if it's missing, the menu says so.
-[*][b]Safety:[/b] no network code, no updater, no telemetry. On Windows, the mod checks the digital signatures of the NVIDIA, AMD and Intel files before using them.
+[*][b]Another mod also has a dinput8.dll, or you use an ASI loader?[/b] [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md#reshade-and-other-mods]Rename one file[/url].
 [/list]
-[b]Everything else[/b] (what every option does, all key names, the exact test list, older versions) is in the [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md]full guide[/url].
 
 [line]
 [size=4][b]Something wrong?[/b][/size]
 [list=1]
 [*]Remove your other mods and check that it still happens. Other mods are not supported.
 [*]In the game, press [b]Insert[/b], open the [b]Help[/b] tab and press [b]Save a problem report[/b].
-[*]Attach [i]relink_hook_report.txt[/i] from the game folder to your report. Say what you saw and when, and which other mods you use.
+[*]Send me [i]relink_hook_report.txt[/i] from the game folder: [url=https://github.com/convoyflare/gbf-relink-upscaler/issues/new/choose]on GitHub[/url] (there is a form for it) or here. Say what you saw and when.
 [/list]
-If the game doesn't start, attach [i]relink_hook.log[/i] and [i]relink_hook.prev.log[/i] from the game folder instead.
+If the game doesn't start, send [i]relink_hook.log[/i] and [i]relink_hook.prev.log[/i] instead.
 [b]Reports without one of these files can't be looked into.[/b] Your Windows user name is removed from the report. The two log files may show it in the game's folder path.
+
+[b]You have an AMD or Intel card, a Steam Deck or Linux?[/b] I can't really test these myself. Please send me a report, even when everything works.
+[b]You have an idea for a feature?[/b] [url=https://github.com/convoyflare/gbf-relink-upscaler/issues/new?template=3-idea.yml]Suggest it on GitHub[/url] or in the comments.
+
 This mod is provided as is. Updates for future game patches are not guaranteed.
 
 [line]
 [size=4][b]About the images[/b][/size]
-Drag the divider left and right. Images 1 to 6 show the same moment at 4K, taken with v20.4. Images 7 to 9 were taken for v20.3, with DLSS preset M on both sides. Images labelled "200 % detail" show an enlarged part of the picture. The FSR images show FSR 3.1.6; FSR 4 needs a supported Radeon card and is not shown.
+Drag the divider left and right. Images 1 to 6 show the same moment at 4K, taken with v20.4. Images 7 to 9 were taken for v20.3, with DLSS preset M on both sides. Images labelled "200 % detail" show an enlarged part of the picture. The FSR images show FSR 3.1.6, not FSR 4.
 [b]Correction:[/b] all my DLSS tests and screenshots up to v20.3 ran preset M, not K as I wrote then, because of a DLSS override in the NVIDIA app on my PC. With v20.4, every preset was tested with that override off.
 
 [size=4][b]How this was made[/b][/size]
-[b][color=#ff9900]AI-assisted.[/color][/b] The mod was written with an AI coding assistant (Claude, by Anthropic), directed and play-tested by convoyflare. It has been tested [b]only[/b] on one Windows 11 PC with an NVIDIA RTX 5070 Ti. I can't test other hardware, and fixes for it are not promised.
+[b][color=#ff9900]AI-assisted.[/color][/b] The mod was written with an AI coding assistant (Claude, by Anthropic), directed and play-tested by convoyflare. It has been tested [b]only[/b] on one Windows 11 PC with an NVIDIA RTX 5070 Ti. Fixes for other hardware are not promised.
 
 [size=4][b]Permissions and credits[/b][/size]
 © 2026 convoyflare. The mod's own code is under the [b]MIT License[/b]: you may use, change, port and share it, [b]as long as you keep the copyright notice and credit convoyflare[/b]. Don't reupload this mod as your own. Source code: [url=https://github.com/convoyflare/gbf-relink-upscaler]github.com/convoyflare/gbf-relink-upscaler[/url]
 
-Parts from others keep their own licences (THIRD_PARTY_NOTICES.txt in the download). The NVIDIA, AMD and Intel DLL files are unmodified and signed by their makers.
+Parts from others keep their own licences ([i]THIRD_PARTY_NOTICES.txt[/i] in the download). The NVIDIA, AMD and Intel DLL files are unmodified and signed by their makers. NVIDIA's may only be redistributed as part of a mod or application, never on their own.
 [list]
-[*][b]NVIDIA DLSS[/b] ([i]nvngx_dlss.dll[/i], and the NGX library built into [i]dinput8.dll[/i]), NVIDIA Corporation: NVIDIA RTX SDK licence. It may only be redistributed as part of a mod or application, never on its own.
-[*][b]AMD FSR[/b] ([i]amd_fidelityfx_loader_dx12.dll[/i], [i]amd_fidelityfx_upscaler_dx12.dll[/i], and the FSR 3.1.4 shaders built into [i]dinput8.dll[/i]) and the [b]AMD Anti-Lag 2 SDK[/b], Advanced Micro Devices: MIT licence
-[*][b]Intel XeSS[/b] ([i]libxess.dll[/i]; in the frame generation download [i]libxess_fg.dll[/i] and [i]libxell.dll[/i]), © 2025 Intel Corporation: Intel Simplified Software License
-[*][b]Dear ImGui[/b] (the menu), Omar Cornut: MIT licence
-[*][b]NVIDIA Reflex[/b], NVIDIA Corporation, through the NVIDIA driver
+[*][b]NVIDIA DLSS[/b], NVIDIA Corporation (NVIDIA RTX SDK licence), and [b]NVIDIA Reflex[/b] through the NVIDIA driver
+[*][b]AMD FSR[/b] and the [b]AMD Anti-Lag 2 SDK[/b], Advanced Micro Devices (MIT licence)
+[*][b]Intel XeSS[/b], © 2025 Intel Corporation (Intel Simplified Software License)
+[*][b]Dear ImGui[/b] (the menu), Omar Cornut (MIT licence)
 [/list]
 
 [size=4][b]Legal notice[/b][/size]

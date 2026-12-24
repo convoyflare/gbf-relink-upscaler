@@ -2,6 +2,7 @@
 # Build output (bin/, obj/), test runs and SDKs never go in.
 /*
 !/.gitignore
+!/.github/
 !/README.md
 !/docs/
 !/dist/

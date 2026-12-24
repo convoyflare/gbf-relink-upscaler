@@ -1,0 +1,17 @@
+name: Idea for a feature
+description: Something the mod should be able to do.
+title: "Idea: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the mod be able to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help with?
+      description: If another mod or game already does it, add a link or its name.

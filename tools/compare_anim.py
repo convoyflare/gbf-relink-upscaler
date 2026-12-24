@@ -1,4 +1,4 @@
-"""Animated comparison (GIF + animated WebP) from a Ctrl+F8 capture set.
+"""Animated comparison (GIF + animated WebP) from the mod's 45 comparison screenshots (Ctrl + its screenshot key).
 
     python tools/compare_anim.py <relink_shots folder> <output file without extension> [options]
 
@@ -44,7 +44,7 @@ def pick(found, a):
         keys = list(dict.fromkeys(keys))  # native level: game TAA once
     keys = [k for k in keys if k in found]
     if len(keys) < 2:
-        sys.exit("fewer than two matching images: was the set captured with Ctrl+F8?")
+        sys.exit("fewer than two matching images: was the set taken with Ctrl + the screenshot key?")
     return [found[k] for k in keys]
 
 

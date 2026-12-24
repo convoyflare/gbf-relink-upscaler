@@ -99,11 +99,6 @@ msgid "automatic"
 msgstr "자동"
 
 #. menu
-#, c-format, fuzzy
-msgid "automatic (%d fps)"
-msgstr "자동(%d fps)"
-
-#. menu
 #, fuzzy
 msgid ""
 "The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
@@ -438,7 +433,7 @@ msgid ""
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
 "Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
-"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"To see how they look on your screen, choose a screenshot key on the Menu / Language tab and press it together with Ctrl in the game: that saves a picture with every model.\n\n"
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "NVIDIA의 DLSS AI 모델 중 어떤 것으로 화면을 다시 만들지 정합니다.\n\n"
@@ -447,7 +442,7 @@ msgstr ""
 "Transformer: NVIDIA의 DLSS 4 모델입니다.\n"
 "Transformer 2: NVIDIA의 최신 모델(DLSS 4.5)입니다. 그래픽 카드 시간을 가장 많이 사용합니다.\n\n"
 "RTX 5070 Ti 한 대에서 품질, 1440p -> 4K로 측정한 결과: 프레임당 CNN 약 0.8 ms, Transformer 약 1.5 ms, Transformer 2 약 3 ms(프리셋 M)~4 ms(프리셋 L). 느린 카드에서는 더 오래 걸립니다.\n\n"
-"내 화면에서 어떻게 보이는지 확인하려면 게임 중에 Ctrl+F8을 누르십시오. 모든 모델의 스크린샷이 저장됩니다.\n\n"
+"내 화면에서 어떻게 보이는지 확인하려면 '메뉴 / Language' 탭에서 스크린샷 키를 선택하고 게임 중에 Ctrl과 함께 누르십시오. 모든 모델의 이미지가 저장됩니다.\n\n"
 "NVIDIA 앱에서 DLSS 재정의를 설정했다면 드라이버는 여기서 선택한 것 대신 그 설정을 사용합니다."
 
 #. menu
@@ -865,13 +860,18 @@ msgstr ""
 
 #. menu
 #, fuzzy
-msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
-msgstr "선택 다운로드인 'Frame Generation'이 필요합니다. 그 안의 파일을 모드의 다른 파일이 있는 곳에 복사한 다음 게임을 다시 시작하십시오."
+msgid "Its files are missing. Copy all DLL files from the mod's download next to the other files, then restart the game."
+msgstr "필요한 파일이 없습니다. 모드 다운로드에서 모든 DLL 파일을 다른 파일이 있는 곳에 복사한 다음 게임을 다시 시작하십시오."
 
 #. menu
 #, fuzzy
 msgid "Limit for the game's own frames"
 msgstr "게임 자체 프레임의 제한"
+
+#. menu
+#, c-format, fuzzy
+msgid "automatic (%d fps)"
+msgstr "자동(%d fps)"
 
 #. menu
 #, fuzzy
@@ -1076,6 +1076,22 @@ msgid "The menu's colours. High contrast uses white text on black with yellow hi
 msgstr "메뉴의 색상입니다. 고대비는 읽기 쉽도록 검은 바탕에 흰 글자와 노란색 강조를 사용합니다."
 
 #. menu
+#, fuzzy
+msgid "Screenshot key"
+msgstr "스크린샷 키"
+
+#. menu
+#, fuzzy
+msgid ""
+"Press this key in the game to save the same view once with each upscaler, as pictures in the folder relink_shots. That way you can compare them on your own screen. Keep the camera still until it is done (about 20 seconds).\n\n"
+"Together with Shift: also DLSS with sharpening, without the added texture detail and with 16x filtering. Together with Ctrl: every upscaler, quality level and DLSS model (45 pictures, about 3 minutes).\n\n"
+"Off by default, because other mods may use the same key."
+msgstr ""
+"게임 중에 이 키를 누르면 같은 장면을 업스케일러마다 한 장씩 relink_shots 폴더에 이미지로 저장합니다. 내 화면에서 직접 비교할 수 있습니다. 끝날 때까지(약 20초) 카메라를 움직이지 마십시오.\n\n"
+"Shift와 함께 누르면 선명도를 적용한 DLSS, 추가 텍스처 디테일이 없는 DLSS, 16x 필터링을 적용한 DLSS도 저장합니다. Ctrl과 함께 누르면 모든 업스케일러, 품질 수준, DLSS 모델을 저장합니다(45장, 약 3분).\n\n"
+"다른 모드가 같은 키를 사용할 수 있으므로 기본값은 꺼짐입니다."
+
+#. menu
 #, c-format, fuzzy
 msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
 msgstr "메뉴 키: %s. 다른 키를 사용하려면 relink_hook.ini에서 menu_key를 변경하십시오(INSTALL.md 참조)."
@@ -1092,6 +1108,11 @@ msgstr "문제가 있습니까? \"문제 보고서 저장\"을 누르고 relink_
 
 #. menu
 #, fuzzy
+msgid "Hardly tested on AMD, Intel, Steam Deck and Linux so far. A report from you helps, even when everything works."
+msgstr "AMD, Intel, Steam Deck, Linux에서는 아직 거의 테스트되지 않았습니다. 문제없이 작동하는 경우에도 보고서를 보내 주시면 도움이 됩니다."
+
+#. menu
+#, fuzzy
 msgid "Save a problem report"
 msgstr "문제 보고서 저장"
 
@@ -1105,6 +1126,25 @@ msgstr ""
 "게임 폴더에 relink_hook_report.txt를 저장합니다. 이번 실행과 이전 실행의 모드 로그, 모드 설정, 그래픽 카드 정보가 들어 있습니다. 문제를 제보할 때 이 파일을 첨부하십시오.\n\n"
 "Windows 사용자 이름과 컴퓨터 이름은 파일에서 제거됩니다.\n\n"
 "게임이 비정상 종료되었다면 게임을 다시 시작한 뒤 보고서를 저장하십시오. 비정상 종료된 실행의 기록도 포함됩니다."
+
+#. menu
+#, fuzzy
+msgid "Report on GitHub"
+msgstr "GitHub에 제보"
+
+#. menu
+#, fuzzy
+msgid ""
+"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
+"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
+msgstr ""
+"보고서를 저장하고 브라우저에서 모드의 GitHub 페이지를 엽니다. 거기서 양식을 선택하고 게임 폴더의 relink_hook_report.txt를 추가하십시오. 그래픽 카드와 시스템은 이미 입력되어 있습니다.\n\n"
+"보고서는 직접 추가하고 양식을 보낼 때만 전송됩니다. 무료 GitHub 계정이 필요합니다."
+
+#. menu
+#, fuzzy
+msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
+msgstr "브라우저를 열 수 없습니다. 주소는 github.com/convoyflare/gbf-relink-upscaler/issues 입니다"
 
 #. menu
 #, fuzzy
@@ -1438,13 +1478,13 @@ msgstr "현재: 화면 해상도의 {1}%. 목표 {2} fps ({3} ms), 최근: 프�
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
-msgstr "현재: 화면 해상도의 {1}%. 목표: 게임이 그리는 {2} fps (표시 {3} fps), 최근: 프레임당 {4} ms, GPU {5} ms. {6}"
+msgid "Starting..."
+msgstr "시작하는 중..."
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Starting..."
-msgstr "시작하는 중..."
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "현재: 화면 해상도의 {1}%. 목표: 게임이 그리는 {2} fps (표시 {3} fps), 최근: 프레임당 {4} ms, GPU {5} ms. {6}"
 
 #. status line; keep every {n}, any order
 #, fuzzy

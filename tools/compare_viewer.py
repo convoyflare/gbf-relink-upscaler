@@ -1,8 +1,8 @@
-"""Build the interactive comparison page from a Ctrl+F8 capture set.
+"""Build the interactive comparison page from the mod's 45 comparison screenshots (Ctrl + its screenshot key).
 
     python tools/compare_viewer.py <relink_shots folder> <output folder> [--quality 90] [--title "..."]
 
-Reads the images the mod's Ctrl+F8 key writes (all__<upscaler>__<level>__<render %>__<variant>.png), converts them
+Reads the images the mod writes then (all__<upscaler>__<level>__<render %>__<variant>.png), converts them
 to WebP and writes a self-contained page (index.html + img/) that runs from any static host or straight from disk:
 pick any two images (blue = left, orange = right) or a quick comparison, drag the divider between them, step or auto-play through every mode and preset, zoom to the pixel.
 """
@@ -59,7 +59,7 @@ def sort_key(e):
 
 
 def read_index(shots):
-    """all__index.txt, written by the mod's Ctrl+F8 since v20.4: per image the engine's render size and the upscaler's
+    """all__index.txt, written by the mod since v20.4: per image the engine's render size and the upscaler's
     own status (DLSS model / preset, FSR version, XeSS setting). Returns {stem: (render [w, h], status)}."""
     p = shots / "all__index.txt"
     out = {}
@@ -131,7 +131,7 @@ def main():
             continue
         entries.append({"src": p, "stem": p.stem, "up": up, "level": level, "pct": pct, "var": var, "label": describe(up, level, pct, var)})
     if not entries:
-        sys.exit("no all__*.png images found: capture them in the game with Ctrl+F8")
+        sys.exit("no all__*.png images found: take them in the game with Ctrl + the screenshot key")
     entries.sort(key=sort_key)
 
     img_dir = a.out / "img"

@@ -38,6 +38,8 @@ call :case dev dxgi win taa keyhome
 call :case rel dxgi win taa keyhome
 call :case dev dxgi win taa keyshift
 call :case dev dxgi win taa depth0
+call :case dev dxgi jit dlss framegen
+call :case rel dxgi jit dlss framegen
 echo.
 if %FAILS%==0 (echo RESHADE TESTS: ALL PASSED) else (echo RESHADE TESTS: %FAILS% FAILED)
 exit /b %FAILS%
@@ -55,6 +57,8 @@ for %%f in (dinput8.dll nvngx_dlss.dll amd_fidelityfx_loader_dx12.dll amd_fideli
 if not "%2"=="none" copy /y "%RS%" %D%\%2.dll >nul
 if "%4"=="dlss" copy /y testrun\relink_hook_dlss.ini %D%\relink_hook.ini >nul
 if "%4"=="fsr" copy /y testrun\relink_hook.ini %D%\relink_hook.ini >nul
+if "%5"=="framegen" copy /y %B%\amd_fidelityfx_framegeneration_dx12.dll %D%\ >nul
+if "%5"=="framegen" (echo [framegen]& echo mode=fsrfg) >> %D%\relink_hook.ini
 if "%5"=="keyhome" (echo [menu]& echo menu_key=home) > %D%\relink_hook.ini
 if "%5"=="keyshift" (echo [menu]& echo menu_key=home) > %D%\relink_hook.ini
 > %D%\ReShade.ini (
@@ -103,6 +107,10 @@ if "%5"=="keyhome" (
   findstr /c:"is also ReShade's menu key" %L% >nul && (echo   FAIL: key clash reported without one & set OK=0)
 )
 if "%5"=="keyshift" (findstr /c:"with Ctrl/Shift/Alt" %L% >nul || (echo   FAIL: ReShade's Shift+Home not read & set OK=0))
+if "%5"=="framegen" (
+  findstr /c:"frame generation: not switched on, another tool wraps Direct3D 11" %L% >nul || (echo   FAIL: frame generation not refused & set OK=0)
+  findstr /c:"FSR-FG on the game" %L% >nul && (echo   FAIL: frame generation started under ReShade & set OK=0)
+)
 if exist %D%\ReShade.log (findstr /c:"Relink Upscaler" %D%\ReShade.log >nul || (echo   FAIL: add-on name not in ReShade.log & set OK=0))
 :taa
 if "%1"=="dev" if "%3"=="win" (findstr /c:"TAA draw recognised" %L% >nul || (echo   FAIL: TAA draw not recognised & set OK=0))

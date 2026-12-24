@@ -16,7 +16,7 @@ inline bool DevEnv(const wchar_t*, wchar_t* buf, DWORD n) { if (buf && n) buf[0]
 inline bool DevKey(int) { return false; }
 #endif
 
-#define RELINK_VERSION "v22.0"
+#define RELINK_VERSION "v23.0"
 
 enum Upscaler { kUpDLSS = 0, kUpGameTAA = 1, kUpOff = 2, kUpFSR = 3, kUpAuto = 4, kUpXeSS = 5 }; // Auto: DLSS, else FSR, else game TAA at native (never XeSS)
 enum DlssMode { kDlssDLAA = 0, kDlssQuality, kDlssBalanced, kDlssPerformance, kDlssUltraPerf, kDlssCustom, kDlssModeCount };
@@ -58,6 +58,8 @@ unsigned long long Hook_EngineFrames();          // frames the game has started 
 float Hook_UpscalerGpuMs();                    // upscaler GPU time per frame, ms (smoothed; 0 until measured)
 ID3D11Device* Hook_RealDevice();               // the game's D3D11 device once created (real one under ReShade), else null
 bool Hook_D3DWrapped();                         // another tool (ReShade, ...) wraps the game's D3D11 objects: no upscaling
+bool Hook_D3DBetween();                         // that, or ReShade with the upscalers running underneath it: no frame generation. The game's
+                                                // swapchain is ReShade's then, the frame's inputs are not: the generator would get none
 
 // Provided by overlay.cpp
 void   Overlay_Init();                          // DllMain: load settings
@@ -84,11 +86,11 @@ int    Overlay_FpsLimit();                      // frame rate limit, 0 = off
 int    Overlay_ReflexMode();                    // ReflexMode (latency.h)
 bool   Overlay_AntiLag2();                      // AMD Anti-Lag 2 on
 void   Overlay_ForceDlssMode(int mode);         // resolution audit: temporary DLSS mode (-1 = the menu setting); not saved
-// comparison screenshots (F8): temporary upscaler (-1 = the menu setting), its quality level (DlssMode values, also
+// comparison screenshots: temporary upscaler (-1 = the menu setting), its quality level (DlssMode values, also
 // used for FSR) and the game-TAA render scale in percent; not saved
 void   Overlay_ForceUpscaler(int upscaler, int level, int taaPct);
-void   Overlay_ForceExtras(int dlssSharpPct, int mipBias, int af16); // Shift+F8: temporary sharpening / mip bias / 16x filtering (-1 = menu)
-void   Overlay_ForceDlssPreset(int idx);       // Ctrl+F8: temporary DLSS preset, ini index 0..6 (default,K,J,L,M,F,E); -1 = menu
+void   Overlay_ForceExtras(int dlssSharpPct, int mipBias, int af16); // with Shift: temporary sharpening / mip bias / 16x filtering (-1 = menu)
+void   Overlay_ForceDlssPreset(int idx);       // with Ctrl: temporary DLSS preset, ini index 0..6 (default,K,J,L,M,F,E); -1 = menu
 int    Overlay_MenuQualityLevel();              // DlssMode of the menu's DLSS / FSR quality (Quality if neither is selected)
 double Overlay_LevelScale(int upscaler, int level); // render scale of a quality level for DLSS / FSR / XeSS
 struct DlssCalib {                              // menu "DLSS calibration" switches
@@ -111,6 +113,7 @@ int    Overlay_FsrBackend();                    // the [fsr] backend setting alo
 void   Overlay_GetFsrSettings(FsrSettings* s);
 bool   Overlay_MenuOpen();
 void   Overlay_AvoidMenuKey(int vk);            // ReShade's menu key (no modifiers): the mod's menu uses another key this session
+int    Overlay_ShotKey(const char** label);   // [menu] screenshot_key: virtual key of the comparison screenshots and its name; 0 = none
 const char* Overlay_MenuKeyName();              // [menu] menu_key as shown to the user, e.g. "Insert" or "Insert or Home"
 
 // Hook of one function the game's exe imports (its IAT slot). Used by overlay.cpp.

@@ -1,0 +1,66 @@
+name: Something doesn't work
+description: Crash, black screen, blurry picture, stutter and so on. Takes about two minutes.
+title: "Problem: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        1. If you use other mods, take them out of the game folder and check that the problem is still there.
+        2. In the game, press **Insert**, open the **Help** tab and press **Save a problem report**.
+        3. Add the file `relink_hook_report.txt` from the game folder below.
+
+        Reports without the file can't be looked into.
+  - type: upload
+    id: report
+    attributes:
+      label: Report file
+      description: "`relink_hook_report.txt`. Your Windows user name is removed from it. If the game doesn't start, add `relink_hook.log` and `relink_hook.prev.log` from the game folder instead; those two may show your user name in a folder path."
+    validations:
+      required: true
+      accept: ".txt,.log"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see, and when? What did you do just before?
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card
+      placeholder: "Example: Radeon RX 7800 XT"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Windows 11, Windows 10, Steam Deck or Linux
+    validations:
+      required: true
+  - type: input
+    id: mods
+    attributes:
+      label: Other mods and tools you use
+      placeholder: None, or for example ReShade, MSI Afterburner
+  - type: upload
+    id: pictures
+    attributes:
+      label: Screenshots or a video
+      description: Optional, but it helps when the picture looks wrong.
+    validations:
+      required: false
+      accept: ".png,.jpg,.jpeg,.webp,.mp4,.webm"
+  - type: dropdown
+    id: alone
+    attributes:
+      label: Does it also happen without other mods?
+      options:
+        - "Yes"
+        - "No, only together with another mod"
+        - "Not checked"
+    validations:
+      required: true

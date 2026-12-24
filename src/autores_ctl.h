@@ -2,7 +2,7 @@
 // made-up frame times. autores.cpp feeds it the frame interval and the GPU time of each frame.
 //
 // The game reallocates all of its render targets when the render size changes (the upscaler's input textures change
-// size with every quality level: relink_hook.log of the Ctrl+F8 capture), and the frame of a change takes longer.
+// size with every quality level: relink_hook.log of the capture with every level), and the frame of a change takes longer.
 // So the size moves between a few fixed steps, at most once every few seconds, and only on a clear, lasting signal:
 //   All of it by the frame times without the longest tenth: no resolution helps against single long frames, and in the game
 //   they made it take back steps that had helped.

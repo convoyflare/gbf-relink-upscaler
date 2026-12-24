@@ -99,11 +99,6 @@ msgid "automatic"
 msgstr "自動"
 
 #. menu
-#, c-format, fuzzy
-msgid "automatic (%d fps)"
-msgstr "自動（%d fps）"
-
-#. menu
 #, fuzzy
 msgid ""
 "The frame rate to hold. Automatic (0): your frame rate limit if you set one, otherwise your display's refresh rate, but at most 120, because the game never runs faster than that.\n\n"
@@ -438,7 +433,7 @@ msgid ""
 "Transformer: NVIDIA's DLSS 4 model.\n"
 "Transformer 2: NVIDIA's newest model (DLSS 4.5). Costs the most graphics card time.\n\n"
 "Measured on one RTX 5070 Ti, Quality 1440p -> 4K: CNN about 0.8 ms per frame, Transformer about 1.5 ms, Transformer 2 about 3 ms (preset M) to 4 ms (preset L). Slower cards need longer.\n\n"
-"To see how they look on your screen, press Ctrl+F8 in game: it saves a screenshot with every model.\n\n"
+"To see how they look on your screen, choose a screenshot key on the Menu / Language tab and press it together with Ctrl in the game: that saves a picture with every model.\n\n"
 "If you set a DLSS override in the NVIDIA app, the driver uses that instead of this choice."
 msgstr ""
 "NVIDIA のどの DLSS AI モデルで映像を再構築するかを選びます。\n\n"
@@ -447,7 +442,7 @@ msgstr ""
 "Transformer：NVIDIA の DLSS 4 モデルです。\n"
 "Transformer 2：NVIDIA の最新モデル（DLSS 4.5）です。グラフィックスカードの処理時間が最も長くなります。\n\n"
 "RTX 5070 Ti 1枚で、クオリティ 1440p -> 4K で計測した結果：CNN は1フレームあたり約 0.8 ms、Transformer は約 1.5 ms、Transformer 2 は約 3 ms（プリセット M）から 4 ms（プリセット L）。より遅いカードではさらに時間がかかります。\n\n"
-"自分の画面での見え方を確認するには、ゲーム中に Ctrl+F8 を押してください。すべてのモデルでスクリーンショットを保存します。\n\n"
+"自分の画面での見え方を確認するには、「メニュー / Language」タブでスクリーンショットキーを選び、ゲーム中に Ctrl と一緒に押してください。すべてのモデルの画像を保存します。\n\n"
 "NVIDIA アプリで DLSS のオーバーライドを設定している場合、ドライバーはここでの選択ではなくそちらを使います。"
 
 #. menu
@@ -865,13 +860,18 @@ msgstr ""
 
 #. menu
 #, fuzzy
-msgid "Needs the optional Frame Generation download: copy its files next to the mod's other files, then restart the game."
-msgstr "別ダウンロードの「Frame Generation」が必要です。その中のファイルを MOD のほかのファイルと同じ場所にコピーし、ゲームを再起動してください。"
+msgid "Its files are missing. Copy all DLL files from the mod's download next to the other files, then restart the game."
+msgstr "必要なファイルがありません。MOD のダウンロードからすべての DLL ファイルをほかのファイルと同じ場所にコピーし、ゲームを再起動してください。"
 
 #. menu
 #, fuzzy
 msgid "Limit for the game's own frames"
 msgstr "ゲーム自体のフレームの上限"
+
+#. menu
+#, c-format, fuzzy
+msgid "automatic (%d fps)"
+msgstr "自動（%d fps）"
 
 #. menu
 #, fuzzy
@@ -1076,6 +1076,22 @@ msgid "The menu's colours. High contrast uses white text on black with yellow hi
 msgstr "メニューの配色です。ハイコントラストは、読みやすいように、黒地に白い文字と黄色の強調表示を使います。"
 
 #. menu
+#, fuzzy
+msgid "Screenshot key"
+msgstr "スクリーンショットキー"
+
+#. menu
+#, fuzzy
+msgid ""
+"Press this key in the game to save the same view once with each upscaler, as pictures in the folder relink_shots. That way you can compare them on your own screen. Keep the camera still until it is done (about 20 seconds).\n\n"
+"Together with Shift: also DLSS with sharpening, without the added texture detail and with 16x filtering. Together with Ctrl: every upscaler, quality level and DLSS model (45 pictures, about 3 minutes).\n\n"
+"Off by default, because other mods may use the same key."
+msgstr ""
+"ゲーム中にこのキーを押すと、同じ場面をアップスケーラーごとに 1 枚ずつ、relink_shots フォルダーに画像として保存します。自分の画面で見比べることができます。終わるまで（約 20 秒）カメラを動かさないでください。\n\n"
+"Shift と一緒に押すと、シャープニングあり、テクスチャ精細化なし、16x フィルタリングありの DLSS も保存します。Ctrl と一緒に押すと、すべてのアップスケーラー、品質レベル、DLSS モデルを保存します（45 枚、約 3 分）。\n\n"
+"ほかの MOD が同じキーを使うことがあるため、初期設定ではオフです。"
+
+#. menu
 #, c-format, fuzzy
 msgid "Menu key: %s. To use another key, change menu_key in relink_hook.ini (see INSTALL.md)."
 msgstr "メニューキー：%s。別のキーにするには、relink_hook.ini の menu_key を変更してください（INSTALL.md を参照）。"
@@ -1092,6 +1108,11 @@ msgstr "問題がありますか？「問題レポートを保存」を押して
 
 #. menu
 #, fuzzy
+msgid "Hardly tested on AMD, Intel, Steam Deck and Linux so far. A report from you helps, even when everything works."
+msgstr "AMD、Intel、Steam Deck、Linux ではまだほとんどテストされていません。問題なく動いた場合も、レポートを送っていただけると助かります。"
+
+#. menu
+#, fuzzy
 msgid "Save a problem report"
 msgstr "問題レポートを保存"
 
@@ -1105,6 +1126,25 @@ msgstr ""
 "ゲームフォルダーに relink_hook_report.txt を書き出します。内容は、今回と前回のセッションの MOD のログ、MOD の設定、グラフィックスカードの情報です。問題を報告するときに、このファイルを添付してください。\n\n"
 "Windows のユーザー名とコンピューター名は取り除かれます。\n\n"
 "ゲームがクラッシュした場合は、もう一度起動してからレポートを保存してください。クラッシュしたセッションも含まれます。"
+
+#. menu
+#, fuzzy
+msgid "Report on GitHub"
+msgstr "GitHub で報告"
+
+#. menu
+#, fuzzy
+msgid ""
+"Saves the report and opens the mod's GitHub page in your browser. Choose a form there and add relink_hook_report.txt from the game folder. Your graphics card and system are already filled in.\n\n"
+"The report is only sent when you add it and send the form yourself. You need a free GitHub account."
+msgstr ""
+"レポートを保存し、MOD の GitHub ページをブラウザーで開きます。そこでフォームを選び、ゲームフォルダーの relink_hook_report.txt を追加してください。グラフィックスカードとシステムは入力済みです。\n\n"
+"レポートは、自分で追加してフォームを送信したときにだけ送られます。無料の GitHub アカウントが必要です。"
+
+#. menu
+#, fuzzy
+msgid "Could not open the browser. The address is github.com/convoyflare/gbf-relink-upscaler/issues"
+msgstr "ブラウザーを開けませんでした。アドレスは github.com/convoyflare/gbf-relink-upscaler/issues です"
 
 #. menu
 #, fuzzy
@@ -1438,13 +1478,13 @@ msgstr "現在は画面解像度の {1}%。目標 {2} fps ({3} ms)、直近：1�
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
-msgstr "現在は画面解像度の {1}%。目標：ゲームの描画 {2} fps（表示 {3} fps）、直近：1フレーム {4} ms、GPU {5} ms。{6}"
+msgid "Starting..."
+msgstr "開始しています..."
 
 #. status line; keep every {n}, any order
 #, fuzzy
-msgid "Starting..."
-msgstr "開始しています..."
+msgid "Now {1}% of your resolution. Target {2} fps drawn by the game ({3} fps shown); last: {4} ms per frame, GPU {5} ms. {6}"
+msgstr "現在は画面解像度の {1}%。目標：ゲームの描画 {2} fps（表示 {3} fps）、直近：1フレーム {4} ms、GPU {5} ms。{6}"
 
 #. status line; keep every {n}, any order
 #, fuzzy
