@@ -25,6 +25,7 @@ Everything was measured on one PC: Windows 11, NVIDIA GeForce RTX 5070 Ti, 4K (3
 
 - The longest frame of that fight took 32.1 ms. From the start of a frame to its picture: 29.7 ms.
 - Switching it off, on and between the three makers, eight times at the title screen: the longest frame took 44 ms.
+- Drawn per second in a town, in the first 5 seconds after switching each one on: NVIDIA's 59.0, AMD's 59.1, Intel's 48.1 and 52.1 (two tries). Over the next minute Intel's averaged 56.0. Its pictures had to wait although the graphics card was not fully busy, probably because of NVIDIA's "Max Frame Rate" setting (120 on this PC).
 - Why 59 and not 60? With *Automatic*, the mod stays just under half of what can be shown. That is your screen's refresh rate, or NVIDIA's "Max Frame Rate" setting if it is lower. On this PC that setting is 120. (In the 12 minutes of normal play the limit was set higher by hand, so NVIDIA's setting held it at 60.)
 
 **In the test program**, all three. "Input to picture" is the time from reading the input to the picture going to the screen; your mouse, controller and screen add their own.
@@ -118,7 +119,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **FSR 3.1** | On the NVIDIA card: AMD's runtime (FSR 3.1.6) and the built-in FSR 3.1.4 |
 | **XeSS** | On the NVIDIA card: all levels. Over 6,000 frames at Ultra Quality with no failures, about 1.7 ms of graphics card time |
 | **Automatic resolution** (experimental) | With the built-in FSR in a boss fight, target 120: mostly at 85%, 118.8 frames per second on average. With frame generation on, the same fight stayed at 100% until its last explosion. With DLSS in a town and one fight, briefly with AMD's runtime |
-| **Frame generation** (experimental) | At 4K. NVIDIA's: about 12 minutes of normal play (60 frames per second drawn, 120 sent to the screen), then a boss fight of almost 7 minutes (59 drawn, 118 sent to the screen, longest frame 32 ms). It ran with DLSS, with FSR, with the game's own TAA and without anti-aliasing. AMD's and Intel's: for a short time in a town and at the title screen; Intel's also for about 11 minutes with v22.0. Switched on, off and between all three eight times at the title screen: longest frame 44 ms. Not tested: other cards, HDR, MSI Afterburner / RivaTuner, recording programs |
+| **Frame generation** (experimental) | At 4K. NVIDIA's: about 12 minutes of normal play (60 frames per second drawn, 120 sent to the screen), then a boss fight of almost 7 minutes (59 drawn, 118 sent to the screen, longest frame 32 ms). It ran with DLSS, with FSR, with the game's own TAA and without anti-aliasing. AMD's and Intel's: for a short time in a town and at the title screen; Intel's also for about 11 minutes with v22.0. Switched on, off and between all three at the title screen (eight times, longest frame 44 ms) and in a town, where Intel's ran less evenly than the other two ([numbers](#frame-generation)). Not tested: other cards, HDR, MSI Afterburner / RivaTuner, recording programs |
 | **Sharpening** | With DLSS. The separate strength for moving parts with DLSS, the built-in FSR and XeSS, not with AMD's runtime |
 | **FSR "Reduce ghosting"** (experimental) | No clear difference seen |
 | **16x filtering, mip bias** | On and off |
@@ -126,7 +127,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **NVIDIA Reflex** | On and On + Boost, confirmed by the driver. The delay was only measured in the [test program](#nvidia-reflex) |
 | **AMD Anti-Lag 2** (experimental) | Never seen running: no Radeon card here |
 | **Menu** | All tabs, help popups, text size 150% and 200%, High contrast, the graph. English, German, French, Japanese, Korean and Simplified Chinese; the other languages only in a test program |
-| **Comparison screenshots, problem report** | All three sets (45 of 45 images in the largest) and the report. Not tested in the game: another key than F8, and the button "Show in folder" |
+| **Comparison screenshots, problem report** | All three sets (45 of 45 images in the largest) and the report. The screenshot key set to F8, to F9 and to Off. Not tested in the game: the button "Show in folder" |
 | **ReShade 6.7.3** | As `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects. No upscaling failures, and depth effects follow the camera |
 | **NVIDIA Smooth Motion** | On and off, with DLSS, the menu and the Steam overlay |
 | **Lossless Scaling 3.3** | LSFG 4.0 at 2x, with the game capped at 60 fps by the mod: 120 frames per second sent to the screen, and DLSS and the mod's menu kept working |
@@ -134,7 +135,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **Ultimate ASI Loader 10.1.2** | As `dinput8.dll` with this mod as `relink_upscaler.asi`, and as `winmm.dll` with this mod as `dinput8.dll` |
 | **Online co-op** | It works |
 
-**Only in a test program, not in the game:** the input delay of frame generation and Reflex, that frame generation stays off with ReShade, the choice of the screenshot key, the built-in FSR under DXVK (the graphics layer Proton uses), and FSR 3.1 and XeSS on the integrated AMD graphics of a Ryzen 7000. Its driver doesn't offer Anti-Lag 2: the mod said so and used its own limiter.
+**Only in a test program, not in the game:** the input delay of frame generation and Reflex, that frame generation stays off with ReShade, the built-in FSR under DXVK (the graphics layer Proton uses), and FSR 3.1 and XeSS on the integrated AMD graphics of a Ryzen 7000. Its driver doesn't offer Anti-Lag 2: the mod said so and used its own limiter.
 
 **Only simulated:** a game update that changes the `.exe`. No real one has been released since the mod came out.
 

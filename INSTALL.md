@@ -161,7 +161,7 @@ The measured numbers are [here](https://github.com/convoyflare/gbf-relink-upscal
 |---|---|
 | **NVIDIA DLSS** | A GeForce RTX 40 or newer, driver 520 or newer, and Windows 10 20H1 or newer (NVIDIA's requirements). If you have such a card, start with this one: it is the one I tested most |
 | **AMD FSR** | A DirectX 12 graphics card. AMD's file also has an AI version for the Radeon RX 9000; I have never seen it running |
-| **Intel XeSS** | A graphics card with Shader Model 6.4, and the Microsoft Visual C++ 2015-2022 Redistributable (x64), version 14.40 or newer (Intel's requirements) |
+| **Intel XeSS** | A graphics card with Shader Model 6.4, and the Microsoft Visual C++ 2015-2022 Redistributable (x64), version 14.40 or newer (Intel's requirements). On my NVIDIA card it ran less evenly than the other two |
 
 **All three need:**
 
