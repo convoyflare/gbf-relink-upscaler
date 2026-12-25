@@ -72,8 +72,9 @@ While frame generation runs, Reflex stays off. The mod already starts each frame
 ## Automatic resolution
 
 - **Boss fight in the game**, target 120, built-in FSR, no frame generation: down to 85% of the resolution after 1.4 seconds, 85% for most of the time, 75% for 12 seconds and again at the end. 118.8 frames per second on average over almost two and a half minutes, 111.9 in the slowest 5 seconds.
+- **XeSS in a boss fight in the game**, target 120, no frame generation, played by a program for 3 minutes: the log shows steps between 66.7% and 100% of the resolution (it lists only the first 20 steps of a session, then one value per minute). In the town before the fight it went down to 50%. After 40,550 frames, none had failed.
 - **Sudden heavy load** (added on purpose at the title screen, frame generation on): straight from 100% to 58% after 1.5 to 1.7 seconds, then 59 drawn and 118 sent to the screen again.
-- **XeSS** (test program, 4K output): a change of the resolution takes 0.1 to 0.3 ms of processor time, and XeSS keeps what it knows of the pictures before. Starting it anew for each size took 42 to 47 ms, and the first picture after that was coarser.
+- **What a change costs with XeSS** (test program, 4K output): it takes 0.1 to 0.3 ms of processor time, and XeSS keeps what it knows of the pictures before. Starting it anew for each size took 42 to 47 ms, and the first picture after that was coarser.
 
 ## What the upscalers cost
 
@@ -137,14 +138,14 @@ If too much is missing, the upscaling stays off until the mod is updated. After 
 
 ## What was tested
 
-Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. **Anything not listed here has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.1.
+Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. **Anything not listed here has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.2.
 
 | What | How it was tested, in the game |
 |---|---|
 | **DLSS** | Every quality level with each of the six presets, with the NVIDIA app override off; the mod's own list confirmed the preset for all 30 images. Also the warning when the override is on |
 | **FSR 3.1** | On the NVIDIA card: AMD's runtime (FSR 3.1.6) and the built-in FSR 3.1.4 |
 | **XeSS** | On the NVIDIA card: all levels. Over 6,000 frames at Ultra Quality with no failures, about 1.7 ms of graphics card time |
-| **Automatic resolution** (experimental) | With the built-in FSR in a boss fight, target 120: mostly at 85%, 118.8 frames per second on average. With frame generation on, the same fight stayed at 100% until its last explosion. With DLSS in a town and one fight, briefly with AMD's runtime. With XeSS only in the test program |
+| **Automatic resolution** (experimental) | With the built-in FSR in a boss fight, target 120: mostly at 85%, 118.8 frames per second on average. With frame generation on, the same fight stayed at 100% until its last explosion. With DLSS in a town and one fight, briefly with AMD's runtime. With XeSS in a town and in 3 minutes of a boss fight, target 120, no frame generation: steps between 50% and 100% in the log, no failures |
 | **Frame generation** (experimental) | At 4K. NVIDIA's: about 12 minutes of normal play (60 frames per second drawn, 120 sent to the screen), then a boss fight of almost 7 minutes (59 drawn, 118 sent to the screen, longest frame 32 ms). It ran with DLSS, with FSR, with the game's own TAA and without anti-aliasing. AMD's and Intel's: for a short time in a town and at the title screen; Intel's also for about 11 minutes with v22.0. Switched on, off and between all three at the title screen (eight times, longest frame 44 ms) and in a town, where Intel's ran less evenly than the other two ([numbers](#frame-generation)). With v23.1's code in a town: NVIDIA's with stutters made on purpose, and Intel's for a few minutes. Not tested: other cards, HDR, MSI Afterburner / RivaTuner, recording programs |
 | **Sharpening** | With DLSS. The separate strength for moving parts with DLSS, the built-in FSR and XeSS, not with AMD's runtime |
 | **FSR "Reduce ghosting"** (experimental) | No clear difference seen |
@@ -152,7 +153,7 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 | **Frame rate limit** | At 60 fps |
 | **NVIDIA Reflex** | On and On + Boost, confirmed by the driver. The delay was only measured in the [test program](#nvidia-reflex) |
 | **AMD Anti-Lag 2** (experimental) | Never seen running: no Radeon card here |
-| **Menu** | All tabs, help popups, text size 150% and 200%, High contrast, the graph. English, German, French, Japanese, Korean and Simplified Chinese; the other languages and *Reset settings* only in a test program. With a controller (8BitDo Ultimate 3C+): opened and closed at the title screen, the rest only in a test program |
+| **Menu** | All tabs, help popups, text size 150% and 200%, High contrast, the graph. English, German, French, Japanese, Korean and Simplified Chinese; the other languages and *Reset settings* only in a test program. With a controller (8BitDo Ultimate 3C+): opened and closed at the title screen. In 3 minutes of a boss fight in which a program pressed the buttons, it never opened by accident; it opened, changed tabs and closed when it should. The rest only in a test program |
 | **Comparison screenshots, problem report** | All three sets (45 of 45 images in the largest) and the report. The screenshot key set to F8, to F9 and to Off. Not tested in the game: the button "Show in folder" |
 | **ReShade 6.7.3** | As `dxgi.dll`, with DLSS Performance and the MXAO, Vibrance and LumaSharpen effects. No upscaling failures, and depth effects follow the camera |
 | **NVIDIA Smooth Motion** | On and off, with DLSS, the menu and the Steam overlay |

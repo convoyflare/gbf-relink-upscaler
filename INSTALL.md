@@ -270,14 +270,14 @@ The exact technical requirements are [here](https://github.com/convoyflare/gbf-r
 
 ## What was tested
 
-Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.1.
+Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.2.
 
 ## Version history
 
-**Next version** (not released yet)
+**v23.2**
 
-- Automatic resolution now also works with XeSS. If you already had it switched on, it takes effect with this version.
 - The menu can be opened and used with a controller (EXPERIMENTAL). You can choose the buttons.
+- Automatic resolution now also works with XeSS. If you already had it switched on, it takes effect with this version.
 - New button **Reset settings** on the Help tab: puts the picture and frame rate settings back to how they were right after installing.
 - After a game update, the mod now tries to adapt by itself. If it can't, the upscaling switches itself off, as before. This was tested with simulated updates only.
 - Fixed: with AMD's FSR, automatic resolution could leave small picture errors for a moment after it changed the resolution. I saw this in a test only, never in the game.
