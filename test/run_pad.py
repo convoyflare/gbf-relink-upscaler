@@ -2,6 +2,7 @@ r"""The menu with a controller, on the stand-in game with a pretend xinput9_1_0.
 what the game gets to see of it. Usage: run_pad.py <project folder> [case ...]   Needs build.cmd and test\run_pad.cmd, which starts this."""
 import os, pathlib, re, shutil, subprocess, sys, threading
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, str(pathlib.Path(__file__).parent)); import gone
 root = pathlib.Path(sys.argv[1]).resolve(); out = root / 'testrun_pad'; only = sys.argv[2:]
 LB, RB, VIEW, MENU, A, B, L3, R3 = 0x100, 0x200, 0x20, 0x10, 0x1000, 0x2000, 0x40, 0x80
 HOLD = 100  # so many pictures both buttons are held: more than half a second, at up to 165 pictures per second
@@ -10,16 +11,15 @@ last = threading.local()  # .when[n]: the millisecond at which picture n began, 
 
 def go(name, ini, pad, env=None, frames=300, build='dev'):
     """One run in its own folder -> (what is wrong, its log, its settings file, what the game saw: {place: [(frame, state)]}, reads of the game, of the DLL)."""
-    d = out / name; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); bad = []
+    d = out / name; gone.fresh(d); bad = []
     for f in (root / 'bin' / build).glob('*.dll'): shutil.copy2(f, d) if f.name == 'dinput8.dll' else os.link(f, d / f.name)
     for f in ('fake_game.exe', 'xinput9_1_0.dll'): shutil.copy2(out / f, d)
     if ini is not None: (d / 'relink_hook.ini').write_text(ini, 'ascii')
     e = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_'))} | dict(FAKE_ADAPTER='NVIDIA', FAKE_PRESENT_SYNC='1', RELINK_TEST_FRAMES=str(frames), RELINK_TEST_PAD='1', FAKE_PAD=pad) | (env or {})
-    try: r = subprocess.run([str(d / 'fake_game.exe'), 'jit'], cwd=d, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90, creationflags=0x08000000).returncode
-    except subprocess.TimeoutExpired: r = -1
+    r = gone.run([str(d / 'fake_game.exe'), 'jit'], 90, d / 'relink_hook.log', cwd=d, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     text = lambda n: (d / n).read_text('utf-8', 'replace') if (d / n).exists() else ''
     log, seen = text('relink_hook.log'), text('pad_seen.txt')
-    if r: bad.append(f'exit code {r & 0xFFFFFFFF:#x}')
+    if r != 0: bad.append('still running after 90 s' if r is None else f'exit code {r:#x}')
     if '[game exited normally]' not in log: bad.append('no clean end')
     if 'SAME NUMBER' in seen: bad.append('a change without a new packet number')
     places = {}

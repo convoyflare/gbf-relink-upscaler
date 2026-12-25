@@ -62,7 +62,7 @@ Anything not listed as tested has not been tested, and there is no guarantee it 
 [line]
 [size=4][b]Good to know[/b][/size]
 [list]
-[*][b]Game updates:[/b] after some updates, the upscaling switches itself off until the mod is updated. The game keeps working with its own picture. This was tested with a simulated update only.
+[*][b]Game updates:[/b] after a game update, the mod tries to adapt by itself. If it can't, the upscaling switches itself off until the mod is updated, and the game keeps working with its own picture. This was tested with simulated updates only.
 [*][b]Online play:[/b] it works in online co-op, but use it there at your own risk: Cygames hasn't published a mod policy for this game. The mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. [url=https://github.com/convoyflare/gbf-relink-upscaler/blob/main/INSTALL.md#good-to-know]What it does change[/url]
 [*][b]ReShade:[/b] install it as usual, nothing to set up.
 [*][b]Other upscaler or anti-aliasing mods[/b] conflict with this one.

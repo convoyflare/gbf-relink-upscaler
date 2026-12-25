@@ -2,6 +2,7 @@
 param([string]$Dir, [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $fail = 0
+$env:TEST_HIDDEN = '0' # frame generation needs a window that is really shown
 $testEnv = 'FAKE_GAMESC', 'FAKE_HUD', 'FAKE_PAN', 'FAKE_4K', 'RELINK_TEST_FG_FAIL', 'RELINK_TEST_FRAMEGEN', 'RELINK_TEST_PRESS', 'JIT_OUT', 'FAKE_FRAMEGEN', 'RELINK_HOOK_SNAPSHOT', 'FAKE_RECREATE', 'FAKE_RESIZE', 'RELINK_TEST_FG_DRIVERMAX', 'RELINK_TEST_TAB', 'RELINK_TEST_FGSEQ', 'RELINK_TEST_FG_NOFILES'
 # The game goes on with its own pictures while a generator starts, and NVIDIA's takes up to 3 seconds. So every number of a
 # frame that comes after the first start (chosen in the ini, or the first one in RELINK_TEST_FGSEQ) is moved by this many.

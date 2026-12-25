@@ -3,6 +3,7 @@ contexts of a kind, so the hooks work differently there; NVIDIA DLSS and everyth
 and the mod has to go on without it. Usage: run_dxvk.py <project folder> <folder with DXVK's d3d11.dll and dxgi.dll> [only-regex] [build folder]"""
 import os, pathlib, re, shutil, stat, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, str(pathlib.Path(__file__).parent)); import gone
 root, dxvk = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve(); only = sys.argv[3] if len(sys.argv) > 3 else ''
 bins = pathlib.Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else root / 'bin'; out = root / 'testrun_dxvk_now'
 exe = next(p for p in (root / 'testrun_lang' / 'fake_game.exe', root / 'test' / 'fake_game.exe', root / 'testrun' / 'fake_game.exe') if p.exists())
@@ -17,7 +18,7 @@ def case(name, mode, up='fsr', back='builtin', fg='off', build='dev', frames=400
 def run(c):
     d = out / c['name']; bad = []
     for f in d.rglob('*') if d.exists() else (): os.chmod(f, stat.S_IWRITE)
-    shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+    gone.fresh(d)
     for f in (bins / ('dev' if c['build'] == 'dev' else '')).glob('*.dll'):
         if f.name == 'dinput8.dll': shutil.copy2(f, d)
         else:
@@ -25,11 +26,10 @@ def run(c):
             except OSError: shutil.copy2(f, d)
     for f in ('d3d11.dll', 'dxgi.dll'): shutil.copy2(dxvk / f, d)
     shutil.copy2(exe, d / 'fake_game.exe'); (d / 'relink_hook.ini').write_bytes(INI.format(**c).encode())
-    env = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_', 'DXVK_'))} | dict(FAKE_ADAPTER='NVIDIA', FAKE_PRESENT_SYNC='1', RELINK_TEST_FRAMES=str(c['frames']), DXVK_LOG_LEVEL='warn', DXVK_LOG_PATH=str(d)) | c['env']
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_', 'DXVK_'))} | dict(FAKE_ADAPTER='NVIDIA', FAKE_PRESENT_SYNC='1', RELINK_TEST_FRAMES=str(c['frames']), DXVK_LOG_LEVEL='warn', DXVK_LOG_PATH=str(d), TEST_HIDDEN='1' if c['fg'] == 'off' else '0') | c['env'] # frame generation needs a window that is really shown
     p = subprocess.Popen([str(d / 'fake_game.exe'), c['mode']], cwd=d, env=env, stdout=open(d / 'stdout.txt', 'w'), stderr=subprocess.STDOUT, creationflags=0x08000000)
-    try: p.wait(90)
-    except subprocess.TimeoutExpired: p.kill(); bad.append('did not end within 90 s')
-    if p.returncode: bad.append(f'exit code {p.returncode & 0xFFFFFFFF:#x}')
+    r = gone.wait(p, 90, d / 'relink_hook.log')
+    if r != 0: bad.append('did not end within 90 s' if r is None else f'exit code {r:#x}')
     log = (d / 'relink_hook.log').read_text('utf-8', 'replace') if (d / 'relink_hook.log').exists() else ''; text = log + (d / 'stdout.txt').read_text('utf-8', 'replace')
     bad += [f'missing /{w}/' for w in ('shared class vtable, e.g. DXVK', *c['want']) if not re.search(w, text)] + [f'unexpected /{w}/' for w in ('exception 0x', 'hook cycle', *c['never']) if re.search(w, text)]
     if '[game exited normally]' not in log: bad.append('no clean end')

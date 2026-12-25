@@ -3,21 +3,21 @@ when XeSS is chosen again. Automatic resolution: one context for all sizes. DLSS
 textures does not matter. Usage: run_xess.py <project folder>"""
 import os, pathlib, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, str(pathlib.Path(__file__).parent)); import gone
 root = pathlib.Path(sys.argv[1]).resolve(); out = root / 'testrun_xess'
 exe = next(p for p in (root / 'testrun_lang' / 'fake_game.exe', root / 'testrun' / 'fake_game.exe', root / 'test' / 'fake_game.exe') if p.exists())
 NO = 'outside every XeSS quality range'
 
 
 def run(name, size, frames=400, seq='', said=0, made=1, key='quality'):
-    d = out / name; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); bad = []
+    d = out / name; gone.fresh(d); bad = []
     for f in (root / 'bin' / 'dev').glob('*.dll'): shutil.copy2(f, d) if f.name == 'dinput8.dll' else os.link(f, d / f.name)
     shutil.copy2(exe, d / 'fake_game.exe'); (d / 'relink_hook.ini').write_text('[upscaler]\nmode=xess\n[xess]\nquality=' + key + '\n', 'ascii')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_'))} | dict(FAKE_ADAPTER='NVIDIA', FAKE_RENDER=size, FAKE_PRESENT_SYNC='1', RELINK_TEST_FRAMES=str(frames), RELINK_TEST_FGSEQ=seq,
                                                                                                       RELINK_TEST_NATIVE='1' if key == 'native_aa' else '')
-    try: r = subprocess.run([str(d / 'fake_game.exe'), 'jit'], cwd=d, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90, creationflags=0x08000000).returncode
-    except subprocess.TimeoutExpired: r = -1
+    r = gone.run([str(d / 'fake_game.exe'), 'jit'], 90, d / 'relink_hook.log', cwd=d, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     log = (d / 'relink_hook.log').read_text('utf-8', 'replace') if (d / 'relink_hook.log').exists() else ''
-    if r: bad.append(f'exit code {r & 0xFFFFFFFF:#x}')
+    if r != 0: bad.append('still running after 90 s' if r is None else f'exit code {r:#x}')
     if log.count(NO) != said: bad.append(f'refused {log.count(NO)} times instead of {said}')
     if log.count('XeSS: context created') != made: bad.append(f'{log.count("XeSS: context created")} contexts instead of {made}')
     if '[game exited normally]' not in log: bad.append('no clean end')
@@ -27,15 +27,14 @@ def run(name, size, frames=400, seq='', said=0, made=1, key='quality'):
 
 def go(name, ini, env, frames=400):
     """One run in its own folder -> (what is wrong, its log, its folder)."""
-    d = out / name; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True); bad = []
+    d = out / name; gone.fresh(d); bad = []
     for f in (root / 'bin' / 'dev').glob('*.dll'): shutil.copy2(f, d) if f.name == 'dinput8.dll' else os.link(f, d / f.name)
     shutil.copy2(exe, d / 'fake_game.exe'); (d / 'relink_hook.ini').write_text(ini, 'ascii')
     e = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_', 'JIT_'))} | dict(FAKE_ADAPTER='NVIDIA', FAKE_PRESENT_SYNC='1', RELINK_TEST_FRAMES=str(frames)) | env
     if 'JIT_OUT' in e: e['JIT_OUT'] = str(d)
-    try: r = subprocess.run([str(d / 'fake_game.exe'), 'jit'], cwd=d, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90, creationflags=0x08000000).returncode
-    except subprocess.TimeoutExpired: r = -1
+    r = gone.run([str(d / 'fake_game.exe'), 'jit'], 90, d / 'relink_hook.log', cwd=d, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     log = (d / 'relink_hook.log').read_text('utf-8', 'replace') if (d / 'relink_hook.log').exists() else ''
-    if r: bad.append(f'exit code {r & 0xFFFFFFFF:#x}')
+    if r != 0: bad.append('still running after 90 s' if r is None else f'exit code {r:#x}')
     if '[game exited normally]' not in log: bad.append('no clean end')
     return bad, log, d
 

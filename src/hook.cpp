@@ -30,6 +30,7 @@
 #include "framegen.h"
 #include "autores.h"
 #include "autores_ctl.h"
+#include "gamefind.h"
 #include "fsr11.h"
 #include "steptrace.h"
 #include "gpuprof.h"
@@ -554,9 +555,15 @@ static bool ReplaceTaaWithCopy(ID3D11DeviceContext* ctx, ID3D11ShaderResourceVie
 //   (native size: no TUP; CAPTURE+RUN after the TAA draw, overwriting the TAA output)
 // When the game executes the list, the halves run with the markers in between, in GPU order. A frame whose
 // markers do not pair up simply shows the game's own TAA result. (skip_game_passes: see "the game's own passes left out")
-static volatile int32_t* GameI32(uintptr_t rva);
+static volatile int32_t* GameI32(GamePlace p);
+static void SeeTaaDraw(ID3D11DeviceContext* ctx); // another build of the game: do the places that were found behave like the real ones?
+static std::atomic<int> g_proofUp{ 0 };          // and the pictures an upscaler has put in the place of the game's own upscaling, with a known jitter
+static std::atomic<int> g_jitCount[2]{};            // inputs an upscaler was given with a jitter nobody knew / with a known one
+static void CountJitter(bool known);
+static std::atomic<ULONGLONG> g_ownTrouble{ 0 };    // when an upscaler last left a picture to the game for a reason of its own
 static bool EngineOutputSize(UINT* w, UINT* h); // false when not the game (test program)
-static bool BuildRejected();                     // the game's code is not the build this mod was made for
+static bool BuildOff();                          // another build of the game, and the mod has not found its way in it (yet)
+static bool BuildSearched();                     // another build, and it has
 
 // jitter: the engine's per-frame TAA function stores its Halton index in [this+0x24] (see InstallTransHook)
 static std::atomic<int> g_jitIdx{ -1 };
@@ -567,7 +574,7 @@ static std::atomic<uint64_t> g_nTrans{ 0 };
 static std::atomic<int> g_resetIdx{ -1 };
 static std::atomic<uint64_t> g_resetN{ 0 };
 static std::atomic<uint64_t> g_nResetEngine{ 0 }, g_nResetMatched{ 0 }, g_nResetLate{ 0 }, g_nResetCut{ 0 }, g_nResetMerged{ 0 };
-static std::atomic<uint64_t> g_nCamSizeSync{ 0 }, g_nCamSizeFixed{ 0 }; // camera render-size refreshes (see CamSizeSync)
+static std::atomic<uint64_t> g_nCamSizeSync{ 0 }, g_nCamSizeFixed{ 0 }, g_nCamOdd{ 0 }; // camera render-size refreshes (see CamSizeSync); odd: did not look like a camera
 // Jitter actually applied (view cb, render pixels) relative to the engine's table value: 1 when the engine converts
 // with the current render size. Measured on frames whose table index is known (engine resets). Last value, x1000.
 static std::atomic<int> g_jitScaleMilli{ 0 };
@@ -675,7 +682,7 @@ static ID3D11Multithread* g_immMt = nullptr;
 struct UpBackend { bool (*ready)(); bool (*capture)(ID3D11DeviceContext*, const DlssCapture&, bool); bool (*run)(ID3D11DeviceContext*, ID3D11Resource*, bool); };
 static const UpBackend kDlssBackend{ Dlss_Ready, Dlss_Capture, Dlss_Run }, kFsrBackend{ Fsr_Ready, Fsr_Capture, Fsr_Run },
                        kXessBackend{ Xess_Ready, Xess_Capture, Xess_Run };
-static const UpBackend* Backend() { int up = Overlay_Upscaler(); return up == kUpDLSS ? &kDlssBackend : up == kUpFSR ? &kFsrBackend : up == kUpXeSS ? &kXessBackend : nullptr; }
+static const UpBackend* Backend() { int up = BuildOff() ? kUpGameTAA : Overlay_Upscaler(); return up == kUpDLSS ? &kDlssBackend : up == kUpFSR ? &kFsrBackend : up == kUpXeSS ? &kXessBackend : nullptr; }
 static bool DlssActive() { const UpBackend* b = Backend(); return b && b->ready(); }
 static std::atomic<ID3D11Device*> g_upDev[kUpXeSS + 1]; // the device each upscaler was made on (compared only)
 
@@ -833,9 +840,11 @@ static constexpr bool SkipTestFail(char) { return false; }
 #endif
 
 // The capture's jitter and history reset: from the view constants of the frame being executed, if they were seen.
+static bool g_jitKnown = false; // or at least from the engine's own index. That one is off for minutes at a time in some sessions, so it is not enough in a build the mod had to search
 static void CaptureJitter(DlssCapture& cap)
 {
     static uint64_t lastSeq = 0;
+    g_jitKnown = (!BuildSearched() && g_jitIdx.load(std::memory_order_relaxed) >= 0) || (g_execJit.valid && g_execJitSeq != lastSeq);
     if (g_execJit.valid && g_execJitSeq != lastSeq) { // a view cb was executed since the last capture
         lastSeq = g_execJitSeq;
         const float jx = g_execJit.x * cap.renderW * 0.5f, jy = g_execJit.y * cap.renderH * 0.5f; // NDC -> render px (y up)
@@ -875,14 +884,14 @@ static bool DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
     {   // the game draws with another device now (made again after a driver reset, say): nothing of the old one fits
         ID3D11Device* d = nullptr; imm->GetDevice(&d); if (d) d->Release();
         const int up = Overlay_Upscaler(); ID3D11Device* const was = up >= 0 && up <= kUpXeSS ? g_upDev[up].load() : nullptr;
-        if (was && was != d) { static int logs = 0; if (logs++ < 3) Log("the game draws with another Direct3D 11 device than the upscaler was made on: the game's own anti-aliasing stays until a restart"); return false; }
+        if (was && was != d) { static int logs = 0; if (logs++ < 3) Log("the game draws with another Direct3D 11 device than the upscaler was made on: the game's own anti-aliasing stays until a restart"); Hook_UpscalerCannot(); return false; }
     }
     bool ok = true;
     HookedCtx* pi = GpuProf_On() ? FindCtx(imm) : nullptr;
     if (pi) GpuProf_Upscaler(imm, (int)(pi - g_vts), true);
     ++t_inDlss;
     DlssCapture cap = m.cap;
-    if (m.kind & kMarkCapture) CaptureJitter(cap);
+    if (m.kind & kMarkCapture) { CaptureJitter(cap); CountJitter(g_jitKnown); }
     MapNote((m.kind & kMarkCapture) && (m.kind & kMarkRun) ? "UPSCALER capture+run (native: output = TAA target)" : (m.kind & kMarkCapture) ? "UPSCALER capture (TAA inputs)" : "UPSCALER run (output = TUP target)");
     if (m.kind & kMarkCapture) {
         ok = !SkipTestFail('c') && be->capture(imm, cap, preserveState);
@@ -898,7 +907,7 @@ static bool DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
         const bool ran = !SkipTestFail('r') && be->run(imm, m.output, preserveState);
         GpuTimeEnd(imm, gq);
         ok = ran;
-        if (ran) { ++g_nDlssOk; ImgOnRun(imm, m.output); }
+        if (ran) { ++g_nDlssOk; if (g_jitKnown && !(m.kind & kMarkCapture)) ++g_proofUp; ImgOnRun(imm, m.output); }
         else if (be->ready()) ++g_nRunNoCap; // no capture since the last run: the game's TAA image stays
         else ++g_nDlssFail;
         FrameGen_HudLess(imm, ran ? m.output : nullptr); // no upscaled picture: the target is only filled later (SkipAfterRun)
@@ -1050,7 +1059,7 @@ static void SetNext(HookedCtx* e, const Marker& m)
 // TAA output (no TUP follows).
 static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11ShaderResourceView** srv, int nSrv, ID3D11RenderTargetView** rtv)
 {
-    if (BuildRejected()) return; // unknown game build: no markers (the TUP marker needs a known TAA output, so none either)
+    if (BuildOff() && !TaaCold()) return; // unknown game build: no markers. Cold: it stood down just now, and the game's TAA has to get going again
     ID3D11ShaderResourceView *col = nullptr, *dep = nullptr, *mot = nullptr;
     for (int i = 0; i < nSrv; ++i) if (srv[i]) {
         D3D11_SHADER_RESOURCE_VIEW_DESC d; srv[i]->GetDesc(&d);
@@ -1086,7 +1095,8 @@ static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11Shade
 
     ID3D11Resource* out = ResOf(rtv[1]);
     UINT th = 0, tw = TexW(out, &th), ew = 0, eh = 0;
-    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_NATIVE", ev, 4) && ev[0] == L'1') { ew = tw; eh = th; } else if (!EngineOutputSize(&ew, &eh)) ew = 0; } // test program: as at 100 % scale
+    { wchar_t ev[4]; if (BuildOff() || (DevEnv(L"RELINK_TEST_NATIVE", ev, 4) && ev[0] == L'1')) { ew = tw; eh = th; } // it has stood down: the plain pictures go in here. Test program: as at 100 % scale
+      else if (!EngineOutputSize(&ew, &eh)) ew = 0; }
     if (ew == tw && eh == th) { m.kind |= kMarkRun; m.output = out; out->AddRef(); }
     if (SkipOn() || TaaCold()) { m.taa = out; out->AddRef(); m.outW = tw; m.outH = th; }
     EnterCriticalSection(&g_splitLock);
@@ -1116,6 +1126,7 @@ static void PrepareTaaMarker(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11Shade
 // overwrites that target (the game's TUP result stays if no capture is available).
 static void PrepareTupMarker(ID3D11DeviceContext* ctx, HookedCtx* e)
 {
+    if (BuildOff() && !TaaCold()) return; // as above
     ID3D11RenderTargetView* rtv = nullptr; ctx->OMGetRenderTargets(1, &rtv, nullptr);
     ID3D11Resource* rt = ResOf(rtv); if (rtv) rtv->Release();
     if (!rt) return;
@@ -1312,6 +1323,7 @@ static void DlssHousekeeping(ID3D11DeviceContext* imm)
 static bool OnTAA(ID3D11DeviceContext* ctx, HookedCtx* e, ID3D11ShaderResourceView** srv, int nSrv, ID3D11RenderTargetView** rtv, const char* motionSrc)
 {
     ++g_nTaa;
+    SeeTaaDraw(ctx);
     bool skip = false;
     if (Overlay_Upscaler() == kUpOff) {
         skip = ReplaceTaaWithCopy(ctx, srv, nSrv, rtv);
@@ -1708,7 +1720,7 @@ void Hook_ProfFrame(ID3D11DeviceContext* imm)
 {
     HookedCtx* ie = FindCtx(imm); UINT w = 0, hh = 0;
     const bool game = EngineOutputSize(&w, &hh); // false in the test program
-    GpuProf_Frame(imm, ie ? (int)(ie - g_vts) : -1, game ? *GameI32(0x6c70468) : 0, game ? *GameI32(0x6c7046c) : 0);
+    GpuProf_Frame(imm, ie ? (int)(ie - g_vts) : -1, game ? *GameI32(GP_renderW) : 0, game ? *GameI32(GP_renderH) : 0);
 }
 #endif
 void Hook_OnPresent()
@@ -1725,7 +1737,7 @@ void Hook_OnPresent()
     if (++g_mapPresents == 2) {
         char h[512]; UINT ow = 0, oh = 0;
         const bool game = EngineOutputSize(&ow, &oh); // false in the test program
-        const int rw = game ? *GameI32(0x6c70468) : 0, rh = game ? *GameI32(0x6c7046c) : 0; // engine render size
+        const int rw = game ? *GameI32(GP_renderW) : 0, rh = game ? *GameI32(GP_renderH) : 0; // engine render size
         sprintf_s(h, "relink_hook frame map '%s': engine render %dx%d, output %ux%u, upscaler %d, DLSS mode %d, render scale %.1f%%\n"
                      "format: G = graphics pass (draws between render-target changes), C = compute pass; rtN/ds/uN/tN = fmt WxH[aN arrays][mN mips]@resource\n",
                   g_mapTag, rw, rh, ow, oh, Overlay_Upscaler(), Overlay_DlssMode(), Overlay_RenderScale() * 100);
@@ -2869,46 +2881,248 @@ static void EnsureIatHook()
     }
 }
 
-// ---------------------------------------------------------------- render-scale experiment (build 26700131 only)
-// The engine keeps separate internal (render) and output sizes in its display-config table
-// (6 entries x 0x4c at RVA 0x6c705f0, active index at 0x712f5e0; +0x24/+0x28 internal, +0x2c/+0x30 output),
-// mirrored per frame into globals 0x6c70470/74 (internal) and 0x6c70478/7c (output); 0x6c70468/6c is the
-// per-frame render size. The PC resolution option writes the same value into internal and output; when
-// they differ, TemporalAntiAliasingComponent adds TUPDrawPass (0x21ae0f5: flag = render != output).
-// With [render] scale_percent < 100 in relink_hook.ini this writes a smaller internal size.
-static constexpr uintptr_t kRvaDispTable = 0x6c705f0, kRvaDispIndex = 0x712f5e0;
-static constexpr uintptr_t kRvaRenderW = 0x6c70468, kRvaRenderH = 0x6c7046c;
-static constexpr uintptr_t kRvaInternalW = 0x6c70470, kRvaInternalH = 0x6c70474, kRvaOutputW = 0x6c70478, kRvaOutputH = 0x6c7047c;
-static int g_buildState = 0; // 0 not yet verified, 1 matches build 26700131, -1 mismatch
+// ---------------------------------------------------------------- the places in the game's exe
+// The engine keeps separate internal (render) and output sizes in its display-config table (6 entries, one active),
+// mirrored per frame into globals; a third pair is the per-frame render size. The PC resolution option writes the same
+// value into internal and output; when they differ, TemporalAntiAliasingComponent adds TUPDrawPass (0x21ae0f5: flag =
+// render != output). With a render scale below 100 % the mod writes a smaller internal size.
+// Where all that is: gamefind.h. In the build the mod knows, the places are fixed. In any other exe they are searched
+// (gamefind.cpp, on a thread of its own), and nothing is written before they have proven themselves (ProveFound).
+enum { kBuildRejected = -2, kBuildNotGame = -1, kBuildUnknown = 0, kBuildKnown = 1, kBuildFound = 2 };
+static std::atomic<int> g_buildState{ kBuildUnknown };
+static uint32_t g_at[kGamePlaces];              // set before g_buildState gets above 0 and before g_found
+static std::atomic<unsigned> g_parts{ 0 };      // kFoundSizes, ...: what g_at holds
+static std::atomic<bool> g_found{ false };      // the search is done, the proof is not
+static std::atomic<int> g_proofGood{ 0 }, g_proofBad{ 0 };
+static std::atomic<uint32_t> g_asked{ 0 };      // after that, until the game has followed once: the size the mod asks for (width << 16 | height)
+static std::atomic<int> g_proofWaits{ 0 };       // TAA draws at that size with an upscaler ready
+// A game starts with some pictures without camera data (up to 142 in the logs of the real one, more on a PC that loads slowly).
+// Once the first data have come they do not count any more.
+static void CountJitter(bool known)
+{
+    if (known && !g_jitCount[1]) { g_proofWaits = 0; g_jitCount[0] = 0; } // in this order, see ProveFound
+    ++g_jitCount[known];
+}
+static bool g_follows = false;                  // it has, and the upscaler has its place
+static std::atomic<bool> g_searching{ false };  // it is not the exe the mod knows
+static std::atomic<bool> g_unsure{ false };     // no proof for two minutes, neither for nor against
+constexpr DWORD kKnownStamp = 0x6af45430, kKnownSize = 0x832a000; // Steam build 26700131
+
+static uint8_t* GameBase()
+{
+#ifdef RELINK_DEV
+    static uint8_t* test = nullptr; if (test) return test; // test\fake_engine.h: "wait", later the address of a made-up exe
+    { wchar_t ev[24]; if (GetEnvironmentVariableW(L"RELINK_TEST_IMAGE", ev, 24)) { test = ev[0] == L'w' ? nullptr : (uint8_t*)_wcstoui64(ev, nullptr, 16); return test; } }
+#endif
+    static uint8_t* const base = (uint8_t*)GetModuleHandleW(nullptr);
+    return base;
+}
+static volatile int32_t* GameI32(GamePlace p) { return (volatile int32_t*)(GameBase() + g_at[p]); }
 static bool EngineOutputSize(UINT* w, UINT* h)
 {
     if (g_buildState <= 0) return false;
-    *w = (UINT)*GameI32(kRvaOutputW); *h = (UINT)*GameI32(kRvaOutputH);
+    *w = (UINT)*GameI32(GP_outputW); *h = (UINT)*GameI32(GP_outputH);
     return *w > 0 && *h > 0;
 }
 
-static volatile int32_t* GameI32(uintptr_t rva) { return (volatile int32_t*)((uint8_t*)GetModuleHandleW(nullptr) + rva); }
+// Starts in a row with this exe and this version of the mod that did not go well: within three minutes after the mod had begun to use
+// places it had searched (or to change the size there) the game ended without being closed, or the mod had to take back what it did.
+// After two of them there is one start without it and then one more try. If that is no good either, the mod leaves the game alone
+// until there is a new version or the player resets the settings.
+static int g_start = 0;                         // this start's number in that row
+static std::atomic<ULONGLONG> g_startAt{ 0 };   // when the mod began, 0: this start counts as a good one
+static int g_offFor = 0;                        // 1: this is the one start without it, 2: off after the last try, 3: this start was a bad one, a later one tries again
+static int AdaptTries(int set) // -1: only read; 0: forget them; otherwise 0 when it cannot be written
+{
+    wchar_t path[MAX_PATH]; if (swprintf_s(path, L"%s\\relink_hook.update", g_dir) < 0) return 0;
+    const DWORD exe = ((IMAGE_NT_HEADERS*)(GameBase() + ((IMAGE_DOS_HEADER*)GameBase())->e_lfanew))->FileHeader.TimeDateStamp;
+    if (set < 0) {
+        char v[32] = ""; unsigned x = 0; int n = 0; FILE* f = _wfsopen(path, L"rb", _SH_DENYNO); if (!f) return 0;
+        const bool ok = fscanf_s(f, "%x %d %31[^\r\n]", &x, &n, v, (unsigned)sizeof(v)) == 3 && !strcmp(v, RELINK_VERSION) && x == exe;
+        fclose(f); return ok && n > 0 ? n : 0;
+    }
+    if (!set && (DeleteFileW(path) || GetLastError() == ERROR_FILE_NOT_FOUND)) return 0;
+    FILE* f = _wfsopen(path, L"wb", _SH_DENYWR); if (!f) return 0;
+    const bool ok = fprintf(f, "%x %d %s\r\n", exe, set, RELINK_VERSION) > 0;
+    return fclose(f) == 0 && ok ? set : 0;
+}
+
+static void Reject(const char* why, int offFor = 0)
+{
+    if (!offFor && g_start) offFor = g_start < 4 ? 3 : 2;
+    g_offFor = offFor; g_buildState = kBuildRejected; g_found = false;
+    // no markers and no captures from here on, so no upscaler runs: the game renders with its own anti-aliasing
+    Log("another build of the game, %s: upscaling disabled, the game's own anti-aliasing stays. %s", why,
+        offFor == 1 || (offFor == 3 && g_start == 1) ? "The next start tries again." : offFor == 3 ? "The next start leaves the game alone, the one after that tries again." : offFor ? "A new version of the mod or \"Reset settings\" on the Help tab lets it try again." : "A mod update is needed.");
+}
+
+static unsigned SearchOnce(uint32_t (&at)[kGamePlaces], char* note, size_t noteSize)
+{
+    __try {
+        uint8_t* base = GameBase(); const auto nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+        return GameFind(base, nt->OptionalHeader.SizeOfImage, (uint64_t)base, at, note, noteSize);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { if (noteSize) strcpy_s(note, noteSize, "the exe could not be read"); return 0; }
+}
+
+static DWORD WINAPI SearchThread(LPVOID)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    constexpr unsigned all = kFoundSizes | kFoundCamera | kFoundTaa;
+    static uint32_t at[kGamePlaces], last[kGamePlaces]; static char note[900]; unsigned got = 0, before = 0; bool same = false;
+    { const auto nt = (IMAGE_NT_HEADERS*)(GameBase() + ((IMAGE_DOS_HEADER*)GameBase())->e_lfanew);
+      Log("another build of the game: exe %08lx, size %lx (the mod was made for %08lx, size %lx)", nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage, kKnownStamp, kKnownSize); }
+    for (int i = 0; i < 1200 && !g_deviceHooked.load() && !g_wrapped; ++i) Sleep(100); // the game's start-up protection opens the code; when the game starts to draw it is done with that
+    for (int i = 0; i < 10 && !same; ++i) { // until two searches in a row say the same
+        if (i) Sleep(got == all ? 500 : 2000);
+        before = got; memcpy(last, at, sizeof(last));
+        LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
+        got = SearchOnce(at, note, sizeof(note));
+        QueryPerformanceCounter(&b);
+        Log("another build of the game: searched its code in %.0f ms, found%s%s%s%s%s%s", 1000.0 * (b.QuadPart - a.QuadPart) / f.QuadPart, got & kFoundSizes ? " picture sizes," : "",
+            got & kFoundCamera ? " camera," : "", got & kFoundTaa ? " anti-aliasing," : "", got ? "" : " nothing,", note[0] ? " missing: " : " nothing is missing", note);
+        same = got && got == before && !memcmp(at, last, sizeof(at));
+    }
+    if (!same) { Reject("and its places were not found"); return 0; }
+    memcpy(g_at, at, sizeof(g_at)); g_parts = got;
+    for (int p = 0; p < kGamePlaces; p += 4) {
+        char line[240]; int w = 0;
+        for (int k = p; k < p + 4 && k < kGamePlaces; ++k) { const int n = snprintf(line + w, sizeof(line) - w, "  %s %#x", GamePlaceName(k), g_at[k]); if (n > 0 && n < (int)sizeof(line) - w) w += n; }
+        Log("   %s", line);
+    }
+    const int tries = AdaptTries(-1); // 1, 2: bad starts in a row; 3: after them one without the mod; 4: the try after that was a bad one too
+    if (tries == 2) { AdaptTries(3); Reject("and the last two starts with the places found did not go well", 1); return 0; }
+    if (tries > 3) { Reject("and none of three starts with the places found went well", 2); return 0; }
+    g_found = true;
+    return 0;
+}
 
 static bool CheckBuild()
 {
-    if (g_buildState) return g_buildState > 0;
-    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_BUILD_MISMATCH", ev, 4) && ev[0] == L'1') { g_buildState = -2; Log("game build signature MISMATCH (test: RELINK_TEST_BUILD_MISMATCH): upscaling disabled, the game's own anti-aliasing stays"); return false; } }
-    auto base = (uint8_t*)GetModuleHandleW(nullptr);
+    if (const int s = g_buildState) return s > 0;
+    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_BUILD_MISMATCH", ev, 4) && ev[0] == L'1') { Reject("as a test (RELINK_TEST_BUILD_MISMATCH)"); return false; } }
+    if (g_searching) return false;
+    uint8_t* base = GameBase(); if (!base) return false;
     auto nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage < 0x7200000) { g_buildState = -1; Log("not the game executable: render-scale experiment disabled"); return false; }
+    if (nt->OptionalHeader.SizeOfImage < 0x4000000) { g_buildState = kBuildNotGame; Log("not the game executable: no render scale"); return false; } // the game's is twice as large
     static const uint8_t xchgInternal[] = { 0x87, 0x0D, 0xAB, 0x19, 0x5A, 0x06 }; // 0x6ceabf: xchg [0x6c70470], ecx
     static const uint8_t readInternal[] = { 0x8B, 0x0D, 0x0A, 0x9E, 0x5B, 0x06 }; // 0x6b6660: mov ecx, [0x6c70470]
-    if (memcmp(base + 0x6ceabf, xchgInternal, 6) == 0 && memcmp(base + 0x6b6660, readInternal, 6) == 0) {
-        g_buildState = 1; Log("game build signature OK (26700131 layout)");
+    wchar_t ev[4]; const bool pretend = DevEnv(L"RELINK_TEST_SEARCH", ev, 4) && ev[0] == L'1'; // the known build is treated like another one
+    static int tries = 0; // the code may still be encrypted by the DRM stub right after start
+    if (!pretend && nt->FileHeader.TimeDateStamp == kKnownStamp && nt->OptionalHeader.SizeOfImage >= 0x7200000 && ++tries < 1000) {
+        if (memcmp(base + 0x6ceabf, xchgInternal, 6) != 0 || memcmp(base + 0x6b6660, readInternal, 6) != 0) return false;
+        memcpy(g_at, kKnownPlaces, sizeof(g_at)); g_parts = kFoundSizes | kFoundCamera | kFoundTaa;
+        g_buildState = kBuildKnown; Log("game build signature OK (26700131 layout)");
         return true;
     }
-    static int tries = 0; // code may still be encrypted by the DRM stub right after start
-    // A different game build: every engine address above may be wrong, so the upscalers stand down completely
-    // (no markers, no captures, no upscaler resources) and the game renders with its own anti-aliasing.
-    if (++tries == 1000) { g_buildState = -2; Log("game build signature MISMATCH (game updated?): upscaling disabled, the game's own anti-aliasing stays. A mod update is needed."); }
+    g_searching = true;
+    if (HANDLE t = CreateThread(nullptr, 0, SearchThread, nullptr, 0, nullptr)) CloseHandle(t); else Reject("and no thread to search it");
     return false;
 }
-static bool BuildRejected() { return g_buildState == -2; }
+static bool BuildOff() { return g_buildState == kBuildRejected || (g_searching && g_buildState == kBuildUnknown); }
+static bool BuildSearched() { return g_buildState == kBuildFound; }
+
+static volatile int32_t* ActiveEntry() // of the settings table
+{
+    const uint32_t idx = (uint32_t)*GameI32(GP_index);
+    return idx < 6 ? (volatile int32_t*)(GameBase() + g_at[GP_table] + idx * g_at[GP_entrySize]) : nullptr;
+}
+// The same, but nullptr when it does not look like one (only checked in a build the mod had to search).
+static volatile int32_t* DisplayEntry()
+{
+    volatile int32_t* e = ActiveEntry(); if (!e || g_buildState == kBuildKnown) return e;
+    const int iw = e[g_at[GP_entryInternalW] / 4], ih = e[g_at[GP_entryInternalH] / 4], ow = e[g_at[GP_entryOutputW] / 4], oh = e[g_at[GP_entryOutputH] / 4];
+    if (ow < 320 || oh < 200 || ow > 16384 || oh > 16384 || iw < 64 || ih < 64 || iw > ow || ih > oh) return nullptr;
+    return *GameI32(GP_outputW) == ow && *GameI32(GP_outputH) == oh ? e : nullptr;
+}
+static bool NoOutput() // minimised: the table itself says that there is nothing to draw for
+{
+    volatile int32_t* e = ActiveEntry(); return e && !e[g_at[GP_entryOutputW] / 4] && !e[g_at[GP_entryOutputH] / 4];
+}
+
+// Another build: the size the scene is drawn at is known without any place in the exe, from the TAA draw's viewport. Recording thread.
+static void SeeTaaDraw(ID3D11DeviceContext* ctx)
+{
+    const bool found = g_found.load(std::memory_order_acquire); const uint32_t asked = g_asked.load(std::memory_order_relaxed);
+    if (!found && !asked) return;
+    D3D11_VIEWPORT vp[1] = {}; UINT n = 1; ctx->RSGetViewports(&n, vp);
+    if (!n || vp[0].Width <= 0) return;
+    const int w = (int)vp[0].Width, h = (int)vp[0].Height;
+    const bool said = *GameI32(GP_renderW) == w && *GameI32(GP_renderH) == h;
+    if (found) { ++(said ? g_proofGood : g_proofBad); return; }
+    const bool there = asked == ((uint32_t)w << 16 | (uint32_t)h);
+    const bool copied = *GameI32(GP_internalW) == w && *GameI32(GP_internalH) == h; // by the game: here the mod only writes to the table
+    if (said && there && copied) { ++g_proofGood; if (DlssActive()) ++g_proofWaits; return; }
+    // Still at full size: the game does not listen. At the size asked for, but not said so: a wrong place. Any other size counts less:
+    // the game has special cases of its own (1280x720, 1024x1024).
+    g_proofBad += there || (w == *GameI32(GP_outputW) && h == *GameI32(GP_outputH)) ? 5 : 1;
+}
+
+// What the mod has put into the settings table in a build it had to search, to be able to take it back. Monitor thread.
+struct Put { volatile int32_t *at, *most; int32_t was, now; }; // most: the output size next to it; was: the last value the game itself had there
+static Put g_puts[12]; static int g_nPuts = 0;          // 6 entries of the table with two values each
+static void PutSize(volatile int32_t& at, volatile int32_t& most, int32_t v)
+{
+    if (g_buildState == kBuildFound) {
+        int i = 0; while (i < g_nPuts && g_puts[i].at != &at) ++i;
+        if (i == g_nPuts) { if (i == 12) return; g_puts[g_nPuts++] = { &at, &most, at, v }; }
+        else { if (at != g_puts[i].now) g_puts[i].was = at; g_puts[i].now = v; }
+    }
+    at = v;
+}
+static void TakeBack() // the player can have picked a smaller resolution meanwhile; an output size of 0 is none
+{
+    for (int i = 0; i < g_nPuts; ++i) { const Put& p = g_puts[i]; const int32_t most = *p.most; if (*p.at == p.now) *p.at = most >= 200 && most < p.was ? most : p.was; }
+    g_nPuts = 0;
+}
+
+// The game does not close its window when the player leaves by its menu: it ends its own process, with code 0. A crash has another code.
+static BOOL WINAPI H_TerminateProcess(HANDLE process, UINT code);
+static IatHook g_ending = { "kernel32.dll", "TerminateProcess", (void*)&H_TerminateProcess };
+static BOOL WINAPI H_TerminateProcess(HANDLE process, UINT code)
+{
+    if (!code && process == GetCurrentProcess()) Hook_Closing(0);
+    return ((BOOL(WINAPI*)(HANDLE, UINT))g_ending.orig)(process, code);
+}
+
+// Monitor thread. Before the mod writes anything in a build it had to search: the settings table, its copies and the TAA draws have to
+// agree. At full size all these sizes are the same, so there is a second proof: the game has to draw at another size once it is asked for one,
+// and the upscaler has to find its place there (its own upscale pass). Otherwise everything is put back and the mod stands down.
+static void ProveFound()
+{
+    static ULONGLONG from = 0, drawn = 0; static const ULONGLONG test = [] { wchar_t ev[8]; return DevEnv(L"RELINK_TEST_ADAPTMS", ev, 8) ? _wtoi(ev) : 0; }(), well = test ? test : 180000, unsure = test ? 12 * test : 120000;
+    const ULONGLONG trouble = g_ownTrouble, now = GetTickCount64(), began = g_startAt;
+    if (g_buildState == kBuildFound && began && now - began > well && !g_asked) { g_startAt = 0; g_start = 1; AdaptTries(0); Log("the game has been running with the places found for %llu seconds: all is well", (now - began) / 1000); }
+    const bool ready = DlssActive() && now - trouble > 2000; static bool noPlace = false; // the game follows, but no upscaler has shown its place: none is wanted, or the chosen one cannot run here
+    if (noPlace && ready) noPlace = g_follows = false; // now one is there: the second proof once more
+    const int good = g_proofGood, bad = g_proofBad, some = g_jitCount[1], none = g_jitCount[0]; // pictures with a known jitter, and without. Read in this order: CountJitter forgets the old ones first
+    if (g_buildState == kBuildFound && g_asked) {
+        const bool up = g_proofUp >= 30;
+        static int lost = 0; lost = DisplayEntry() || NoOutput() ? 0 : lost + 1; // for a second: what the mod wrote has changed something else
+        const char* no = lost >= 34 ? "and its settings table does not behave like the real one" : bad >= 3000 ? "and the game does not draw at the size it is asked for" : ready && !up && g_proofWaits >= 600 + (some ? 0 : none) ? "and the upscaler does not find its place in it" : nullptr; // pictures without a jitter while nobody has known one: see below
+        if (good >= 30 && (up || (!ready && good >= 600))) { noPlace = !up; g_follows = true; g_asked = 0; Log("the game draws at the size it is asked for%s", up ? ", and the upscaler has its place" : ""); }
+        else if (no) { g_asked = 0; Reject(no); TakeBack(); AdaptTries(g_start); }
+    }
+    // At full size too: the game shifts its pictures by a part of a pixel, and an upscaler that is not told by how much makes them soft.
+    if (g_buildState == kBuildFound && none >= (some ? 600 : 1800) && none / 10 > some) { g_asked = 0; Reject("and the jitter of its pictures was not found"); TakeBack(); AdaptTries(g_start); }
+    if (!g_found || g_buildState) return;
+    if (!from) from = now;
+    if (!drawn && good + bad) drawn = now;
+    static int calm = 0;
+    volatile int32_t* e = DisplayEntry();
+    const bool agree = e && *GameI32(GP_internalW) == e[g_at[GP_entryInternalW] / 4] && *GameI32(GP_internalH) == e[g_at[GP_entryInternalH] / 4];
+    calm = agree ? calm + 1 : 0;
+    if (good >= 30 && good >= 10 * bad && calm >= 10) {
+        g_start = AdaptTries(-1) + 1;
+        if (!AdaptTries(g_start)) { g_start = 1; Reject("and relink_hook.update cannot be written, which counts the starts that do not go well"); return; }
+        g_startAt = now; g_found = false; g_proofGood = 0; g_proofBad = 0; g_buildState = kBuildFound; PatchExeIat(g_ending);
+        Log("the places found behave like the real ones (%d TAA draws at the size they say, %d not): the mod has adapted itself to this build", good, bad);
+    } else if (bad >= 600 && good < 10 * bad) Reject("and the places found do not behave like the real ones");
+    else if (!g_unsure && !g_wrapped && now - (drawn ? drawn : from) > (drawn ? unsure : 5 * unsure)) { // the first start after an update can prepare its shaders for minutes. The menu shows the red line, but it goes on trying
+        g_unsure = true;
+        Log("another build of the game: no proof yet that the places found are right (%d TAA draws at the size they say, %d not; the settings table %s). Upscaling stays off until there is one.",
+            good, bad, !e ? "does not look like one" : agree ? "fits" : "does not fit its copies");
+    }
+}
 
 static void RenderScaleTick()
 {
@@ -2918,25 +3132,34 @@ static void RenderScaleTick()
     const bool native = scale >= 0.999;
     if (scale != last) { Log("render scale setting -> %.1f%%", scale * 100); last = scale; logs = 0; }
     if (native && !touched) return; // never modified: leave the engine alone
-    uint32_t idx = (uint32_t)*GameI32(kRvaDispIndex);
-    if (idx >= 6) return;
-    volatile int32_t* e = GameI32(kRvaDispTable + idx * 0x4c);
-    int outW = e[0x2c / 4], outH = e[0x30 / 4];
+    volatile int32_t* e = DisplayEntry();
+    if (!e) return;
+    volatile int32_t &entryW = e[g_at[GP_entryInternalW] / 4], &entryH = e[g_at[GP_entryInternalH] / 4], &intW = *GameI32(GP_internalW), &intH = *GameI32(GP_internalH);
+    const int outW = e[g_at[GP_entryOutputW] / 4], outH = e[g_at[GP_entryOutputH] / 4];
     if (outW <= 0 || outH <= 0) return;
     const bool up = Overlay_Upscaler() == kUpXeSS;
     const int w = RenderPx(outW, scale, up), h = RenderPx(outH, scale, up);
-    if (!native) touched = true;
-    else if (e[0x24 / 4] == w && e[0x28 / 4] == h && *GameI32(kRvaInternalW) == w && *GameI32(kRvaInternalH) == h) { touched = false; return; }
-    if (e[0x24 / 4] != w || e[0x28 / 4] != h) {
-        if (logs++ < 20) Log("render scale: config entry %u internal %dx%d -> %dx%d (output %dx%d)", idx, e[0x24 / 4], e[0x28 / 4], w, h, outW, outH);
-#ifdef RELINK_DEV
-        { char sz[64]; snprintf(sz, sizeof(sz), "%dx%d -> %dx%d", e[0x24 / 4], e[0x28 / 4], w, h); StepTrace_Mark(sz); }
-#endif
-        e[0x24 / 4] = w; e[0x28 / 4] = h;
+    if (g_buildState == kBuildFound && !g_follows) { // see ProveFound
+        if (!g_asked) {
+            g_proofGood = 0; g_proofBad = 0; g_proofWaits = 0; g_proofUp = 0;
+            if (!native && !g_startAt) { g_startAt = GetTickCount64(); AdaptTries(g_start); } // started at full size, the first other size comes now
+        }
+        g_asked = native ? 0 : (uint32_t)w << 16 | (uint32_t)h;
     }
-    if (*GameI32(kRvaOutputW) == outW && *GameI32(kRvaOutputH) == outH && (*GameI32(kRvaInternalW) != w || *GameI32(kRvaInternalH) != h)) {
-        if (logs++ < 20) Log("render scale: internal globals %dx%d -> %dx%d", *GameI32(kRvaInternalW), *GameI32(kRvaInternalH), w, h);
-        *GameI32(kRvaInternalW) = w; *GameI32(kRvaInternalH) = h;
+    if (!native) touched = true;
+    else if (entryW == w && entryH == h && intW == w && intH == h) { touched = false; return; }
+    if (entryW != w || entryH != h) {
+        if (logs++ < 20) Log("render scale: config entry %u internal %dx%d -> %dx%d (output %dx%d)", (unsigned)*GameI32(GP_index), entryW, entryH, w, h, outW, outH);
+#ifdef RELINK_DEV
+        { char sz[64]; snprintf(sz, sizeof(sz), "%dx%d -> %dx%d", entryW, entryH, w, h); StepTrace_Mark(sz); }
+#endif
+        PutSize(entryW, e[g_at[GP_entryOutputW] / 4], w); PutSize(entryH, e[g_at[GP_entryOutputH] / 4], h);
+    }
+    // The game copies the active entry into these globals on every pass of its main loop. The mod does not wait for that, except in a
+    // build it had to search: that the copies follow on their own is part of the proof there (SeeTaaDraw).
+    if (g_buildState == kBuildKnown && *GameI32(GP_outputW) == outW && *GameI32(GP_outputH) == outH && (intW != w || intH != h)) {
+        if (logs++ < 20) Log("render scale: internal globals %dx%d -> %dx%d", intW, intH, w, h);
+        intW = w; intH = h;
     }
 }
 
@@ -2949,40 +3172,69 @@ static void RenderScaleTick()
 // (0x2251e0, cameras with [cam+0x9dc] == 0), so after an in-game resolution/quality change the jitter keeps the
 // old scale. This refreshes the active camera (0x21ade16: [0x5575460 + [0x711a380]*8] + 0x60) the same way
 // 0x2251e0 does: size from 0x6c70468/6c (0x400 when [[0x712bef0]+0x65] & 1), aspect at +0x9d0, dirty +0x9de.
+// (Addresses in this comment: build 26700131. The code uses g_at.)
 static void CamSizeSync()
 {
-    auto base = (uint8_t*)GetModuleHandleW(nullptr);
-    const uint32_t mode = *(volatile uint32_t*)(base + 0x711a380);
+    if (!(g_parts & kFoundCamera)) return;
+    auto base = GameBase();
+    const uint32_t mode = *(volatile uint32_t*)(base + g_at[GP_camMode]);
     if (mode > 0xb) return;
-    uint8_t* holder = *(uint8_t* volatile*)(base + 0x5575460 + mode * 8);
+    uint8_t* holder = *(uint8_t* volatile*)(base + g_at[GP_camHolders] + mode * 8);
     if (!holder) return;
-    uint8_t* cam = *(uint8_t* volatile*)(holder + 0x60);
-    if (!cam || cam[0x9dc]) return;             // the engine leaves cameras with their own size alone too
-    const uint8_t* flags = *(uint8_t* volatile*)(base + 0x712bef0);
-    const bool fixed1024 = flags && (flags[0x65] & 1);
-    const int w = fixed1024 ? 0x400 : *GameI32(kRvaRenderW), h = fixed1024 ? 0x400 : *GameI32(kRvaRenderH);
+    uint8_t* cam = *(uint8_t* volatile*)(holder + g_at[GP_holderCam]);
+    if (!cam || cam[g_at[GP_camOwnSize]]) return; // the engine leaves cameras with their own size alone too
+    const uint8_t* flags = *(uint8_t* volatile*)(base + g_at[GP_flags]);
+    const bool fixed1024 = flags && (flags[g_at[GP_flags1024]] & 1);
+    if (fixed1024 && g_buildState != kBuildKnown) return; // the game does that itself; were it the wrong bit, the picture would be spoilt
+    int w = fixed1024 ? 0x400 : *GameI32(GP_renderW), h = fixed1024 ? 0x400 : *GameI32(GP_renderH);
+    volatile int32_t &cw = *(volatile int32_t*)(cam + g_at[GP_camW]), &ch = *(volatile int32_t*)(cam + g_at[GP_camH]);
+    static int putW = 0, putH = 0; // the size the mod has given a camera
+    if (g_buildState <= 0) { // it has stood down: only that one goes, for the size that is in the table again
+        volatile int32_t* e = cw == putW && ch == putH ? DisplayEntry() : nullptr; if (!e) return;
+        w = e[g_at[GP_entryInternalW] / 4]; h = e[g_at[GP_entryInternalH] / 4];
+    }
     if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return;
+    volatile float& aspect = *(volatile float*)(cam + g_at[GP_camAspect]);
+    const bool camera = cw >= 16 && ch >= 16 && cw <= 16384 && ch <= 16384 && fabsf(aspect * (float)ch - (float)cw) < 0.02f * (float)cw; // looks like one
+    if (!camera || cam[g_at[GP_camDirty]] > 1) { ++g_nCamOdd; if (g_buildState != kBuildKnown) return; }
     ++g_nCamSizeSync;
-    volatile int32_t* cw = (volatile int32_t*)(cam + 0x998);
-    if (cw[0] == w && cw[1] == h) return;
+    if (cw == w && ch == h) return;
     static int logs = 0;
-    if (logs++ < 40) Log("camera render size %dx%d -> %dx%d (jitter scale fix)", cw[0], cw[1], w, h);
-    cw[0] = w; cw[1] = h;
-    *(volatile float*)(cam + 0x9d0) = (float)w / (float)h;
-    cam[0x9de] = 1;
+    if (logs++ < 40) Log("camera render size %dx%d -> %dx%d (jitter scale fix)", cw, ch, w, h);
+    cw = putW = w; ch = putH = h;
+    aspect = (float)w / (float)h;
+    cam[g_at[GP_camDirty]] = 1;
     ++g_nCamSizeFixed;
 }
 
-static uint64_t (*g_origTrans)(void*, void*) = nullptr;
-static uint64_t H_TaaTrans(void* self, void* arg)
+using TransFn = uint64_t(*)(void*, void*, void*, void*); // it has two arguments; another build could give it more
+static TransFn g_origTrans = nullptr;
+static uint64_t H_TaaTrans(void* self, void* arg, void* arg3, void* arg4)
 {
-    __try { CamSizeSync(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 5) Log("camera size sync: fault"); }
+    const bool withdrawn = g_buildState <= 0; // then only the camera gets its size back
+    if (!withdrawn || g_nCamSizeFixed) __try { CamSizeSync(); } __except (EXCEPTION_EXECUTE_HANDLER) {
+        static int n = 0; if (n++ < 5) Log("camera size sync: fault");
+        if (g_buildState != kBuildKnown) g_parts &= ~(unsigned)kFoundCamera; // a wrong place after all: without that part from now on
+    }
     // what the engine's own reset request 0x69ffe0 does; the call below turns it into the one-frame flag 0x6ef8818
-    if (g_wantTaaReset.exchange(false)) { *GameI32(0x6ef8814) = 2; static int logs = 0; if (logs++ < 10) Log("skip_game_passes: the game's TAA takes over, its history is reset"); }
-    uint64_t r = g_origTrans(self, arg);
-    int idx = *((uint8_t*)self + 0x24) & 63;
+    if (withdrawn) return g_origTrans(self, arg, arg3, arg4);
+    // Another build: the function counts the request down and puts what is left into the flag. So after every call both are the same, 0 or 1;
+    // before that has been seen often enough, with a reset of the game's own among them, the mod does not write to the one, and it
+    // believes the other only when both are 1.
+    const bool known = g_buildState == kBuildKnown;
+    static int fits = 0, odd = 0; static bool seen = false; const bool proven = known || (seen && fits >= 10 * odd);
+    if (proven && g_wantTaaReset.exchange(false) && (known || (uint32_t)*GameI32(GP_resetRequest) <= 2)) { *GameI32(GP_resetRequest) = 2; static int logs = 0; if (logs++ < 10) Log("skip_game_passes: the game's TAA takes over, its history is reset"); }
+    uint64_t r = g_origTrans(self, arg, arg3, arg4);
+    int idx = *((uint8_t*)self + g_at[GP_taaIndex]) & 63;
     g_jitIdx = idx;
-    bool reset = *GameI32(0x6ef8818) != 0;
+    bool reset = *GameI32(GP_resetFlag) != 0;
+    if (!known) {
+        const int left = *GameI32(GP_resetRequest), now = *GameI32(GP_resetFlag);
+        if (left == now && (uint32_t)left <= 1) ++fits; else if (left != 2 || now != 2) ++odd; // both 2: as at the start, the game's anti-aliasing is off
+        static int run = 0; run = reset ? run + 1 : 0;
+        reset = left == 1 && now == 1 && fits >= 30 && fits >= 10 * odd && run <= 8; // it is only set for one frame
+        seen |= reset;
+    }
     uint64_t n = ++g_nTrans;
     if (reset) { g_resetPending = true; g_resetN = n; g_resetIdx = idx; ++g_nResetEngine; }
     if (n <= 8 || (reset && n < 100000)) LogDev("DLSS seq: per-frame TAA function #%llu on thread %lu, jitter index %d%s", n, GetCurrentThreadId(), idx, reset ? ", history reset" : "");
@@ -2994,27 +3246,52 @@ static void InstallTransHook()
     static bool done = false;
     if (done || g_buildState <= 0) return;
     done = true;
-    auto base = (uint8_t*)GetModuleHandleW(nullptr);
-    void** slot = (void**)(base + 0x620e1a0);
-    if (*slot != base + 0x21addf0) { Log("jitter hook: pointer at 0x620e1a0 is %p, expected %p - DLSS jitter disabled", *slot, base + 0x21addf0); return; }
+    if (!(g_parts & kFoundTaa)) { Log("jitter hook: the per-frame TAA function was not found in this build - the jitter comes from the camera data only"); return; }
+    auto base = GameBase();
+    void** slot = (void**)(base + g_at[GP_taaSlot]);
+    if (*slot != base + g_at[GP_taaFn]) { Log("jitter hook: pointer at %#x is %p, expected %p - DLSS jitter disabled", g_at[GP_taaSlot], *slot, base + g_at[GP_taaFn]); return; }
     DWORD old;
     if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) { Log("jitter hook: VirtualProtect failed"); return; }
-    g_origTrans = (uint64_t(*)(void*, void*))*slot;
+    g_origTrans = (TransFn)*slot;
     InterlockedExchangePointer(slot, (void*)&H_TaaTrans);
     VirtualProtect(slot, sizeof(void*), old, &old);
-    Log("jitter hook: per-frame TAA function 0x21addf0 hooked through 0x620e1a0");
+    Log("jitter hook: per-frame TAA function %#x hooked through %#x", g_at[GP_taaFn], g_at[GP_taaSlot]);
+}
+
+// Monitor thread: everything that works with the places. In a build the mod had to search, a fault means that one of them was wrong after all.
+static void PlacesTick()
+{
+    __try { RenderScaleTick(); InstallTransHook(); ProveFound(); }
+    __except (g_buildState == kBuildKnown ? EXCEPTION_CONTINUE_SEARCH : EXCEPTION_EXECUTE_HANDLER) {
+        const bool began = g_buildState == kBuildFound;
+        g_asked = 0; Reject("and the places found could not be read");
+        if (began) { __try { TakeBack(); } __except (EXCEPTION_EXECUTE_HANDLER) { g_nPuts = 0; } AdaptTries(g_start); }
+    }
+}
+
+void Hook_ForgetTries() { if (g_buildState == kBuildRejected) { AdaptTries(0); if (g_offFor == 2) g_offFor = 1; } }
+unsigned Hook_KnownBuild() { return kKnownStamp; }
+void Hook_UpscalerCannot() { g_ownTrouble = GetTickCount64(); }
+bool Hook_CameraFollows() { return g_buildState != kBuildFound || ((g_parts & kFoundCamera) && (g_parts & kFoundTaa)); } // CamSizeSync runs in the TAA function
+void Hook_Closing([[maybe_unused]] unsigned message) // the player closes the game: no bad start. 0: the game ends itself
+{
+    LogDev("the game is being closed (window message %#x)", message);
+    if (g_buildState == kBuildFound && g_startAt.exchange(0)) AdaptTries(0);
 }
 
 void Hook_GetStatus(HookStatus* s)
 {
     s->buildOk = g_buildState > 0;
-    s->buildRejected = g_buildState == -2;
+    s->buildRejected = g_buildState == kBuildRejected || (g_buildState == kBuildUnknown && g_unsure); s->buildFound = g_buildState == kBuildFound;
+    s->buildOff = g_buildState == kBuildRejected ? g_offFor : 0; s->buildChecking = g_buildState == kBuildUnknown && g_searching && !g_unsure && !g_wrapped;
+    s->exeStamp = s->exeSize = 0;
+    if (g_buildState != kBuildKnown && g_buildState != kBuildNotGame) if (const uint8_t* b = GameBase()) { const auto nt = (const IMAGE_NT_HEADERS*)(b + ((const IMAGE_DOS_HEADER*)b)->e_lfanew); s->exeStamp = nt->FileHeader.TimeDateStamp; s->exeSize = nt->OptionalHeader.SizeOfImage; }
     s->wrapped = g_wrapped;
     wcscpy_s(s->wrapper, g_wrapperName);
     wcscpy_s(s->under, g_underName);
     if (s->buildOk) {
-        s->renderW = *GameI32(kRvaRenderW); s->renderH = *GameI32(kRvaRenderH);
-        s->outputW = *GameI32(kRvaOutputW); s->outputH = *GameI32(kRvaOutputH);
+        s->renderW = *GameI32(GP_renderW); s->renderH = *GameI32(GP_renderH);
+        s->outputW = *GameI32(GP_outputW); s->outputH = *GameI32(GP_outputH);
     }
     s->taaDraws = g_nTaa.load();
     s->offActive = GetTickCount64() - g_offTick.load() < 500;
@@ -3284,7 +3561,7 @@ static void BenchTick()
     AutoResStats st{}; AutoRes_StatsEnd(&st); counting = false;
     // game TAA runs no upscaler: its reading would be the previous mode's, left over
     const float upMs = Overlay_Upscaler() == kUpGameTAA ? 0.0f : Hook_UpscalerGpuMs();
-    const int rw = g_buildState > 0 ? *GameI32(kRvaRenderW) : 0, rh = g_buildState > 0 ? *GameI32(kRvaRenderH) : 0;
+    const int rw = g_buildState > 0 ? *GameI32(GP_renderW) : 0, rh = g_buildState > 0 ? *GameI32(GP_renderH) : 0;
     Log("benchmark: round %d, %s: %d frames, %.2f ms (%.1f fps), 1%% low %.1f fps (%.2f ms), longest %.1f ms, GPU frame %.2f ms (%d frames), upscaler %.2f ms, render %dx%d",
         round + 1, segs[seg].name, st.frames, st.avgMs, st.avgMs > 0 ? 1000.0 / st.avgMs : 0.0, st.p99Ms > 0 ? 1000.0 / st.p99Ms : 0.0, st.p99Ms, st.maxMs, st.avgGpuMs, st.gpuFrames, upMs, rw, rh);
     if (st.frames > 0) {
@@ -3368,8 +3645,7 @@ static DWORD WINAPI MonitorThread(LPVOID)
     for (;;) {
         if (!g_deviceHooked.load()) EnsureIatHook(); // re-arm if the DRM stub rewrote the IAT
         Overlay_TickIatHooks();
-        RenderScaleTick();
-        InstallTransHook();
+        PlacesTick();
         bool key = DevKey(VK_F10) && !DevKey(VK_SHIFT);
 #ifdef RELINK_DEV
         { static bool was = false; const bool k = DevKey(VK_F10) && DevKey(VK_SHIFT); // Shift+F10: skip_game_passes on / off without a restart
@@ -3384,7 +3660,7 @@ static DWORD WINAPI MonitorThread(LPVOID)
         AuditTick();
         BenchTick();
 #ifdef RELINK_DEV
-        if (g_buildState > 0) { GpuProf_InstallPassHook((uint8_t*)GetModuleHandleW(nullptr)); Lighting_Install((uint8_t*)GetModuleHandleW(nullptr)); }
+        if (g_buildState == kBuildKnown) { GpuProf_InstallPassHook(GameBase()); Lighting_Install(GameBase()); } // fixed addresses
         Lighting_Tick(g_dir);
         GpuProf_Tick(g_dir, g_nTaa.load() >= 30);
 #endif
@@ -3394,7 +3670,7 @@ static DWORD WINAPI MonitorThread(LPVOID)
         if (k11 && !prev11) { g_traceRequest = true; Log("F11 pressed -> tracing the TAA draw and the 15 draws after it"); }
         prev11 = k11;
         {
-            const float b = BuildRejected() ? 0.0f : Overlay_MipBias(); // no upscaler then, and native resolution
+            const float b = BuildOff() || g_buildState == kBuildUnknown ? 0.0f : Overlay_MipBias(); // no upscaler then, and native resolution
             const int q = (int)lrintf(b * 256.0f);
             static int lastQ = 0;
             if (q != lastQ) { lastQ = q; Log("texture mip bias: %.2f%s", b, q ? "" : " (off)"); }
@@ -3411,15 +3687,15 @@ static DWORD WINAPI MonitorThread(LPVOID)
                 g_nDraw.load(), g_nDrawIdx.load(), g_nFull.load(), g_nFull2Rtv.load(), g_nTaa.load(), g_nRearm.load(), g_nExec.load(), g_nVts.load());
             if (g_buildState > 0)
                 Log("   engine sizes: render %dx%d, internal %dx%d, output %dx%d (upscaler %d, scale %.1f%%)",
-                    *GameI32(kRvaRenderW), *GameI32(kRvaRenderH), *GameI32(kRvaInternalW), *GameI32(kRvaInternalH),
-                    *GameI32(kRvaOutputW), *GameI32(kRvaOutputH), Overlay_Upscaler(), Overlay_RenderScale() * 100);
+                    *GameI32(GP_renderW), *GameI32(GP_renderH), *GameI32(GP_internalW), *GameI32(GP_internalH),
+                    *GameI32(GP_outputW), *GameI32(GP_outputH), Overlay_Upscaler(), Overlay_RenderScale() * 100);
             if (g_nSplit.load()) Log("   upscaler: TAA marks %llu, TUP marks %llu, captures %llu, evaluated %llu, run without capture %llu, failed %llu, cut failures %llu, stale lists %llu; engine frames %llu",
                                      g_nSplit.load(), g_nTupMarks.load(), g_nCaptures.load(), g_nDlssOk.load(), g_nRunNoCap.load(), g_nDlssFail.load(), g_nCutFail.load(), g_nStale.load(), g_nTrans.load());
             if (SkipOn() || g_nSkipTaa.load()) Log("   skip_game_passes: TAA left out %llu, TUP left out %llu, fallback pictures %llu, TUP missed %llu%s",
                                                    g_nSkipTaa.load(), g_nSkipTup.load(), g_nSkipFallback.load(), g_nSkipLost.load(), g_sk.off ? " (given up)" : "");
             if (g_nSplit.load()) Log("   jitter: from view cb %llu, from Halton index %llu, Halton index differed %llu; view cb reads %llu (accepted %llu, rejected %llu)",
                                      g_nJitCb.load(), g_nJitTable.load(), g_nJitDisagree.load(), g_nViewCbMaps.load(), g_nViewCbOk.load(), g_nViewCbBad.load());
-            Log("   camera render size: checked %llu frames, corrected %llu times", g_nCamSizeSync.load(), g_nCamSizeFixed.load());
+            Log("   camera render size: checked %llu frames, corrected %llu times, no camera %llu times", g_nCamSizeSync.load(), g_nCamSizeFixed.load(), g_nCamOdd.load());
             Log("   history resets: engine flags %llu (matched to their frame %llu, late %llu, same cut as a camera cut %llu), camera cuts %llu",
                 g_nResetEngine.load(), g_nResetMatched.load(), g_nResetLate.load(), g_nResetMerged.load(), g_nResetCut.load());
             Log("   jitter range this period: max |offset| %.3f px (0.5 expected); applied/table scale at the last engine reset %.3f",

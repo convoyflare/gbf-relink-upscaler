@@ -25,6 +25,8 @@
 static int ResizeAt() { static const char* e = getenv("FAKE_RESIZE"); static const int at = e ? atoi(e) : 5; return at; } // before which frame the swapchain gets its real size
 // FAKE_RESIZE_EVERY=<n>: the window's picture gets another size every n frames (full, three quarters, full, ...)
 static int ResizeEvery() { static const char* e = getenv("FAKE_RESIZE_EVERY"); static const int n = e ? atoi(e) : 0; return n; }
+// The window is not shown, so a test never covers what somebody is doing on this PC (then about 60 pictures a second). TEST_HIDDEN=0 shows it.
+static bool Hidden() { const char* e = getenv("TEST_HIDDEN"); return !e || *e != '0'; }
 static UINT PresentSync() { static int v = -1; if (v < 0) { char e[4] = ""; v = GetEnvironmentVariableA("FAKE_PRESENT_SYNC", e, 4) && e[0] == '0' ? 0 : 1; } return (UINT)v; }
 
 // FAKE_PAD: controllers (test\fake_xinput.cpp next to this program). All four places are read in every frame; what the game gets goes
@@ -143,6 +145,8 @@ float4 PSPattern(float4 p : SV_Position) : SV_Target {
 }
 )";
 
+#include "fake_engine.h" // FAKE_ENGINE: an "updated game" that the mod has to search
+
 static float HaltonF(int i, int b) { float f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i /= b; } return r; }
 
 static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
@@ -165,12 +169,14 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     // FAKE_4K=1: 1920x1080 -> 3840x2160 instead of 960x540 -> 1920x1080 (jit mode)
     const char* bigEnv = getenv("FAKE_4K"); const bool big = jit && bigEnv && *bigEnv == '1';
     if (big) { rs = { 1920, 1080 }; os = { 3840, 2160 }; }
+    const char* engEnv = getenv("FAKE_ENGINE"); const bool engine = jit && engEnv && *engEnv && *engEnv != '0'; if (engine) rs = os; // native size first, the mod asks for less
+    const bool hidden = Hidden();
     const UINT RW = (UINT)rs.cx, RH = (UINT)rs.cy, OW = (UINT)os.cx, OH = (UINT)os.cy;
     WNDCLASSEXW wc{ sizeof(wc) }; wc.lpfnWndProc = DefWindowProcW; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"fake_game_dlss";
     RegisterClassExW(&wc);
     RECT r{ 0, 0, 960, 540 }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"fake_game dlss test", WS_OVERLAPPEDWINDOW, 40, 40, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
-    ShowWindow(wnd, SW_SHOWNOACTIVATE);
+    if (!hidden) ShowWindow(wnd, SW_SHOWNOACTIVATE);
     IDXGIFactory2* f = nullptr; CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&f);
     DXGI_SWAP_CHAIN_DESC1 sd{}; sd.Width = OW; sd.Height = OH; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1;
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
@@ -219,7 +225,8 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     auto z1 = tex(DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, RW, RH, nullptr, 0);
     auto mot = tex(DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
     auto B = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
-    auto C = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, OW, OH, nullptr, 0);
+    const bool otherFormat = engine && !strcmp(engEnv, "format");
+    auto C = tex(otherFormat ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, OW, OH, nullptr, 0);
     ID3D11RenderTargetView *rtvTaa[2], *rtvC, *rtvMot;
     dev->CreateRenderTargetView(hisOut, nullptr, &rtvTaa[0]); dev->CreateRenderTargetView(B, nullptr, &rtvTaa[1]);
     dev->CreateRenderTargetView(C, nullptr, &rtvC); dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
@@ -266,6 +273,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     const char* stripEnv = getenv("FAKE_STRIP"); const bool stripOut = stripEnv && *stripEnv == '1', wholeOut = stripEnv && *stripEnv == '2'; // =2: the whole last picture
     int frames = jit ? 200 : 150;
     { char ev[16]; if (GetEnvironmentVariableA("RELINK_TEST_FRAMES", ev, sizeof(ev)) && atoi(ev) > 0) frames = atoi(ev); } // longer runs (F8 sequence test)
+    UINT sceneW = RW, sceneH = RH, jitW = RW, jitH = RH; // an "updated game": the size drawn at, and the one the camera has (it scales the jitter)
     auto writeRing = [&](int f) -> UINT {
         const UINT slot = f % 64;
         D3D11_MAPPED_SUBRESOURCE m;
@@ -274,7 +282,9 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         const int i = f & 63, ip = (f - 1) & 63;
         const float jx = contentJit ? HaltonF(i, 2) - 0.5f : 0, jy = contentJit ? HaltonF(i, 3) - 0.5f : 0; // engine table, pixels (y up)
         v[16] = 1.2f; v[21] = 2.1f; v[26] = -1; v[27] = -0.1f; v[30] = -1; // proj like the game's (w = -z)
-        v[128] = 2 * jx / RW; v[129] = 2 * jy / RH; v[18] = v[128]; v[22] = v[129];
+        v[128] = 2 * jx / jitW; v[129] = 2 * jy / jitH; v[18] = v[128]; v[22] = v[129];
+        if (engine && (g_engine.kind == "nojit" || g_engine.kind == "camdata" || g_engine.kind == "stops")) v[18] = v[22] = 0;
+        if (engine && g_engine.kind == "latecam" && f < 1000) v[18] = v[22] = v[128] = v[129] = 0;
         v[130] = 2 * (HaltonF(ip, 2) - 0.5f) / RW; v[131] = 2 * (HaltonF(ip, 3) - 0.5f) / RH;
         // camera: drifts 0.02 units per frame, then cuts at frame 120 (jumps 30 units and turns 90 degrees)
         auto cam = [](int k, float* pos, float* fwd) {
@@ -289,7 +299,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         if (ghostSpeed > 0) { // rows 40/41: moving object; its left edge loops over 1000 render px and is at x 880 on the last frame
             v[160] = 880.0f - fmodf(ghostSpeed * (float)(frames - 1 - f), 1000.0f); v[161] = 246;
             v[162] = ghostGlyph ? 16.0f : 48.0f; v[163] = 1; v[164] = ghostGlyph ? 24.0f : 48.0f; v[165] = ghostGlyph ? 3.0f : 0.0f; }
-        v[166] = panSpeed * (float)f; v[167] = panHalf ? 1.0f : 0.0f; v[168] = 960.0f / RW; v[169] = 540.0f / RH;
+        v[166] = panSpeed * (float)f; v[167] = panHalf ? 1.0f : 0.0f; v[168] = 960.0f / sceneW; v[169] = 540.0f / sceneH;
         if (viewBinds) { // the other windows of this frame: 65536 + slot * 4096
             float* o = (float*)((UINT8*)m.pData + 65536 + slot * 4096);
             float w[192] = {};
@@ -302,6 +312,22 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         }
         ctx->Unmap(ring, 0);
         return slot * 64; // first constant (1024 bytes = 64 constants)
+    };
+    // an "updated game": the scene's textures are made again at every size the engine draws at, as the game does it
+    UINT curW = RW, curH = RH; DXGI_FORMAT colF = DXGI_FORMAT_R8G8B8A8_UNORM;
+    auto resizeScene = [&](UINT w, UINT h) {
+        curW = w; curH = h;
+        for (IUnknown* v : { (IUnknown*)rtvTaa[0], (IUnknown*)rtvTaa[1], (IUnknown*)rtvMot, (IUnknown*)dsv, (IUnknown*)rtvJ, (IUnknown*)srvB }) v->Release();
+        for (auto v : srvJ) v->Release();
+        for (auto t : { his, hisOut, z0, z1, mot, B, colJ }) t->Release();
+        const UINT rt = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, ds = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+        his = tex(DXGI_FORMAT_R11G11B10_FLOAT, rt, w, h, nullptr, 0); hisOut = tex(DXGI_FORMAT_R11G11B10_FLOAT, rt, w, h, nullptr, 0);
+        z0 = tex(DXGI_FORMAT_R32G8X24_TYPELESS, ds, w, h, nullptr, 0); z1 = tex(DXGI_FORMAT_R32G8X24_TYPELESS, ds, w, h, nullptr, 0);
+        mot = tex(DXGI_FORMAT_R16G16_FLOAT, rt, w, h, nullptr, 0); B = tex(DXGI_FORMAT_R8G8B8A8_UNORM, rt, w, h, nullptr, 0); colJ = tex(colF, rt, w, h, nullptr, 0);
+        dev->CreateRenderTargetView(hisOut, nullptr, &rtvTaa[0]); dev->CreateRenderTargetView(B, nullptr, &rtvTaa[1]); dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
+        dev->CreateRenderTargetView(colJ, nullptr, &rtvJ); dev->CreateDepthStencilView(z0, &dsd, &dsv);
+        dev->CreateShaderResourceView(colJ, nullptr, &srvJ[0]); dev->CreateShaderResourceView(his, nullptr, &srvJ[1]); dev->CreateShaderResourceView(z0, &dv, &srvJ[2]);
+        dev->CreateShaderResourceView(z1, &dv, &srvJ[3]); dev->CreateShaderResourceView(mot, nullptr, &srvJ[4]); dev->CreateShaderResourceView(B, nullptr, &srvB);
     };
     const char* outDir = getenv("JIT_OUT");
     ID3D11Texture2D* stg = nullptr;
@@ -340,8 +366,17 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         if (SUCCEEDED(dev->CreateBuffer(&xb, nullptr, &bb))) { dev->CreateUnorderedAccessView(bb, &ud, &csOut[0]); bb->Release(); }
         printf("FAKE_COMPUTE: %s\n", csFill && csOut[0] && csOut[1] ? "ready" : "FAILED");
     }
+    if (engine && !g_engine.Start(engEnv, (int)OW, (int)OH)) { printf("engine FAILED\n"); return 1; }
     for (int fr = 0; fr < frames; ++fr) {
         PadFrame(fr, frames);
+        if (hidden && PresentSync()) Sleep(15); // Windows does not wait for the display then
+        if (engine) {
+            g_engine.Frame(&vpR.Width, &vpR.Height);
+            if (g_engine.kind == "stops" && fr == 400) { colF = DXGI_FORMAT_R16G16B16A16_FLOAT; curW = 0; }
+            if (curW != (UINT)vpR.Width || curH != (UINT)vpR.Height) resizeScene((UINT)vpR.Width, (UINT)vpR.Height);
+            sceneW = curW; sceneH = curH; g_engine.Camera(&jitW, &jitH);
+        }
+        const bool native = engine && vpR.Width == (float)OW; // no TUP pass then: the TAA's picture is the finished one
         if (scWait && WaitForSingleObject(scWait, 1000) != WAIT_OBJECT_0) ++scTimeouts;
         if (gameSc && fr == ResizeAt()) printf("ResizeBuffers %ux%u 0x%08lX\n", OW, OH, sc->ResizeBuffers(0, OW, OH, DXGI_FORMAT_UNKNOWN, sd.Flags));
         static UINT bbW = OW, bbH = OH;
@@ -387,13 +422,16 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             rec->Draw(3, 0);                                        // "G-buffer": the jittered scene
             rec->OMSetRenderTargets(2, rtvTaa, nullptr);
             rec->PSSetShaderResources(0, 5, srvJ);
+            if (engine && (g_engine.kind == "blind" || g_engine.away)) { ID3D11ShaderResourceView* none = nullptr; rec->PSSetShaderResources(1, 1, &none); }
             rec->PSSetShader(psTaa, nullptr, 0);
             rec->Draw(4, 0);                                        // TAA
             ID3D11ShaderResourceView* nul5[5] = {}; rec->PSSetShaderResources(0, 5, nul5);
-            rec->OMSetRenderTargets(1, &rtvC, nullptr);
-            rec->PSSetShaderResources(8, 1, &srvB);
-            rec->PSSetShader(psTup, nullptr, 0); rec->RSSetViewports(1, &vpO);
-            rec->Draw(4, 0);                                        // TUP (DLSS replaces its result)
+            if (!native) {
+                rec->OMSetRenderTargets(1, &rtvC, nullptr);
+                rec->PSSetShaderResources(8, 1, &srvB);
+                rec->PSSetShader(psTup, nullptr, 0); rec->RSSetViewports(1, &vpO);
+                rec->Draw(engine && g_engine.kind == "nopass" ? 6 : 4, 0); // TUP (DLSS replaces its result)
+            }
             if (jitHud) {
                 ID3D11ShaderResourceView* nul1 = nullptr; rec->PSSetShaderResources(8, 1, &nul1);
                 rec->IASetIndexBuffer(ib, DXGI_FORMAT_R16_UINT, 0);
@@ -414,8 +452,12 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
                     ctx->Unmap(stg, 0);
                 }
             }
+            if (engine && !otherFormat && fr % 20 == 19 && stg) { // the finished picture: is there one, also while the mod is still searching?
+                ctx->CopyResource(stg, native ? B : C);
+                D3D11_MAPPED_SUBRESOURCE m; if (SUCCEEDED(ctx->Map(stg, 0, D3D11_MAP_READ, 0, &m))) { g_engine.Picture((const uint8_t*)m.pData, m.RowPitch); ctx->Unmap(stg, 0); }
+            }
             ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
-            if (bbW == OW && bbH == OH) ctx->CopyResource(bb, C);
+            if (bbW == OW && bbH == OH) ctx->CopyResource(bb, native ? B : C);
             else { const D3D11_BOX part{ 0, 0, 0, bbW, bbH, 1 }; ctx->CopySubresourceRegion(bb, 0, 0, 0, 0, C, 0, &part); }
             bb->Release();
             sc->Present(PresentSync(), 0);
@@ -509,6 +551,9 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             && SUCCEEDED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mi))) printf("video memory in use: %llu MB\n", (unsigned long long)mi.CurrentUsage >> 20);
         if (a3) a3->Release(); if (ad) ad->Release(); if (xd) xd->Release();
     }
+    if (engine) g_engine.Report();
+    { char ev[8]; // FAKE_END=close: the player closes the window; quit: leaves by the menu (the real game ends itself like that); crash
+      if (GetEnvironmentVariableA("FAKE_END", ev, sizeof(ev))) { fflush(stdout); if (ev[0] == 'c' && ev[1] == 'l') DestroyWindow(wnd); else TerminateProcess(GetCurrentProcess(), ev[0] == 'q' ? 0 : 0xC0000005); } }
     printf("dlss mode done\n");
     Sleep(5600);
     return 0;
@@ -999,7 +1044,7 @@ int main(int argc, char** argv)
         RegisterClassExW(&wc);
         RECT r{ 0, 0, 960, 540 }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
         wnd = CreateWindowExW(0, L"fake_game", L"fake_game overlay test", WS_OVERLAPPEDWINDOW, 40, 40, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
-        ShowWindow(wnd, SW_SHOWNOACTIVATE);
+        if (!Hidden()) ShowWindow(wnd, SW_SHOWNOACTIVATE);
         IDXGIFactory2* f = nullptr;
         hr = CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&f);
         DXGI_SWAP_CHAIN_DESC1 d{}; d.Width = 960; d.Height = 540; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;

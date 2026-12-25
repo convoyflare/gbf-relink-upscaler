@@ -7,6 +7,7 @@ For the curious. You don't need any of this to use the mod: the [README](../READ
 - [Automatic resolution](#automatic-resolution)
 - [What the upscalers cost](#what-the-upscalers-cost)
 - [How it works](#how-it-works)
+- [After a game update](#after-a-game-update)
 - [Exact requirements](#exact-requirements)
 - [What was tested](#what-was-tested)
 
@@ -92,7 +93,7 @@ The mod's own processor work is small: 1.7 million processor cycles per frame in
 
 - **Loading:** the mod is a `dinput8.dll` in the game's folder. The game loads it by itself, and the mod passes keyboard and controller calls on to Windows' own `dinput8.dll`.
 - **Upscaling:** the mod watches the game's DirectX 11 calls and takes the place of one step, the game's own anti-aliasing (TAA). At that point the picture, its depth and the movement of every pixel are ready, and that is what an upscaler needs.
-- **Render resolution:** the mod changes it in the game's memory while the game runs. The places belong to one build of the game, so the mod checks the game's code there at every start.
+- **Render resolution:** the mod changes it in the game's memory while the game runs. The places belong to one build of the game, so the mod checks the game's code there at every start. In another build it [looks for them](#after-a-game-update).
 - **DLSS** runs on the game's own DirectX 11 device. **AMD's official FSR** and **XeSS** need DirectX 12: the mod opens a second device on the same graphics card and shares the pictures with it.
 - **Built-in FSR 3.1.4:** AMD's shaders, ported to DirectX 11 for this mod. It is used where AMD's official FSR can't run, for example on Steam Deck / Linux.
 - **Frame generation** shows its pictures in a window that lies exactly over the game's. The game's own output stays as it is, so it can be switched on and off while you play.
@@ -101,6 +102,26 @@ The mod's own processor work is small: 1.7 million processor cycles per frame in
 - **Game files** are never changed.
 
 More, version by version: [development notes](DEVELOPMENT.md).
+
+## After a game update
+
+The mod uses 28 places in the game's code and memory. If an update has changed the game's `.exe`, they are somewhere else. Then the mod looks for them when the game starts, with 104 short search patterns:
+
+- It takes a place only if at least two different functions of the game point to it and none points somewhere else.
+- Before it changes anything, at least 30 of the game's frames have to look the way the places say.
+- After its first change of the resolution, the game and the upscaler have to follow. If not, the mod puts everything back and leaves the game alone.
+
+No such update has been released since the mod came out, so all of this was tested without one:
+
+| Test | Result |
+|---|---|
+| In the game, with today's `.exe` treated as unknown (title screen, built-in FSR, automatic resolution, NVIDIA's frame generation) | All 28 places found, in 0.23 seconds. 2222 frames upscaled, none failed |
+| 4 simulated updates that only move everything | All 28 places found in all 4 |
+| 40 that also change a third of the functions the mod looks at | All 28 found in 34. In the other 6, only places for the anti-aliasing were missing |
+| 40 that change every one of these functions | All 28 found in 7, enough to go on in 20 more. Too few in 13: there the upscaling would stay off |
+| A wrong place, in these and 38 others (most of them made to mislead the search) | Never |
+
+If too much is missing, the upscaling stays off until the mod is updated. After a very large update that is the likely result.
 
 ## Exact requirements
 
@@ -142,6 +163,6 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 
 **Only in a test program, not in the game:** the input delay of frame generation and Reflex, that frame generation stays off with ReShade, the built-in FSR under DXVK (the graphics layer Proton uses), and FSR 3.1 and XeSS on the integrated AMD graphics of a Ryzen 7000. Its driver doesn't offer Anti-Lag 2: the mod said so and used its own limiter.
 
-**Only simulated:** a game update that changes the `.exe`. No real one has been released since the mod came out.
+**Only simulated:** a game update that changes the `.exe` ([how](#after-a-game-update)). No real one has been released since the mod came out.
 
 **Not tested:** Radeon and Intel Arc cards, other NVIDIA cards, FSR 4, AMD Fluid Motion Frames, Linux and Steam Deck, other screen sizes (1440p, ultrawide, larger than 4K; only frame generation was tried in a 2560x1440 window), other ReShade versions, and any other mod or tool. I can't test other systems, and fixes for them are not promised. Reports from people who use them are [welcome](https://github.com/convoyflare/gbf-relink-upscaler/issues/new?template=2-amd-intel-linux.yml).

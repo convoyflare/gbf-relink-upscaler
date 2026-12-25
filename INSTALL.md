@@ -250,7 +250,7 @@ For DLSS on an NVIDIA card, also add `PROTON_ENABLE_NVAPI=1` before `%command%`.
 
 ## Requirements
 
-- **Game:** the current Steam build (26700131).
+- **Game:** the Steam version. Tested with build 26700131.
 - **System:** Windows 10 or 11 (tested on Windows 11 only), or Linux / Steam Deck through Proton (not tested).
 - **DLSS:** an NVIDIA RTX 20-series card or newer, with a recent driver.
 - **FSR:** practically every desktop card since 2015, and the Steam Deck.
@@ -261,7 +261,8 @@ The exact technical requirements are [here](https://github.com/convoyflare/gbf-r
 
 ## Good to know
 
-- **Game updates:** the mod reads a few values from the game's memory, and their places belong to the current Steam build. At every start it checks the game's code there. If an update has changed the game's `.exe`, DLSS / FSR switch themselves off, the game keeps working with its own anti-aliasing, and the menu says "Game build not recognised". The upscaling comes back with an updated version of the mod. Updates that only change game data don't matter.
+- **Game updates:** if an update changes the game's `.exe`, the mod looks for what it needs in the new version when the game starts, and checks it before relying on it. The **Help** tab then says that the mod has adjusted itself. If that doesn't work, DLSS, FSR, XeSS and frame generation stay off, the game keeps working with its own anti-aliasing, and the menu says why. An updated version of the mod brings them back. This was tested with simulated updates only. Updates that only change game data don't matter.
+- **Crashes after a game update:** if the game crashes twice soon after the start, the upscaling stays off for one start, and then the mod tries once more. If that goes wrong too, it stays off until there is a new version of the mod or the game, or until you press **Reset settings** on the **Help** tab.
 - **Online play:** it works in online co-op, but use it there at your own risk: Cygames hasn't published a policy on mods for this game. The mod only changes how the picture is drawn on your PC and doesn't touch save data, game files or network traffic. While the game runs, it redirects some of the game's graphics calls and changes some of its settings in memory (for example the render resolution).
 - **Safety:** the mod loads only the NVIDIA, AMD and Intel files from its download, and on Windows it checks their digital signatures first. It never loads other mods' files. The mod itself has no network code, no updater and no telemetry. When DLSS starts, NVIDIA's part also starts the updater that belongs to your graphics driver (`nvngx_update.exe`).
 - **No mod manager:** the mod changes how the picture is drawn, not the game's data files, so there is nothing for a manager to manage.
@@ -278,7 +279,9 @@ Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 384
 - Automatic resolution now also works with XeSS. If you already had it switched on, it takes effect with this version.
 - The menu can be opened and used with a controller (EXPERIMENTAL). You can choose the buttons.
 - New button **Reset settings** on the Help tab: puts the picture and frame rate settings back to how they were right after installing.
+- After a game update, the mod now tries to adapt by itself. If it can't, the upscaling switches itself off, as before. This was tested with simulated updates only.
 - Fixed: with AMD's FSR, automatic resolution could leave small picture errors for a moment after it changed the resolution. I saw this in a test only, never in the game.
+- Fixed: XeSS didn't work with *Custom* at 33%.
 
 **v23.1**
 

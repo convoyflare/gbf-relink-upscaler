@@ -13,6 +13,7 @@
 !/src/
 !/test/
 !/tools/
+__pycache__/
 *.exe
 *.dll
 *.asi

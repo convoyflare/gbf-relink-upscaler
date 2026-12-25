@@ -3,6 +3,7 @@
 # frame 300 must be within 6% of the limit when a limit is set.
 param([string]$Dir, [string]$Only = '', [string]$Build = 'bin\dev') # -Only <regex>: run just the cases whose name matches (image checks need their frames)
 $ErrorActionPreference = 'Stop'
+$env:TEST_HIDDEN = '0' # this measures: with a window that is really shown, like all the numbers so far
 $fail = 0; $ran = 0
 $hasAmd = [bool](Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'Radeon' })
 $hasNv = [bool](Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' })

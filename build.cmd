@@ -9,7 +9,7 @@ rem the FidelityFX SDK files in ..\sdk\FidelityFX (v2.4.0: api, upscaler and fra
 rem the Intel XeSS SDK in ..\sdk\XeSS (v3.0.2: inc\xess headers, bin\libxess.dll, libxess_fg.dll, libxell.dll).
 rem Hardening: /GS /sdl /guard:cf (control-flow guard), /CETCOMPAT (shadow stack), ASLR (high entropy), DEP.
 setlocal
-call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+if not defined VSCMD_VER (call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1)
 cd /d "%~dp0"
 set IMGUI=..\sdk\imgui
 set NGX=..\sdk\DLSS
@@ -25,7 +25,7 @@ if not exist "%FFX%\framegeneration\include\ffx_framegeneration.h" (echo Fidelit
 set XESS=..\sdk\XeSS
 if not exist "%XESS%\inc\xess\xess_d3d12.h" (echo Intel XeSS SDK not found in %XESS% & exit /b 1)
 set INC=/I"%IMGUI%" /I"%IMGUI%\backends" /I"%NGX%\include" /I"%FFX%\api\include" /I"%FFX%\upscalers\include" /I"%FFX%\framegeneration\include" /I"%AL2%" /I"%XESS%\inc"
-set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp src\autores.cpp src\cardload.cpp src\rtkeep.cpp src\motionsharp.cpp src\steptrace.cpp src\gpuprof.cpp src\lighting.cpp src\lang.cpp src\framegen.cpp src\fgshow.cpp src\fgbehind.cpp src\dlssg.cpp src\fsrfg.cpp
+set SRC=src\hook.cpp src\overlay.cpp src\dlss.cpp src\fsr.cpp src\fsr11.cpp src\verify.cpp src\latency.cpp src\xess.cpp src\autores.cpp src\cardload.cpp src\rtkeep.cpp src\motionsharp.cpp src\steptrace.cpp src\gpuprof.cpp src\lighting.cpp src\lang.cpp src\gamefind.cpp src\framegen.cpp src\fgshow.cpp src\fgbehind.cpp src\dlssg.cpp src\fsrfg.cpp
 set CFLAGS=/nologo /std:c++17 /O2 /MT /W4 /EHsc /GS /sdl /guard:cf /DUNICODE /D_UNICODE /Zi
 rem The .pdb files (bin\dinput8.pdb, bin\dev\dinput8.pdb) stay local: they turn "dinput8.dll+0x..." in a user's log
 rem into a source line. Do not ship them.

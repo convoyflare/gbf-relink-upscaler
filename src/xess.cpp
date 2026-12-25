@@ -492,6 +492,7 @@ static struct { UINT ow, oh; Range q[kLastQ - kFirstQ + 1]; } g_ranges{};
 static bool AskRanges(UINT ow, UINT oh)
 {
     if (g_ranges.ow == ow && g_ranges.oh == oh) return true;
+    { wchar_t ev[4]; if (DevEnv(L"RELINK_TEST_FAIL_XESS", ev, 4) && ev[0] == L'3') return false; } // as with no video memory left
     xess_context_handle_t c = nullptr;
     if (pCreate(g_d12, &c) != XESS_RESULT_SUCCESS || !c) return false;
     const xess_2d_t out{ ow, oh };
@@ -640,8 +641,9 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
         quality = known ? -1 : autoRes ? AutoQuality(ow, oh) : PickQuality(g_cap.renderW, g_cap.renderH, ow, oh);
         if (quality >= 0 && !g_ranges.q[quality - kFirstQ].Has(g_cap.renderW, g_cap.renderH)) { // a frame before the size is inside the new range
             static int n = 0; if (n++ < 10) Log("XeSS: render size %ux%u is outside what automatic resolution's setting accepts - frame left to the game's TAA", g_cap.renderW, g_cap.renderH);
-            g_cap.reset = true; return false;
+            g_cap.reset = true; Hook_UpscalerCannot(); return false;
         }
+        if (quality < 0) Hook_UpscalerCannot();
         if (quality == -2) {                         // no video memory left for a moment, say
             if (logs++ < 10) Log("XeSS: no context to ask for the quality ranges - frame left to the game's TAA");
             snprintf(g_status, sizeof(g_status), "XeSS: context creation failed"); return false;
@@ -690,7 +692,7 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     // large at a step of automatic resolution, 3 times from 33 to 100 %): clamped too, so that one frame lies a fraction of a pixel
     // off instead of the game's own anti-aliasing showing for a moment and the picture's history starting over. Anything else
     // is skipped, and the history restarts on the next frame.
-    const float room = since < 3 ? 1.56f : 0.52f;
+    const float room = !Hook_CameraFollows() ? 3.1f : since < 3 ? 1.56f : 0.52f; // an updated game whose camera was not found: up to the next scene
     const auto nearEdge = [&](float& v) { if (v > 0.5f && v < room) v = 0.5f; else if (v < -0.5f && v > -room) v = -0.5f; };
     nearEdge(jx); nearEdge(jy);
     if (fabsf(jx) > 0.5f || fabsf(jy) > 0.5f) {

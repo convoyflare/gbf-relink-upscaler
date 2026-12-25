@@ -1,6 +1,7 @@
 r"""The settings file (no game needed): saved in one go, kept as a link, write-protected, in a folder with unusual letters. Usage: run_settings.py <project folder>"""
 import os, shutil, stat, subprocess, sys, threading, pathlib
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, str(pathlib.Path(__file__).parent)); import gone
 root = pathlib.Path(sys.argv[1]).resolve(); out = root / 'testrun_settings'; cases = []
 exe = next(p for p in (root / 'testrun_lang' / 'fake_game.exe', root / 'testrun' / 'fake_game.exe', root / 'test' / 'fake_game.exe') if p.exists())
 INI = '[menu]\r\nmenu_key=home\r\n[upscaler]\r\nmode=fsr\r\ndlss_quality=custom\r\ndlss_custom_percent=55\r\n[fsr]\r\nbackend=builtin\r\n[latency]\r\nfps_limit=50\r\n[framegen]\r\nfps_limit=30\r\n'
@@ -12,16 +13,15 @@ def case(*a, **k): cases.append((a, k))
 def run(name, build='dev', before=None, during=None, frames=400, change='100:40', want=(), never=(), ini_has=('mode=fsr', 'dlss_custom_percent=55', 'fps_limit=40', 'menu_key=home'), ini_lacks=()):
     d = out / name; bad = []
     for f in d.glob('*') if d.exists() else (): os.chmod(f, stat.S_IWRITE)
-    shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+    gone.fresh(d)
     for f in (root / 'bin' / ('dev' if build == 'dev' else '')).glob('*.dll'): shutil.copy2(f, d) if f.name == 'dinput8.dll' else os.link(f, d / f.name)
     shutil.copy2(exe, d / 'fake_game.exe'); ini = d / 'relink_hook.ini'; ini.write_bytes(INI.encode())
     if before: before(ini)
     env = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_'))} | dict(FAKE_ADAPTER='NVIDIA', FAKE_PRESENT_SYNC='1', RELINK_TEST_FRAMES=str(frames), RELINK_TEST_FGSEQ=change)
     p = subprocess.Popen([str(d / 'fake_game.exe'), 'win'], cwd=d, env=env, stdout=open(d / 'stdout.txt', 'w'), stderr=subprocess.STDOUT, creationflags=0x08000000)
     if during: during(ini)
-    try: p.wait(90)
-    except subprocess.TimeoutExpired: p.kill(); bad.append('did not end')
-    if p.returncode: bad.append(f'exit code {p.returncode & 0xFFFFFFFF:#x}')
+    r = gone.wait(p, 90, d / 'relink_hook.log')
+    if r != 0: bad.append('still running after 90 s' if r is None else f'exit code {r:#x}')
     log = (d / 'relink_hook.log').read_text('utf-8', 'replace') if (d / 'relink_hook.log').exists() else ''; text = ini.read_text('utf-8', 'replace')
     bad += [f'the log lacks "{w}"' for w in want if w not in log] + [f'the log has "{w}"' for w in never if w in log] + [f'the settings lack "{w}"' for w in ini_has if w not in text] + [f'the settings have "{w}"' for w in ini_lacks if w in text]
     if '[game exited normally]' not in log: bad.append('no clean end')

@@ -16,6 +16,7 @@ set RELINK_TEST_FRAMES=60
 set RELINK_TEST_DINPUT=1
 set ROOT=testrun_compat
 set B=bin\dev
+set BAD=0
 
 call :fresh fresh_auto proxy
 call :run fresh_auto
@@ -51,9 +52,34 @@ call :fresh release proxy
 call :run release
 call :run release
 echo --- release: previous session log kept
-if exist %ROOT%\release\relink_hook.prev.log (echo relink_hook.prev.log present) else (echo relink_hook.prev.log MISSING)
+if exist %ROOT%\release\relink_hook.prev.log (echo relink_hook.prev.log present) else (echo relink_hook.prev.log MISSING & set BAD=1)
 for %%f in (%ROOT%\release\relink_hook.log) do echo relink_hook.log size %%~zf bytes
+echo.
+call :want fresh_auto "upscaler automatic: using DLSS" "NGX initialised, DLSS available"
+call :want no_dlss "using FSR (DLSS not available)" "FSR: backend AMD runtime"
+call :want no_amd "using FSR (DLSS not available)" "FSR: backend built-in"
+call :want neither "using the game's TAA at native resolution (neither DLSS nor FSR available)"
+call :want mismatch "upscaling disabled, the game's own anti-aliasing stays. A mod update is needed."
+findstr /l /c:"marker placed" %ROOT%\mismatch\relink_hook.log >nul
+if not errorlevel 1 echo FAIL  mismatch: an upscaler was given pictures
+if not errorlevel 1 set BAD=1
+call :want tampered "nvngx_dlss.dll has no valid signature" "using FSR (DLSS not available)"
+call :want asi "loaded as relink_upscaler.asi" "NGX initialised, DLSS available"
+call :want both "folder: relink_upscaler.asi" "another copy is already active" "NGX initialised, DLSS available"
+call :want release "release (DLSS / FSR upscaling" "NGX initialised, DLSS available"
+if "%BAD%"=="1" (echo COMPAT TESTS: FAILED & exit /b 1)
+echo COMPAT TESTS: ALL PASSED
 exit /b 0
+
+:want
+set CASE=%1
+:next
+shift
+if "%~1"=="" exit /b 0
+findstr /l /c:%1 %ROOT%\%CASE%\relink_hook.log >nul
+if errorlevel 1 echo FAIL  %CASE%: not in the log: %1
+if errorlevel 1 set BAD=1
+goto next
 
 :fresh
 rmdir /s /q %ROOT%\%1 2>nul
@@ -69,8 +95,10 @@ echo ################ %1
 pushd %ROOT%\%1
 "%CD%/fake_game.exe" def3 > stdout.txt 2>&1
 echo exit code %errorlevel%
+if not "%errorlevel%"=="0" set BAD=1
 findstr /i /c:"loaded as" /c:"plugin" stdout.txt
 popd
 findstr /i /c:"loaded as" /c:"automatic" /c:"no [upscaler]" /c:"switched off" /c:"signed" /c:"signature" /c:"not used" /c:"ready" /c:"backend" /c:"built-in" /c:"other DLL" /c:"Windows " /c:"adapter" /c:"d3d11.dll:" /c:"exited normally" /c:"repeats" /c:"log limit" /c:"another copy" /c:"already active" /c:"MISMATCH" %ROOT%\%1\relink_hook.log
 if exist %ROOT%\%1\relink_hook.ini findstr /b "mode" %ROOT%\%1\relink_hook.ini
+call :want %1 "[game exited normally]"
 exit /b 0

@@ -697,7 +697,7 @@ static double RenderScaleOf(const Settings& s)
     switch (s.upscaler) {
     case kUpDLSS: return s.dlssMode == kDlssCustom ? s.customPct / 100.0 : kModeScale[Clamp(s.dlssMode, 0, kDlssModeCount - 2)];
     case kUpFSR: return s.fsrMode == kDlssCustom ? s.fsrCustomPct / 100.0 : kFsrScale[Clamp(s.fsrMode, 0, kDlssModeCount - 2)];
-    case kUpXeSS: return s.xessMode == kDlssCustom ? s.xessCustomPct / 100.0 : kFsrScale[Clamp(s.xessMode, 0, kDlssModeCount - 2)];
+    case kUpXeSS: return s.xessMode == kDlssCustom ? (s.xessCustomPct > 33 ? s.xessCustomPct / 100.0 : 1 / 3.0) : /* XeSS takes a third and more */ kFsrScale[Clamp(s.xessMode, 0, kDlssModeCount - 2)];
     case kUpGameTAA: return s.taaPct / 100.0;
     default: return 1.0; // Off: native resolution, no upscaler
     }
@@ -1137,6 +1137,7 @@ static LRESULT CALLBACK H_WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     StepTrace_Event("window message");
     if (t_wndDepth > 0) return CallPrevProc(h, m, w, l); // re-entered through another hook layered on ours
+    if (m == WM_CLOSE || m == WM_DESTROY || (m == WM_ENDSESSION && w)) Hook_Closing(m);
     if ((m == WM_KEYDOWN || m == WM_KEYUP || m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && (IsMenuVk((int)w) || (w == VK_ESCAPE && !g_menuOpen && EscHidden())))
         return 0; // the menu key never reaches the game (or ImGui: Esc / the menu key itself close the menu)
     if (g_menuOpen && g_imgui) {
@@ -1338,8 +1339,9 @@ static bool SaveReport(char* shown, size_t shownSize)
     r += "system: " + SystemName() + "\n";
     HookStatus hs{}; Hook_GetStatus(&hs);
     snprintf(line, sizeof(line), "GPU: %ls\nengine: render %d x %d, output %d x %d%s%s\n", hs.adapter[0] ? hs.adapter : L"(not known yet)",
-             hs.renderW, hs.renderH, hs.outputW, hs.outputH, hs.buildRejected ? ", game build NOT recognised" : "",
+             hs.renderW, hs.renderH, hs.outputW, hs.outputH, hs.buildOff == 1 ? ", another game build: off after bad starts, the next one tries again" : hs.buildOff == 3 ? ", another game build: this start did not go well, a later one tries again" : hs.buildOff ? ", another game build: off after three bad starts" : hs.buildRejected ? ", game build NOT recognised" : hs.buildFound ? ", another game build: the mod adapted itself" : hs.buildChecking ? ", another game build: still checking" : "",
              hs.wrapped ? ", another tool wraps DirectX 11" : ""); r += line;
+    if (hs.exeStamp) { snprintf(line, sizeof(line), "game build: exe %08x, size %x (the mod was made for %08x)\n", hs.exeStamp, hs.exeSize, Hook_KnownBuild()); r += line; }
     snprintf(line, sizeof(line), "frame rate: %.0f FPS, upscaler GPU time %.2f ms\n", ImGui::GetIO().Framerate, Hook_UpscalerGpuMs()); r += line;
     char st[240];
     Dlss_GetStatus(st, sizeof(st)); r += "DLSS: "; r += st; r += "\n";
@@ -1558,10 +1560,13 @@ static bool DrawAutoRes(float s)
     changed |= Slider(TL("Highest render scale"), &g_set.autoMaxPct, 33, 100, "%d%%");
     Help("It never goes above this. 100% = DLAA / Native AA, 67% = DLSS / FSR Quality and XeSS Ultra Quality.");
     if (g_set.autoMaxPct < g_set.autoMinPct) g_set.autoMaxPct = g_set.autoMinPct;
-    char st[200]; AutoRes_Status(st, sizeof(st));
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 520 * s);
-    ImGui::TextDisabled("%s", TStatus(st).c_str());
-    ImGui::PopTextWrapPos();
+    HookStatus hs; Hook_GetStatus(&hs);
+    if (hs.buildOk && !hs.wrapped) { // otherwise no size is set, and the line at the top says why
+        char st[200]; AutoRes_Status(st, sizeof(st));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 520 * s);
+        ImGui::TextDisabled("%s", TStatus(st).c_str());
+        ImGui::PopTextWrapPos();
+    }
     ImGui::Unindent();
     return changed;
 }
@@ -1838,7 +1843,11 @@ static bool DrawUpscalerChoice(float s, int shown, unsigned vendor)
 // upscaling, if anything. Notes about the menu key and the language are on the Menu / Language tab.
 static void DrawNow(const HookStatus& hs, int shown, unsigned vendor)
 {
-    if (hs.buildRejected) Red("Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update.");
+    if (hs.buildOff == 1) Red("The game was updated, and the last two starts with the mod did not go well: DLSS / FSR stay off this time. The next start of the game tries again.");
+    else if (hs.buildOff == 3) Red("The game was updated, and the mod could not adapt itself to it this time: DLSS / FSR stay off. One of the next starts of the game tries again.");
+    else if (hs.buildOff) Red("The game was updated, and three starts with the mod did not go well: DLSS / FSR stay off. A new version of the mod or \"Reset settings\" on the Help tab lets it try again.");
+    else if (hs.buildRejected) Red("Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update.");
+    else if (hs.buildChecking) Dim("The game was updated: the mod is still checking whether it works with this version.");
     if (hs.wrapped) {
         ImGui::TextColored(Bad(), TF("%ls wraps the game's DirectX 11: DLSS / FSR are off, the game's own anti-aliasing stays."), hs.wrapper);
         Dim("To use DLSS / FSR, remove it from the game folder (ReShade: dxgi.dll / d3d11.dll and ReShade.ini).");
@@ -2125,7 +2134,7 @@ static bool DrawFrameGen(float s)
         ImGui::TextColored(Good(), TF("Running: the game draws %.0f fps, %.0f fps are shown."), st.real, st.shown);
         if (st.hintFps) ImGui::TextColored(Warn(), TF("The game does not reach its limit: the graphics card is fully busy, or another program limits the frame rate. For less delay, set the limit above to %d fps."), st.hintFps);
     } else if (st.active && st.exclusive) Dim("Paused: the game is in exclusive full screen. Choose borderless or windowed in the game's options.");
-    else if (st.active) Dim("Waiting: it pauses while the game loads and in some menus.");
+    else if (st.active) { HookStatus hs; Hook_GetStatus(&hs); if (!hs.buildRejected) Dim("Waiting: it pauses while the game loads and in some menus."); } // rejected: it gets no pictures, and the red line at the top says why
     else if (on && st.starting) Dim("Starting: the first time this takes a few seconds.");
     else if (on && st.why > kFgNone && st.why < kFgWhyCount) Red(FgWhyText(st.why, st.kind));
     return changed;
@@ -2265,6 +2274,7 @@ static void ResetSettings()
     d.menuTextPct = g_set.menuTextPct; d.menuTheme = g_set.menuTheme; strcpy_s(d.language, g_set.language);
     g_set = d;
     ReleaseSRWLockExclusive(&g_padLock);
+    Hook_ForgetTries();
     Log("menu: the picture and frame rate settings were reset");
 }
 static bool DrawReset() // true: they were reset
@@ -2310,6 +2320,7 @@ static bool DrawHelpTab(const HookStatus& hs)
     ImGui::SeparatorText(T("Status"));
     if (hs.buildOk) ImGui::Text(TF("Render %d x %d  ->  output %d x %d"), hs.renderW, hs.renderH, hs.outputW, hs.outputH);
     else if (!hs.buildRejected && !hs.wrapped) Dim("Engine sizes not available yet.");
+    if (hs.buildFound) ImGui::TextWrapped("%s", T("The game was updated, and the mod has adjusted itself. If something looks wrong, look for a new version of the mod."));
     if (hs.adapter[0]) ImGui::Text(TF("GPU: %ls"), hs.adapter);
     if (!hs.wrapped && hs.under[0]) ImGui::TextColored(Good(), TF("%ls detected: DLSS / FSR run underneath it."), hs.under);
     ImGui::SeparatorText(T("About"));

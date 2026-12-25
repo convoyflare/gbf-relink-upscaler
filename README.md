@@ -64,7 +64,7 @@ Some tests were done with earlier versions of the mod and not repeated with v23.
 
 ## Requirements
 
-- Granblue Fantasy: Relink on Steam, build 26700131
+- Granblue Fantasy: Relink on Steam (tested with build 26700131)
 - Windows 10 or 11 (tested on Windows 11 only), or Linux / Steam Deck through Proton (not tested)
 - **DLSS:** an NVIDIA RTX 20-series card or newer, with a recent driver
 - **FSR:** practically every desktop card since 2015, and the Steam Deck
@@ -98,7 +98,7 @@ The folder `relink_shots` holds your comparison screenshots, if you took any.
 
 - **Tested on:** one PC with Windows 11, an NVIDIA GeForce RTX 5070 Ti and a 4K screen. Anything not listed as tested is untested, and so are other screen sizes (1440p, ultrawide, larger than 4K).
 - **Conflicts with:** other upscaler or anti-aliasing mods (DLSS/FSR/XeSS swappers, TAA replacements).
-- **Game updates:** after some updates (when the game's `.exe` has changed), the upscaling switches itself off until the mod is updated. The game keeps working with its own picture. This was tested with a simulated update only.
+- **Game updates:** if an update changes the game's `.exe`, the mod tries to adapt by itself. If it can't, the upscaling switches itself off until the mod is updated, and the game keeps working with its own picture. This was tested with simulated updates only.
 - **Online play:** it works in online co-op, but use it there at your own risk: Cygames hasn't published a policy on mods for this game. The mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. [What it does change](INSTALL.md#good-to-know)
 - **Frame generation:** can't be used together with ReShade. Not tested together with MSI Afterburner / RivaTuner or recording programs.
 

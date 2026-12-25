@@ -48,6 +48,19 @@ def verdict(ok, text):
 
 
 # ---------------------------------------------------------------- running a case
+def place(src, d):
+    """Puts a DLL into the folder of a run. With RELINK_FG_RUN (several runs, each in its own folder) the makers' DLLs, 330 MB, are hard links to one copy beside the folders."""
+    name = os.path.basename(src); to = os.path.join(d, name)
+    if os.path.exists(to): os.remove(to)                                     # never write into a file that other folders share
+    if not os.environ.get('RELINK_FG_RUN') or name == 'dinput8.dll': shutil.copy2(src, to); return
+    one = os.path.join(os.path.dirname(os.path.abspath(RUN)), 'dlls', name); now = os.stat(src)
+    if not os.path.exists(one) or (os.stat(one).st_size, int(os.stat(one).st_mtime)) != (now.st_size, int(now.st_mtime)):
+        os.makedirs(os.path.dirname(one), exist_ok=True); tmp = f'{one}.{os.getpid()}'; shutil.copy2(src, tmp)   # several runs may start at once
+        try: os.replace(tmp, one)
+        except OSError: os.replace(tmp, to); return                          # an older version is still in use: this run gets a copy of its own
+    os.link(one, to)
+
+
 def prepare(build):
     built = os.path.join(ROOT, 'testrun_fg', 'fg_scene.exe')
     own = os.path.join(RUN, 'fg_scene.exe')                                  # RELINK_FG_RUN: a folder of its own, with the newest test program
@@ -56,10 +69,10 @@ def prepare(build):
     os.makedirs(d, exist_ok=True)
     src = os.path.join(ROOT, 'bin', 'dev' if build == 'dev' else '')
     for f in os.listdir(src):
-        if f.lower().endswith('.dll'): shutil.copy(os.path.join(src, f), d)
+        if f.lower().endswith('.dll'): place(os.path.join(src, f), d)
     for f in ('libxess_fg.dll', 'libxell.dll'):
         p = os.path.join(SDK, 'XeSS', 'bin', f)
-        if os.path.exists(p) and not os.path.exists(os.path.join(d, f)): shutil.copy(p, d)
+        if os.path.exists(p) and not os.path.exists(os.path.join(d, f)): place(p, d)
     for f in {'rel_none': ('libxess_fg.dll', *FILES.values()), 'rel_one': (FILES[KIND],)}.get(build, ()): os.remove(os.path.join(d, f))
     if build != 'dev': shutil.copy(os.path.join(RUN, 'fg_scene.exe'), d)
     return d

@@ -32,8 +32,12 @@ void Log(const char* fmt, ...);
 extern wchar_t g_dir[MAX_PATH];
 struct HookStatus {
     int renderW, renderH, outputW, outputH;  // engine sizes (0 when the build check failed)
-    bool buildOk;                            // render-scale control available (game build 26700131)
-    bool buildRejected;                      // the game is a different build: upscalers disabled
+    bool buildOk;                            // render-scale control available
+    bool buildRejected;                      // another build of the game, and the mod could not find its way in it: upscalers disabled
+    int buildOff;                            // the same because of bad starts. 1: only this time, 2: until there is a new version or the settings are reset, 3: this time, and one of the next starts tries again
+    bool buildFound;                         // another build, and the mod has adapted itself (gamefind.cpp)
+    bool buildChecking;                      // another build, and the mod does not know yet
+    unsigned exeStamp, exeSize;              // which build it is: from the exe's header, 0 when it is the one the mod knows
     bool wrapped;                            // another tool (ReShade, ...) wraps D3D11: upscalers disabled
     wchar_t wrapper[96];                     // its file name, e.g. "dxgi.dll (ReShade)"
     wchar_t under[96];                       // ReShade wraps D3D11 and DLSS / FSR run underneath it (its file name), else empty
@@ -42,6 +46,11 @@ struct HookStatus {
     wchar_t adapter[128];
 };
 void Hook_GetStatus(HookStatus* s);
+unsigned Hook_KnownBuild();                     // the exe's time stamp of the build the mod was made for
+void Hook_ForgetTries();                        // after a game update: try again at the next start, even if the last starts ended early
+bool Hook_CameraFollows();                      // the game's camera gets the new size at once when the render size changes
+void Hook_UpscalerCannot();                     // an upscaler leaves this picture to the game for a reason of its own (no memory, a size it does not take): in an updated game that says nothing against the places found
+void Hook_Closing(unsigned message);            // the game's window is being closed (0: the game ends itself)
 #ifdef RELINK_DEV
 struct ID3D11DeviceContext;
 void Hook_ProfFrame(ID3D11DeviceContext* imm);   // developer build: frame boundary for gpuprof.cpp
@@ -116,6 +125,6 @@ void   Overlay_AvoidMenuKey(int vk);            // ReShade's menu key (no modifi
 int    Overlay_ShotKey(const char** label);   // [menu] screenshot_key: virtual key of the comparison screenshots and its name; 0 = none
 const char* Overlay_MenuKeyName();              // [menu] menu_key as shown to the user, e.g. "Insert" or "Insert or Home"
 
-// Hook of one function the game's exe imports (its IAT slot). Used by overlay.cpp.
+// Hook of one function the game's exe imports (its IAT slot). Used by overlay.cpp, hook.cpp and steptrace.cpp.
 struct IatHook { const char* dll; const char* func; void* hook; void* orig; bool logged; };
 bool   PatchExeIat(IatHook& h);                 // true when the slot points to the hook

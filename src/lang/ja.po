@@ -336,8 +336,28 @@ msgstr "現在ここでは XeSS を実行できないため、MOD は「自動�
 
 #. menu
 #, fuzzy
+msgid "The game was updated, and the last two starts with the mod did not go well: DLSS / FSR stay off this time. The next start of the game tries again."
+msgstr "ゲームが更新され、MOD を使った直近 2 回の起動がうまくいきませんでした。今回は DLSS / FSR を無効のままにします。次回のゲーム起動時にもう一度試します。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod could not adapt itself to it this time: DLSS / FSR stay off. One of the next starts of the game tries again."
+msgstr "ゲームが更新され、今回は MOD が対応できませんでした。DLSS / FSR は無効のままです。次回以降のゲーム起動時にもう一度試します。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and three starts with the mod did not go well: DLSS / FSR stay off. A new version of the mod or \"Reset settings\" on the Help tab lets it try again."
+msgstr "ゲームが更新され、MOD を使った 3 回の起動がうまくいきませんでした。DLSS / FSR は無効のままです。MOD の新しいバージョンにするか、「ヘルプ」タブの「設定をリセット」を押すと、もう一度試します。"
+
+#. menu
+#, fuzzy
 msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
 msgstr "ゲームのビルドを認識できません（ゲームが更新された？）。DLSS / FSR は無効で、ゲーム自体のアンチエイリアスのままです。MOD の更新が必要です。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated: the mod is still checking whether it works with this version."
+msgstr "ゲームが更新されました。MOD がこのバージョンで動作するか、まだ確認中です。"
 
 #. menu
 #, c-format, fuzzy
@@ -1231,6 +1251,11 @@ msgstr "レンダリング %d x %d  ->  出力 %d x %d"
 #, fuzzy
 msgid "Engine sizes not available yet."
 msgstr "エンジンの解像度情報はまだ取得できていません。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod has adjusted itself. If something looks wrong, look for a new version of the mod."
+msgstr "ゲームが更新されたため、MOD が自動的に対応しました。表示がおかしい場合は、MOD の新しいバージョンを確認してください。"
 
 #. menu
 #, c-format, fuzzy

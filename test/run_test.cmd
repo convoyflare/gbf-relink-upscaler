@@ -15,7 +15,15 @@ rmdir /s /q testrun\relink_dumps 2>nul
 set RELINK_HOOK_AUTODUMP=1
 set RELINK_HOOK_AUTOTRACE=1
 testrun\fake_game.exe %1
+set RC=%errorlevel%
 echo ===== relink_hook.log =====
 type testrun\relink_hook.log
 echo ===== dumps =====
 dir /b testrun\relink_dumps
+rem the usual call saves pictures; the other modes and the release build may not
+if errorlevel 1 if "%~1%RELINK_TEST_BUILD%"=="" set RC=1
+findstr /l /c:"[game exited normally]" testrun\relink_hook.log >nul
+if errorlevel 1 set RC=1
+if not "%RC%"=="0" (echo RUN TEST: FAILED & exit /b 1)
+echo RUN TEST: ALL PASSED
+exit /b 0

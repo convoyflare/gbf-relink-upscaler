@@ -336,8 +336,28 @@ msgstr "XeSS 目前無法在此執行，因此模組會以「自動」的方式�
 
 #. menu
 #, fuzzy
+msgid "The game was updated, and the last two starts with the mod did not go well: DLSS / FSR stay off this time. The next start of the game tries again."
+msgstr "遊戲已更新，最近兩次使用模組啟動都不正常：這次 DLSS / FSR 保持關閉。下次啟動遊戲時會再次嘗試。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod could not adapt itself to it this time: DLSS / FSR stay off. One of the next starts of the game tries again."
+msgstr "遊戲已更新，這次模組未能適應新版本：DLSS / FSR 保持關閉。之後啟動遊戲時會再次嘗試。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and three starts with the mod did not go well: DLSS / FSR stay off. A new version of the mod or \"Reset settings\" on the Help tab lets it try again."
+msgstr "遊戲已更新，三次使用模組啟動都不正常：DLSS / FSR 保持關閉。安裝模組的新版本，或在「說明」分頁中點選「重設設定」，即可再次嘗試。"
+
+#. menu
+#, fuzzy
 msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
 msgstr "無法辨識遊戲版本（遊戲更新了？）：已停用 DLSS / FSR，維持遊戲本身的反鋸齒。需要更新模組。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated: the mod is still checking whether it works with this version."
+msgstr "遊戲已更新：模組仍在檢查能否在此版本上運作。"
 
 #. menu
 #, c-format, fuzzy
@@ -1231,6 +1251,11 @@ msgstr "渲染 %d x %d  ->  輸出 %d x %d"
 #, fuzzy
 msgid "Engine sizes not available yet."
 msgstr "尚無法取得遊戲引擎的解析度。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod has adjusted itself. If something looks wrong, look for a new version of the mod."
+msgstr "遊戲已更新，模組已自動調整。如果畫面有異常，請查看模組是否有新版本。"
 
 #. menu
 #, c-format, fuzzy

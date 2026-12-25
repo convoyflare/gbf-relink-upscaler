@@ -336,8 +336,28 @@ msgstr "XeSS 目前无法在此运行，因此模组按“自动”工作。你�
 
 #. menu
 #, fuzzy
+msgid "The game was updated, and the last two starts with the mod did not go well: DLSS / FSR stay off this time. The next start of the game tries again."
+msgstr "游戏已更新，最近两次使用模组启动都不正常：这次 DLSS / FSR 保持关闭。下次启动游戏时会再次尝试。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod could not adapt itself to it this time: DLSS / FSR stay off. One of the next starts of the game tries again."
+msgstr "游戏已更新，这次模组未能适应新版本：DLSS / FSR 保持关闭。之后启动游戏时会再次尝试。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and three starts with the mod did not go well: DLSS / FSR stay off. A new version of the mod or \"Reset settings\" on the Help tab lets it try again."
+msgstr "游戏已更新，三次使用模组启动都不正常：DLSS / FSR 保持关闭。安装模组的新版本，或在“帮助”选项卡中点击“重置设置”，即可再次尝试。"
+
+#. menu
+#, fuzzy
 msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
 msgstr "无法识别游戏版本（游戏更新了？）：DLSS / FSR 已禁用，保留游戏自带的抗锯齿。需要更新模组。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated: the mod is still checking whether it works with this version."
+msgstr "游戏已更新：模组仍在检查能否在此版本上运行。"
 
 #. menu
 #, c-format, fuzzy
@@ -1231,6 +1251,11 @@ msgstr "渲染 %d x %d  ->  输出 %d x %d"
 #, fuzzy
 msgid "Engine sizes not available yet."
 msgstr "尚未获得引擎的尺寸信息。"
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod has adjusted itself. If something looks wrong, look for a new version of the mod."
+msgstr "游戏已更新，模组已自动适配。如果画面有异常，请查看模组是否有新版本。"
 
 #. menu
 #, c-format, fuzzy

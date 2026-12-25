@@ -336,8 +336,28 @@ msgstr "지금 여기서는 XeSS를 실행할 수 없어 모드가 '자동'처�
 
 #. menu
 #, fuzzy
+msgid "The game was updated, and the last two starts with the mod did not go well: DLSS / FSR stay off this time. The next start of the game tries again."
+msgstr "게임이 업데이트된 뒤 모드를 사용한 최근 두 번의 실행이 정상적이지 않았습니다. 이번에는 DLSS / FSR을 꺼 둡니다. 다음에 게임을 시작할 때 다시 시도합니다."
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod could not adapt itself to it this time: DLSS / FSR stay off. One of the next starts of the game tries again."
+msgstr "게임이 업데이트되었는데 이번에는 모드가 새 버전에 맞추지 못했습니다. DLSS / FSR은 꺼진 상태로 유지됩니다. 이후 게임을 시작할 때 다시 시도합니다."
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and three starts with the mod did not go well: DLSS / FSR stay off. A new version of the mod or \"Reset settings\" on the Help tab lets it try again."
+msgstr "게임이 업데이트된 뒤 모드를 사용한 세 번의 실행이 정상적이지 않았습니다. DLSS / FSR은 꺼진 상태로 유지됩니다. 모드의 새 버전을 설치하거나 '도움말' 탭의 '설정 초기화'를 누르면 다시 시도합니다."
+
+#. menu
+#, fuzzy
 msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
 msgstr "게임 버전을 인식할 수 없습니다(게임이 업데이트되었습니까?). DLSS / FSR이 비활성화되고 게임 자체 안티앨리어싱이 유지됩니다. 모드 업데이트가 필요합니다."
+
+#. menu
+#, fuzzy
+msgid "The game was updated: the mod is still checking whether it works with this version."
+msgstr "게임이 업데이트되었습니다. 모드가 이 버전에서 작동하는지 아직 확인하는 중입니다."
 
 #. menu
 #, c-format, fuzzy
@@ -1231,6 +1251,11 @@ msgstr "렌더링 %d x %d  ->  출력 %d x %d"
 #, fuzzy
 msgid "Engine sizes not available yet."
 msgstr "엔진 해상도를 아직 알 수 없습니다."
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod has adjusted itself. If something looks wrong, look for a new version of the mod."
+msgstr "게임이 업데이트되어 모드가 자동으로 맞춰졌습니다. 이상한 점이 보이면 모드의 새 버전을 확인하세요."
 
 #. menu
 #, c-format, fuzzy

@@ -9,6 +9,7 @@
 # parts can run side by side (all of it one after the other takes ten minutes).
 param([string]$Dir)
 $ErrorActionPreference = 'Stop'
+$env:TEST_HIDDEN = '0' # this measures: with a window that is really shown, like all the numbers so far
 $fail = 0
 $frames = '400'; $only = "$env:RELINK_TEST_ONLY"
 function Run-One([string]$Name, [string]$Ini, [hashtable]$Env, [string[]]$Expect) {

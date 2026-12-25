@@ -519,7 +519,7 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         if (autoRes && g_autoMinW && (g_cap.renderW < g_autoMinW || g_cap.renderW > g_autoMaxW || g_cap.renderH < g_autoMinH || g_cap.renderH > g_autoMaxH)) {
             static int logs = 0; // the engine reached a size this feature does not accept: no evaluate (it would fail)
             if (logs++ < 10) Log("DLSS: render size %ux%u outside the automatic-resolution range %u..%u px wide - frame left to the game's TAA", g_cap.renderW, g_cap.renderH, g_autoMinW.load(), g_autoMaxW.load());
-            return false;
+            Hook_UpscalerCannot(); return false;
         }
         NVSDK_NGX_D3D11_DLSS_Eval_Params ep{};
         ep.Feature.pInColor = g_color; ep.Feature.pInOutput = g_out;

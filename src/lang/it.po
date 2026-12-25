@@ -336,8 +336,28 @@ msgstr "XeSS non può funzionare qui adesso, quindi la mod si comporta come con 
 
 #. menu
 #, fuzzy
+msgid "The game was updated, and the last two starts with the mod did not go well: DLSS / FSR stay off this time. The next start of the game tries again."
+msgstr "Il gioco è stato aggiornato e gli ultimi due avvii con la mod non sono andati bene: DLSS / FSR restano disattivati questa volta. Al prossimo avvio del gioco si riproverà."
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod could not adapt itself to it this time: DLSS / FSR stay off. One of the next starts of the game tries again."
+msgstr "Il gioco è stato aggiornato e questa volta la mod non è riuscita ad adattarsi: DLSS / FSR restano disattivati. A uno dei prossimi avvii del gioco si riproverà."
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and three starts with the mod did not go well: DLSS / FSR stay off. A new version of the mod or \"Reset settings\" on the Help tab lets it try again."
+msgstr "Il gioco è stato aggiornato e tre avvii con la mod non sono andati bene: DLSS / FSR restano disattivati. Con una nuova versione della mod o con \"Ripristina impostazioni\" nella scheda Aiuto si riproverà."
+
+#. menu
+#, fuzzy
 msgid "Game build not recognised (game updated?): DLSS / FSR disabled, the game's own anti-aliasing stays. Needs a mod update."
 msgstr "Versione del gioco non riconosciuta (gioco aggiornato?): DLSS / FSR disattivati, resta l'anti-aliasing del gioco. Serve un aggiornamento della mod."
+
+#. menu
+#, fuzzy
+msgid "The game was updated: the mod is still checking whether it works with this version."
+msgstr "Il gioco è stato aggiornato: la mod sta ancora verificando se funziona con questa versione."
 
 #. menu
 #, c-format, fuzzy
@@ -1231,6 +1251,11 @@ msgstr "Rendering %d x %d  ->  uscita %d x %d"
 #, fuzzy
 msgid "Engine sizes not available yet."
 msgstr "Risoluzioni del motore di gioco non ancora disponibili."
+
+#. menu
+#, fuzzy
+msgid "The game was updated, and the mod has adjusted itself. If something looks wrong, look for a new version of the mod."
+msgstr "Il gioco è stato aggiornato e la mod si è adattata da sola. Se qualcosa non va, cerca una nuova versione della mod."
 
 #. menu
 #, c-format, fuzzy

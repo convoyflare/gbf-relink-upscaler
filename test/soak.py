@@ -115,6 +115,7 @@ def start(name, seconds):
         (d / f).unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(('FAKE_', 'RELINK_'))}
     env |= {'FAKE_ADAPTER': 'NVIDIA', 'FAKE_GAMESC': '1', 'FAKE_HUD': '1', 'FAKE_PAN': '2', 'FAKE_PRESENT_SYNC': '1', 'RELINK_TEST_FRAMES': '1000000', **c['env'](seconds)}
+    env['TEST_HIDDEN'] = '0' if name.startswith('fg_') or c['fg'] != 'off' else '1'  # frame generation needs a window that is really shown
     return subprocess.Popen([str(d / 'fake_game.exe'), 'jit'], cwd=d, env=env, stdout=open(d / 'stdout.txt', 'w'), stderr=subprocess.STDOUT)
 
 
