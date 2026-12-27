@@ -48,6 +48,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 | **FSR 4** | AMD's newest upscaler, for newer Radeon cards | 🧪 Never seen running |
 | **Automatic resolution** | Lowers the resolution by itself when the game gets slow, and raises it again | 🧪 Experimental |
 | **Frame generation** | Adds a picture between every two the game draws. Looks smoother, but your buttons react slightly later. You can switch it on and off while you play | 🧪 Experimental |
+| **HDR** | Works together with the HDR mod RenoDX. [How to set it up](INSTALL.md#hdr-with-renodx-experimental) | 🧪 Experimental |
 | **Sharpening** | A crisper picture | ✅ Tested with DLSS |
 | **16x texture filtering** | Sharper floors and walls | ✅ Tested |
 | **Frame rate limit** | Never more frames per second than you choose | ✅ Tested |
@@ -58,7 +59,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 | **Menu languages** | The ten languages the game has | Machine translated, except English |
 | **Comparison screenshots** | Saves the same view with each upscaler. Choose a key for it in the menu | ✅ Tested |
 
-**Tested together with:** ReShade, NVIDIA Smooth Motion, Lossless Scaling, MSI Afterburner with RivaTuner, the Steam overlay and Ultimate ASI Loader. Any other mod or tool is not tested.
+**Tested together with:** ReShade, RenoDX, NVIDIA Smooth Motion, Lossless Scaling, MSI Afterburner with RivaTuner, the Steam overlay and Ultimate ASI Loader. Any other mod or tool is not tested.
 
 Some tests were done with earlier versions of the mod and not repeated with v23.2. Here is the [exact test list](docs/DETAILS.md#what-was-tested).
 
@@ -100,7 +101,7 @@ The folder `relink_shots` holds your comparison screenshots, if you took any.
 - **Conflicts with:** other upscaler or anti-aliasing mods (DLSS/FSR/XeSS swappers, TAA replacements).
 - **Game updates:** if an update changes the game's `.exe`, the mod tries to adapt by itself. If it can't, the upscaling switches itself off until the mod is updated, and the game keeps working with its own picture. This was tested with simulated updates only.
 - **Online play:** it works in online co-op, but use it there at your own risk: Cygames hasn't published a policy on mods for this game. The mod only changes rendering on your PC and doesn't touch saves, game files or network traffic. [What it does change](INSTALL.md#good-to-know)
-- **Frame generation:** can't be used together with ReShade. Not tested together with MSI Afterburner / RivaTuner or recording programs.
+- **Frame generation:** not tested together with MSI Afterburner / RivaTuner or recording programs.
 
 ## Support
 

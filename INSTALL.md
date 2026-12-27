@@ -181,8 +181,7 @@ The measured numbers are [here](https://github.com/convoyflare/gbf-relink-upscal
 - Windows (not Proton / Steam Deck)
 - borderless or windowed mode
 - NVIDIA Smooth Motion off
-- no ReShade in the game folder
-- the game's normal 8-bit picture output
+- the game's normal picture, or HDR with [RenoDX](#hdr-with-renodx-experimental)
 
 Frame generation works with every choice in the Picture tab, also with the game's own TAA. A screen with 120 Hz or more is best, because the game itself then draws at most half as many pictures as your screen shows.
 
@@ -200,8 +199,20 @@ While it runs, the menu shows the real and the shown frames per second. The slid
 
 - **Depth effects** (MXAO, depth of field) can draw shapes that stay fixed on screen at lower render resolutions. To prevent this, the mod sets ReShade's "Aspect ratio heuristic" to **Multiples of resolution**, ReShade's own option for DLSS. If you set it to something else yourself, your choice is kept.
 - **If the mod can't connect to ReShade** (for example a very old version), the game still starts. DLSS / FSR then stay off, and the menu names the file in the way.
-- **Frame generation** stays off with ReShade, and the menu says why. Everything else works.
+- **Frame generation** works with ReShade too (EXPERIMENTAL).
 - ReShade's **Add-ons** tab lists the mod as "Relink Upscaler (relink_hook)".
+
+### HDR with RenoDX (EXPERIMENTAL)
+
+The game has no HDR of its own. The mod RenoDX adds it, and this mod works together with it, also with frame generation. You need a screen with HDR.
+
+1. Turn HDR on in Windows.
+2. Install ReShade in the version **with full add-on support**.
+3. Put RenoDX's file for this game (`renodx-gbfrelink.addon64`) into the game folder.
+
+- This mod notices RenoDX by itself. There is nothing to set in its menu.
+- Brightness and all other HDR settings are in ReShade's menu (**Home** key).
+- RenoDX is made by other people. For problems with the HDR picture itself, ask there.
 
 **Other mods and tools:**
 
@@ -273,6 +284,11 @@ The exact technical requirements are [here](https://github.com/convoyflare/gbf-r
 Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.2.
 
 ## Version history
+
+**Next version** (not released yet)
+
+- Works together with the HDR mod RenoDX (EXPERIMENTAL).
+- Frame generation now also works with ReShade and RenoDX (EXPERIMENTAL).
 
 **v23.2**
 

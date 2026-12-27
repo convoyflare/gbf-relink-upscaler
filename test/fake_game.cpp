@@ -116,7 +116,12 @@ float4 PSTup(float4 p : SV_Position) : SV_Target { return tTup.Load(int3(p.xy * 
 float4 VSHud(uint id : SV_VertexID) : SV_Position { float2 uv = float2(id & 1, id >> 1); return float4(uv * 0.2 + float2(0.75, 0.75), 0, 1); }
 float4 PSHud(float4 p : SV_Position) : SV_Target { return float4(1, 0.8, 0.2, 1); }
 // FAKE_HUD: a box with digit-sized strokes (VSHud's own triangles face away from the camera and are never drawn)
+float4 VSHudF(uint i : SV_VertexID) : SV_Position { return float4(i & 1 ? 1 : -0.2, i & 2 ? -1 : 1, 0, 1); }
 float4 VSHudJ(uint id : SV_VertexID) : SV_Position { float2 uv = float2(id >> 1, id & 1); return float4(uv * 0.4 + float2(0.5, 0.5), 0, 1); }
+// FAKE_HUD=2: only thin strokes, like letters straight on the scene
+float4 PSHudT(float4 p : SV_Position) : SV_Target { const float2 q = fmod(p.xy, float2(12, 26)); if (q.y > 18 || !(q.x < 2 || (q.y >= 8 && q.y < 10 && q.x < 8))) discard; return float4(1, 0.95, 0.85, 1); }
+// FAKE_HUD=3: one flat colour (with VSHudF over about 60 % of the picture), like a big menu
+float4 PSHudF() : SV_Target { return float4(0.2, 0.25, 0.4, 1); }
 float4 PSHudJ(float4 p : SV_Position) : SV_Target { return any(fmod(p.xy, float2(14, 22)) < 4) ? float4(1, 0.8, 0.2, 1) : float4(0.1, 0.05, 0.3, 1); }
 // jit mode: the scene, aliased on purpose, rendered with the jitter of the view record (row 32, NDC) exactly as the
 // game's projection applies it: proj[0][2] = Jx, w = -z, so the content moves by (-Jx, +Jy) render pixels (y down).
@@ -141,11 +146,77 @@ float4 PSPattern(float4 p : SV_Position) : SV_Target {
     bool ln = fmod(q.x + q.y + 96600.0, 23.0) < 2.0, ring = fmod(rr, 31.0) < 1.5;
     float gx = pan != 0 ? fmod(q.x + 96000.0, 960.0) : q.x;
     float c = ln ? 230.0 / 255 : ring ? 180.0 / 255 : (40 + gx * 60 / 960) / 255;
-    return float4(ln ? 60.0 / 255 : c, ring ? 1 : c, c, 1);
+    if (vrow[43].y > 0) {                                  // FAKE_HDR_BAD=1: a spot that is not a number and one below 0
+        if (all(abs(q - float2(200, 200)) < 6)) return float4(asfloat(0x7FC00000u).xxx, 1);
+        if (all(abs(q - float2(300, 200)) < 6)) return float4(-2, 0.3, 0.3, 1);
+    }
+    const float hdr = vrow[43].x > 0 ? vrow[43].x : 1;       // FAKE_HDR: brighter than white, as with an HDR mod
+    return float4(float3(ln ? 60.0 / 255 : c, ring ? 1 : c, c) * hdr, 1);
 }
 )";
 
 #include "fake_engine.h" // FAKE_ENGINE: an "updated game" that the mod has to search
+
+// FAKE_HDR=<factor>: the 8-bit pictures are made TYPELESS like the game's (HDR mods such as RenoDX look for exactly that and
+// make them 16-bit float when they are as large as the window), the scene is that many times brighter, and at the end the
+// formats and the brightest value of each picture are printed.
+static float Hdr() { static const char* e = getenv("FAKE_HDR"); static const float v = e ? (float)atof(e) : 0.0f; return v; }
+static ID3D11RenderTargetView* Rtv(ID3D11Device* dev, ID3D11Texture2D* t, DXGI_FORMAT f = DXGI_FORMAT_R8G8B8A8_UNORM)
+{
+    D3D11_RENDER_TARGET_VIEW_DESC d{}; d.Format = f; d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+    ID3D11RenderTargetView* v = nullptr; const HRESULT hr = dev->CreateRenderTargetView(t, Hdr() > 0 ? &d : nullptr, &v); if (FAILED(hr)) printf("rtv failed 0x%08lX\n", hr); return v;
+}
+static ID3D11ShaderResourceView* Srv(ID3D11Device* dev, ID3D11Texture2D* t, DXGI_FORMAT f = DXGI_FORMAT_R8G8B8A8_UNORM)
+{
+    D3D11_SHADER_RESOURCE_VIEW_DESC d{}; d.Format = f; d.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; d.Texture2D.MipLevels = 1;
+    ID3D11ShaderResourceView* v = nullptr; const HRESULT hr = dev->CreateShaderResourceView(t, Hdr() > 0 ? &d : nullptr, &v); if (FAILED(hr)) printf("srv failed 0x%08lX\n", hr); return v;
+}
+// FAKE_DRAW=1: the finished picture is drawn onto the back buffer, as the game does it (a copy fails when an HDR mod gave both another
+// format). =pq: a 10-bit back buffer gets HDR10 values, white at 203 nits (RenoDX turns plain values into those itself).
+static void DrawOut(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* from, ID3D11Texture2D* bb)
+{
+    static const char* hlsl = "Texture2D<float4> t:register(t0); float4 V(uint i:SV_VertexID):SV_Position{float2 u=float2((i<<1)&2,i&2);return float4(u*float2(2,-2)+float2(-1,1),0,1);} float4 P(float4 p:SV_Position):SV_Target{return t.Load(int3(p.xy,0));}"
+        "float4 Q(float4 p:SV_Position):SV_Target{float3 c=pow(max(t.Load(int3(p.xy,0)).rgb,0),2.2); c=mul(float3x3(.6274,.3293,.0433,.0691,.9195,.0114,.0164,.0880,.8956),c)*203/10000; float3 y=pow(saturate(c),.1593017578); return float4(pow((.8359375+18.8515625*y)/(1+18.6875*y),78.84375),1);}";
+    static ID3D11VertexShader* vs = nullptr; static ID3D11PixelShader* ps[2] = {}; static const bool pq = [] { const char* e = getenv("FAKE_DRAW"); return e && *e == 'p'; }();
+    if (!vs) {
+        ID3DBlob* b = nullptr; D3DCompile(hlsl, strlen(hlsl), "out", nullptr, nullptr, "V", "vs_5_0", 0, 0, &b, nullptr); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs); b->Release();
+        for (int i = 0; i < 2; ++i) { D3DCompile(hlsl, strlen(hlsl), "out", nullptr, nullptr, i ? "Q" : "P", "ps_5_0", 0, 0, &b, nullptr); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &ps[i]); b->Release(); }
+    }
+    D3D11_TEXTURE2D_DESC d{}; bb->GetDesc(&d); ID3D11RenderTargetView* rtv = nullptr; ID3D11ShaderResourceView* srv = Srv(dev, from);
+    static int said = 0; const HRESULT hr = dev->CreateRenderTargetView(bb, nullptr, &rtv); if (!said++) printf("FAKE_DRAW: back buffer format %d, view 0x%08lX\n", (int)d.Format, hr);
+    const D3D11_VIEWPORT vp{ 0, 0, (float)d.Width, (float)d.Height, 0, 1 };
+    ctx->ClearState(); ctx->OMSetRenderTargets(1, &rtv, nullptr); ctx->RSSetViewports(1, &vp); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps[pq && d.Format == DXGI_FORMAT_R10G10B10A2_UNORM], nullptr, 0); ctx->PSSetShaderResources(0, 1, &srv); ctx->Draw(3, 0); ctx->ClearState();
+    if (rtv) rtv->Release(); if (srv) srv->Release();
+}
+// The picture is copied into a second one made exactly as the game would make it, drawn from there into a plain float one and read back.
+static void Brightest(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* t, const char* name)
+{
+    static const char* hlsl = "Texture2D<float4> t:register(t0); float4 V(uint i:SV_VertexID):SV_Position{float2 u=float2((i<<1)&2,i&2);return float4(u*float2(2,-2)+float2(-1,1),0,1);} float4 P(float4 p:SV_Position):SV_Target{return t.Load(int3(p.xy,0));}";
+    D3D11_TEXTURE2D_DESC d{}; t->GetDesc(&d); const DXGI_FORMAT was = d.Format;
+    ID3D11Texture2D *twin = nullptr, *wide = nullptr, *s = nullptr; ID3D11RenderTargetView* rtv = nullptr; ID3D11ShaderResourceView* srv = nullptr;
+    ID3DBlob *vb = nullptr, *pb = nullptr; ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr; D3D11_MAPPED_SUBRESOURCE m; float top = -1, topTwin = -1, low = 1000; double sum = 0; int bad = 0;
+    D3DCompile(hlsl, strlen(hlsl), "bright", nullptr, nullptr, "V", "vs_5_0", 0, 0, &vb, nullptr); D3DCompile(hlsl, strlen(hlsl), "bright", nullptr, nullptr, "P", "ps_5_0", 0, 0, &pb, nullptr);
+    dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, &vs); dev->CreatePixelShader(pb->GetBufferPointer(), pb->GetBufferSize(), nullptr, &ps);
+    D3D11_TEXTURE2D_DESC g{ d.Width, d.Height, 1, 1, DXGI_FORMAT_R8G8B8A8_TYPELESS, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0, 0 };
+    dev->CreateTexture2D(&g, nullptr, &twin); ctx->CopyResource(twin, t);
+    g.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; dev->CreateTexture2D(&g, nullptr, &wide); dev->CreateRenderTargetView(wide, nullptr, &rtv);
+    g.Usage = D3D11_USAGE_STAGING; g.BindFlags = 0; g.CPUAccessFlags = D3D11_CPU_ACCESS_READ; dev->CreateTexture2D(&g, nullptr, &s);
+    for (int k = 0; k < 2; ++k) {                                       // the picture, then its copy
+        srv = Srv(dev, k ? twin : t); const D3D11_VIEWPORT vp{ 0, 0, (float)d.Width, (float)d.Height, 0, 1 };
+        ctx->ClearState(); ctx->OMSetRenderTargets(1, &rtv, nullptr); ctx->RSSetViewports(1, &vp); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0); ctx->PSSetShaderResources(0, 1, &srv); ctx->Draw(3, 0); ctx->ClearState();
+        ctx->CopyResource(s, wide); float& best = k ? topTwin : top;
+        if (SUCCEEDED(ctx->Map(s, 0, D3D11_MAP_READ, 0, &m))) {
+            for (UINT y = 0; y < d.Height; ++y) for (UINT x = 0; x < d.Width; ++x) for (int c = 0; c < 3; ++c) {
+                const float v = ((const float*)((const UINT8*)m.pData + y * m.RowPitch))[x * 4 + c]; best = v > best ? v : best; if (!k) { if (v != v) ++bad; else { sum += v; low = v < low ? v : low; } }
+            }
+            ctx->Unmap(s, 0);
+        }
+        if (srv) srv->Release();
+    }
+    printf("HDR %s: %ux%u format %d, brightest %.3f, average %.4f, brightest of a copy %.3f, darkest %.3f, not a number %d\n", name, d.Width, d.Height, (int)was, top, sum / (3.0 * d.Width * d.Height), topTwin, low, bad);
+}
 
 static float HaltonF(int i, int b) { float f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i /= b; } return r; }
 
@@ -183,7 +254,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     // FAKE_GAMESC=1: the swapchain as the game makes it (3 buffers, waitable), another size at first, resized before frame 5 (or FAKE_RESIZE),
     // its waitable object waited for before every frame. FAKE_HUD=1: jit mode draws a HUD quad over the upscaled picture.
     const char* gscEnv = getenv("FAKE_GAMESC"); const bool gameSc = gscEnv && *gscEnv == '1';
-    const char* hudEnv = getenv("FAKE_HUD"); const bool jitHud = hudEnv && *hudEnv == '1';
+    const char* hudEnv = getenv("FAKE_HUD"); const bool jitHud = hudEnv && (*hudEnv >= '1' && *hudEnv <= '3');
     if (gameSc) { sd.Width = 1280; sd.Height = 720; sd.BufferCount = 3; sd.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT; }
     IDXGISwapChain1* sc = nullptr;
     HRESULT hr = f->CreateSwapChainForHwnd(dev, wnd, &sd, nullptr, nullptr, &sc);
@@ -212,6 +283,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         px[(size_t)y * RW + x] = 0xFF000000u | (c << 16) | ((ring ? 255 : c) << 8) | (line ? 60 : c);
     }
     auto tex = [&](DXGI_FORMAT fm, UINT bind, UINT w, UINT h, const void* data, UINT pitch) {
+        if (Hdr() > 0 && fm == DXGI_FORMAT_R8G8B8A8_UNORM && (bind & D3D11_BIND_RENDER_TARGET)) fm = DXGI_FORMAT_R8G8B8A8_TYPELESS;
         D3D11_TEXTURE2D_DESC t{}; t.Width = w; t.Height = h; t.MipLevels = 1; t.ArraySize = 1; t.Format = fm;
         t.SampleDesc.Count = 1; t.Usage = D3D11_USAGE_DEFAULT; t.BindFlags = bind;
         D3D11_SUBRESOURCE_DATA s{ data, pitch, 0 }; ID3D11Texture2D* o = nullptr;
@@ -228,15 +300,15 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     const bool otherFormat = engine && !strcmp(engEnv, "format");
     auto C = tex(otherFormat ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, OW, OH, nullptr, 0);
     ID3D11RenderTargetView *rtvTaa[2], *rtvC, *rtvMot;
-    dev->CreateRenderTargetView(hisOut, nullptr, &rtvTaa[0]); dev->CreateRenderTargetView(B, nullptr, &rtvTaa[1]);
-    dev->CreateRenderTargetView(C, nullptr, &rtvC); dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
+    rtvTaa[0] = Rtv(dev, hisOut, DXGI_FORMAT_R11G11B10_FLOAT); rtvTaa[1] = Rtv(dev, B);
+    rtvC = Rtv(dev, C); dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
     D3D11_DEPTH_STENCIL_VIEW_DESC dsd{}; dsd.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT; dsd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
     ID3D11DepthStencilView* dsv; dev->CreateDepthStencilView(z0, &dsd, &dsv);
     D3D11_SHADER_RESOURCE_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS; dv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; dv.Texture2D.MipLevels = 1;
     ID3D11ShaderResourceView* srv[5]; ID3D11ShaderResourceView* srvB;
-    dev->CreateShaderResourceView(col, nullptr, &srv[0]); dev->CreateShaderResourceView(his, nullptr, &srv[1]);
+    dev->CreateShaderResourceView(col, nullptr, &srv[0]); srv[1] = Srv(dev, his, DXGI_FORMAT_R11G11B10_FLOAT);
     dev->CreateShaderResourceView(z0, &dv, &srv[2]); dev->CreateShaderResourceView(z1, &dv, &srv[3]);
-    dev->CreateShaderResourceView(mot, nullptr, &srv[4]); dev->CreateShaderResourceView(B, nullptr, &srvB);
+    dev->CreateShaderResourceView(mot, nullptr, &srv[4]); srvB = Srv(dev, B);
     ID3D11VertexShader *vs, *vsHud; ID3D11PixelShader *psTaa, *psTup, *psHud;
     ID3DBlob* b = compile("VS", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs);
     b = compile("VSHud", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsHud);
@@ -244,15 +316,15 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
     b = compile("PSTup", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psTup);
     b = compile("PSHud", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psHud);
     ID3D11PixelShader *psPat = nullptr, *psHudJ = nullptr; ID3D11VertexShader* vsHudJ = nullptr;
-    b = compile("VSHudJ", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsHudJ);
-    b = compile("PSHudJ", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psHudJ);
+    b = compile(hudEnv && *hudEnv == '3' ? "VSHudF" : "VSHudJ", "vs_5_0"); dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsHudJ);
+    b = compile(hudEnv && *hudEnv == '2' ? "PSHudT" : hudEnv && *hudEnv == '3' ? "PSHudF" : "PSHudJ", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psHudJ);
     b = compile("PSPattern", "ps_5_0"); dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPat);
     // jit mode: colour rendered every frame (srvJ[0]); view record in a 64 KB ring like the game's (Map on the immediate
     // context, 768-byte window bound with VSSetConstantBuffers1 on the recording context)
     auto colJ = tex(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, RW, RH, nullptr, 0);
-    ID3D11RenderTargetView* rtvJ; dev->CreateRenderTargetView(colJ, nullptr, &rtvJ);
+    ID3D11RenderTargetView* rtvJ = Rtv(dev, colJ);
     ID3D11ShaderResourceView* srvJ[5]; for (int i = 0; i < 5; ++i) srvJ[i] = srv[i];
-    dev->CreateShaderResourceView(colJ, nullptr, &srvJ[0]);
+    srvJ[0] = Srv(dev, colJ);
     // FAKE_VIEWBINDS=<n>: before the scene draw, n more binds of 48-constant windows with an empty draw after each, in the
     // game's mix: mostly this frame's view window, in between per-object data, a view without jitter in its projection
     // (rejected) and another camera with its own jitter (accepted, but this frame's view follows it). The ring then has the game's 32 MB.
@@ -299,7 +371,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         if (ghostSpeed > 0) { // rows 40/41: moving object; its left edge loops over 1000 render px and is at x 880 on the last frame
             v[160] = 880.0f - fmodf(ghostSpeed * (float)(frames - 1 - f), 1000.0f); v[161] = 246;
             v[162] = ghostGlyph ? 16.0f : 48.0f; v[163] = 1; v[164] = ghostGlyph ? 24.0f : 48.0f; v[165] = ghostGlyph ? 3.0f : 0.0f; }
-        v[166] = panSpeed * (float)f; v[167] = panHalf ? 1.0f : 0.0f; v[168] = 960.0f / sceneW; v[169] = 540.0f / sceneH;
+        v[166] = panSpeed * (float)f; v[167] = panHalf ? 1.0f : 0.0f; v[168] = 960.0f / sceneW; v[169] = 540.0f / sceneH; v[172] = Hdr(); v[173] = getenv("FAKE_HDR_BAD") ? 1.0f : 0.0f;
         if (viewBinds) { // the other windows of this frame: 65536 + slot * 4096
             float* o = (float*)((UINT8*)m.pData + 65536 + slot * 4096);
             float w[192] = {};
@@ -324,10 +396,10 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
         his = tex(DXGI_FORMAT_R11G11B10_FLOAT, rt, w, h, nullptr, 0); hisOut = tex(DXGI_FORMAT_R11G11B10_FLOAT, rt, w, h, nullptr, 0);
         z0 = tex(DXGI_FORMAT_R32G8X24_TYPELESS, ds, w, h, nullptr, 0); z1 = tex(DXGI_FORMAT_R32G8X24_TYPELESS, ds, w, h, nullptr, 0);
         mot = tex(DXGI_FORMAT_R16G16_FLOAT, rt, w, h, nullptr, 0); B = tex(DXGI_FORMAT_R8G8B8A8_UNORM, rt, w, h, nullptr, 0); colJ = tex(colF, rt, w, h, nullptr, 0);
-        dev->CreateRenderTargetView(hisOut, nullptr, &rtvTaa[0]); dev->CreateRenderTargetView(B, nullptr, &rtvTaa[1]); dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
-        dev->CreateRenderTargetView(colJ, nullptr, &rtvJ); dev->CreateDepthStencilView(z0, &dsd, &dsv);
-        dev->CreateShaderResourceView(colJ, nullptr, &srvJ[0]); dev->CreateShaderResourceView(his, nullptr, &srvJ[1]); dev->CreateShaderResourceView(z0, &dv, &srvJ[2]);
-        dev->CreateShaderResourceView(z1, &dv, &srvJ[3]); dev->CreateShaderResourceView(mot, nullptr, &srvJ[4]); dev->CreateShaderResourceView(B, nullptr, &srvB);
+        rtvTaa[0] = Rtv(dev, hisOut, DXGI_FORMAT_R11G11B10_FLOAT); rtvTaa[1] = Rtv(dev, B); dev->CreateRenderTargetView(mot, nullptr, &rtvMot);
+        rtvJ = Rtv(dev, colJ); dev->CreateDepthStencilView(z0, &dsd, &dsv);
+        srvJ[0] = Srv(dev, colJ); srvJ[1] = Srv(dev, his, DXGI_FORMAT_R11G11B10_FLOAT); dev->CreateShaderResourceView(z0, &dv, &srvJ[2]);
+        dev->CreateShaderResourceView(z1, &dv, &srvJ[3]); dev->CreateShaderResourceView(mot, nullptr, &srvJ[4]); srvB = Srv(dev, B);
     };
     const char* outDir = getenv("JIT_OUT");
     ID3D11Texture2D* stg = nullptr;
@@ -440,6 +512,7 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
             }
             ID3D11CommandList* cl = nullptr; rec->FinishCommandList(FALSE, &cl);
             if (cl) { ctx->ExecuteCommandList(cl, FALSE); cl->Release(); }
+            if (Hdr() > 0 && fr == frames - 1) { Brightest(dev, ctx, colJ, "scene"); Brightest(dev, ctx, B, "after TAA"); Brightest(dev, ctx, C, "finished"); }
             if (outDir && fr >= frames - (wholeOut ? 1 : 24) && stg) { // centre crop 640x640 of the upscaled image
                 ctx->CopyResource(stg, C);
                 D3D11_MAPPED_SUBRESOURCE m;
@@ -457,7 +530,9 @@ static int RunDlssMode(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool jit)
                 D3D11_MAPPED_SUBRESOURCE m; if (SUCCEEDED(ctx->Map(stg, 0, D3D11_MAP_READ, 0, &m))) { g_engine.Picture((const uint8_t*)m.pData, m.RowPitch); ctx->Unmap(stg, 0); }
             }
             ID3D11Texture2D* bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb);
-            if (bbW == OW && bbH == OH) ctx->CopyResource(bb, native ? B : C);
+            static const bool drawOut = [] { const char* e = getenv("FAKE_DRAW"); return e && (*e == '1' || *e == 'p'); }();
+            if (drawOut) DrawOut(dev, ctx, native ? B : C, bb);
+            else if (bbW == OW && bbH == OH) ctx->CopyResource(bb, native ? B : C);
             else { const D3D11_BOX part{ 0, 0, 0, bbW, bbH, 1 }; ctx->CopySubresourceRegion(bb, 0, 0, 0, 0, C, 0, &part); }
             bb->Release();
             sc->Present(PresentSync(), 0);
@@ -1083,7 +1158,7 @@ int main(int argc, char** argv)
     dv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; dv.Texture2D.MipLevels = 1;
     ID3D11ShaderResourceView* srv[5];
     dev->CreateShaderResourceView(col, nullptr, &srv[0]);
-    dev->CreateShaderResourceView(his, nullptr, &srv[1]);
+    srv[1] = Srv(dev, his, DXGI_FORMAT_R11G11B10_FLOAT);
     dev->CreateShaderResourceView(dz0, &dv, &srv[2]);
     dev->CreateShaderResourceView(dz1, &dv, &srv[3]);
     dev->CreateShaderResourceView(mot, nullptr, &srv[4]);

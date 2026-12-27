@@ -12,7 +12,8 @@ constexpr DWORD kFgPatience = 10000;
 
 struct FgFrame {
     ID3D12Resource *final, *depth, *motion, *hudless; // all in state COMMON; hudless may be null
-    UINT w, h;                                   // size of the picture; filled in by FgShow_Evaluate
+    ID3D12Resource* solid;                       // how solid the HUD is, see fgunder.h; may be null
+    UINT w, h; DXGI_FORMAT fmt;                  // size and format of the picture (R10G10B10A2: HDR10); filled in by FgShow_Evaluate
     UINT renderW, renderH, maxW, maxH;           // the used part of depth / motion (top left); the whole of them, the largest render size
     float mvX, mvY;                              // motion * this = pixels of the render size, from this frame to the one before
     float jx, jy, frameMs; bool reset;           // frameMs: time since the frame before; reset: does not follow on from it
@@ -48,7 +49,7 @@ bool FgShow_Ready(ID3D12Device* dev, char* why, size_t n); // what every start n
 bool FgShow_Start(const FgMaker* m, ID3D12Device* dev, ID3D12CommandQueue* q, ID3D12Fence* qFence, FgCreateFn create, IDXGIFactory2* f, HWND w, const DXGI_SWAP_CHAIN_DESC1& d,
                   int slots, IDXGISwapChain3** sc, char* why, size_t n);
 bool FgShow_Prepare(FgFrame f, char* why, size_t n); // see FgMaker
-bool FgShow_Resize(UINT w, UINT h);              // everything idle: the added pictures' textures; the generator is made again with the next frame
+bool FgShow_Resize(UINT w, UINT h, DXGI_FORMAT f);              // everything idle: the added pictures' textures; the generator is made again with the next frame
 // Records the making of slot's added picture into cl.
 bool FgShow_Evaluate(ID3D12GraphicsCommandList* cl, int slot, FgFrame f, bool* added, char* why, size_t n); // added: it follows on from the frame before, show it
 // The pictures of a slot are ready when qFence reaches ready: show the added one (if any), half a frame later the real one.

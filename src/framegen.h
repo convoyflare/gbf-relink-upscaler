@@ -32,6 +32,8 @@ bool FrameGen_CreateSwapChain(FgCreateFn orig, IDXGIFactory2* f, IUnknown* dev, 
                               const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fd, IDXGIOutput* o, IDXGISwapChain1** out);
 // overlay: around the game's own Present. True: this frame was shown in the window over the game's (*hr), its own Present must not run.
 bool FrameGen_Present(IDXGISwapChain* game, UINT sync, UINT flags, HRESULT* hr);
+void FrameGen_BeforeEffects(IDXGISwapChain* sc);    // see fgunder.h: the game's finished picture, ReShade has not touched it yet
+bool FrameGen_MayRun();                          // chosen, or used before and ready to be switched on again
 void FrameGen_Presented();                       // its own Present has run
 double FrameGen_RefreshHz(HWND w);               // of the screen this window is on
 bool FrameGen_Active();                          // it is on (no Reflex / Anti-Lag 2 then)

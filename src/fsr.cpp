@@ -17,6 +17,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "fsr.h"
 #include "fsr11.h"
+#include "hdrmod.h"
 #include "motionsharp.h"
 #include "margin.h"
 #include "overlay.h"
@@ -293,7 +294,7 @@ static bool MakeShared(Shared& s, UINT w, UINT h, DXGI_FORMAT f, UINT bind, cons
     return true;
 }
 
-static bool Rgba8(DXGI_FORMAT f) { return f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT; }
+static bool Rgba8(DXGI_FORMAT f) { return (f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT) || HdrMod_Is16(f); } // 16-bit: hdrmod.h
 
 static bool TexDesc(ID3D11Resource* r, D3D11_TEXTURE2D_DESC* d)
 {
@@ -369,7 +370,7 @@ static bool Amd_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool pr
         WaitIdle();
         SafeRelease(g_depthRtv); ReleaseShared(g_color); ReleaseShared(g_depth); ReleaseShared(g_mv);
         g_picW = g_picH = 0;
-        bool ok = MakeShared(g_color, rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET)
+        bool ok = MakeShared(g_color, rw, rh, HdrMod_Format(), D3D11_BIND_RENDER_TARGET)
                && MakeShared(g_depth, rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET)
                && MakeShared(g_mv, mw, mh, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_RENDER_TARGET);
         if (ok) ok = SUCCEEDED(g_dev->CreateRenderTargetView(g_depth.t11, nullptr, &g_depthRtv));
@@ -461,7 +462,7 @@ static bool Amd_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool prese
     FsrSettings fs{}; Overlay_GetFsrSettings(&fs);
     if (g_texOW != ow || g_texOH != oh || !g_out.t11) {
         DestroyContext(); WaitIdle(); ReleaseShared(g_out);
-        if (!MakeShared(g_out, ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS)) return Fail("FSR: shared output texture could not be created");
+        if (!MakeShared(g_out, ow, oh, HdrMod_Format(), D3D11_BIND_UNORDERED_ACCESS)) return Fail("FSR: shared output texture could not be created");
         if (!g_exposure.r12) { const float one = 1.0f; if (!MakeShared(g_exposure, 1, 1, DXGI_FORMAT_R32_FLOAT, 0, &one, 4)) return Fail("FSR: exposure texture could not be created"); }
         g_texOW = ow; g_texOH = oh;
         Log("FSR: shared output texture %ux%u (target fmt %d)", ow, oh, (int)od.Format);

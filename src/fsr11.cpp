@@ -13,6 +13,7 @@
 // private copy, so FSR sees linear light), depth = the game's depth SRV, motion R16G16_FLOAT render-size UV units.
 #define WIN32_LEAN_AND_MEAN
 #include "fsr11.h"
+#include "hdrmod.h"
 #include "margin.h"
 #include "overlay.h"
 #include "motionsharp.h"
@@ -175,7 +176,8 @@ static bool EnsureSized(UINT rw, UINT rh, UINT ow, UINT oh)
            && MakeTex(g_tex[tDilMv], rw, rh, DXGI_FORMAT_R16G16_FLOAT, 1, true)
            && MakeTex(g_tex[tRecon], rw, rh, DXGI_FORMAT_R32_UINT, 1, true)
            && MakeTex(g_tex[tOut], ow, oh, DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true)
-           && MakeTex(g_tex[tColorLin], rw, rh, DXGI_FORMAT_R8G8B8A8_TYPELESS, 1, false, nullptr, 0, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+           && (HdrMod_On() ? MakeTex(g_tex[tColorLin], rw, rh, DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true)
+                           : MakeTex(g_tex[tColorLin], rw, rh, DXGI_FORMAT_R8G8B8A8_TYPELESS, 1, false, nullptr, 0, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB));
     if (!ok) { FreeSized(); return Fail("FSR (built-in): internal textures %ux%u -> %ux%u could not be created", rw, rh, ow, oh); }
     g_rw = rw; g_rh = rh; g_ow = ow; g_oh = oh; g_first = true;
     UINT64 bytes = 0;
@@ -328,7 +330,7 @@ static bool TexDesc(ID3D11Resource* r, D3D11_TEXTURE2D_DESC* d)
     t->GetDesc(d); t->Release();
     return true;
 }
-static bool Rgba8(DXGI_FORMAT f) { return f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT; }
+static bool Rgba8(DXGI_FORMAT f) { return (f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT) || HdrMod_Is16(f); } // 16-bit: hdrmod.h
 
 static ID3D11ShaderResourceView* CachedSrv(SrvCache& c, ID3D11Resource* r, DXGI_FORMAT f)
 {
@@ -488,7 +490,8 @@ bool Fsr11_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserv
 #ifdef RELINK_DEV
             TestBeside(imm, g_tex[tColorLin].t, rw, rh, in.renderW, in.renderH, 0xFFFF00FF);
 #endif
-            imm->CopySubresourceRegion(g_tex[tColorLin].t, 0, 0, 0, 0, in.color, 0, nullptr);
+            if (!HdrMod_On()) imm->CopySubresourceRegion(g_tex[tColorLin].t, 0, 0, 0, 0, in.color, 0, nullptr);
+            else if (!HdrMod_ToLinear(imm, CachedSrv(g_colorView, in.color, cd.Format), g_tex[tColorLin].uav, cd.Width, cd.Height)) return false;
         }
 
         // ---- constants (fsr3upscalerDispatch)

@@ -20,6 +20,7 @@
 #include "overlay.h"
 #include "verify.h"
 #include "rcas.h"
+#include "hdrmod.h"
 #include "motionsharp.h"
 #include "margin.h"
 #include "autores_ctl.h"
@@ -284,7 +285,7 @@ bool Xess_EnsureInit(ID3D11Device* dev)
         g_depthLast[0] = g_depthLast[1] = UINT_MAX;
         if (FAILED(dev->CreateBuffer(&bd, nullptr, &g_cbDepth))) return Fail("XeSS: constant buffer could not be created"); }
     // sharpening is optional: if it cannot be set up, XeSS still runs (without it)
-    if (SUCCEEDED(D3DCompile(kRcasShader, strlen(kRcasShader), "relink_xess_rcas", nullptr, nullptr, "CSRcas", "cs_5_0", 0, 0, &b, &err))) {
+    if (SUCCEEDED(D3DCompile(RcasSource().c_str(), RcasSource().size(), "relink_xess_rcas", nullptr, nullptr, "CSRcas", "cs_5_0", 0, 0, &b, &err))) {
         dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_csRcas); b->Release();
         D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         if (!g_csRcas || FAILED(dev->CreateBuffer(&bd, nullptr, &g_cbRcas))) SafeRelease(g_csRcas);
@@ -356,7 +357,7 @@ static bool MakeShared(Shared& s, UINT w, UINT h, DXGI_FORMAT f, UINT bind)
     return true;
 }
 
-static bool Rgba8(DXGI_FORMAT f) { return f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT; }
+static bool Rgba8(DXGI_FORMAT f) { return (f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT) || HdrMod_Is16(f); } // 16-bit: hdrmod.h
 
 static bool TexDesc(ID3D11Resource* r, D3D11_TEXTURE2D_DESC* d)
 {
@@ -430,7 +431,7 @@ bool Xess_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
     if (g_texRW != rw || g_texRH != rh || !g_mv.t11 || g_mvW != mw || g_mvH != mh) {
         WaitIdle();
         SafeRelease(g_depthRtv); ReleaseShared(g_color); ReleaseShared(g_depth); ReleaseShared(g_mv);
-        bool ok = MakeShared(g_color, rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, 0)
+        bool ok = MakeShared(g_color, rw, rh, HdrMod_Format(), 0)
                && MakeShared(g_depth, rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET)
                && MakeShared(g_mv, mw, mh, DXGI_FORMAT_R16G16_FLOAT, 0);
         if (ok) ok = SUCCEEDED(g_dev->CreateRenderTargetView(g_depth.t11, nullptr, &g_depthRtv));
@@ -583,7 +584,7 @@ static bool Sharpen(ID3D11DeviceContext* imm, UINT ow, UINT oh, int pct)
 {
     if (!g_csRcas || !g_cbRcas) return false;
     if (!g_sharp) {
-        D3D11_TEXTURE2D_DESC d{}; d.Width = ow; d.Height = oh; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        D3D11_TEXTURE2D_DESC d{}; d.Width = ow; d.Height = oh; d.MipLevels = 1; d.ArraySize = 1; d.Format = HdrMod_Format();
         d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
         g_dev->CreateTexture2D(&d, nullptr, &g_sharp);
         if (g_sharp) g_dev->CreateUnorderedAccessView(g_sharp, nullptr, &g_sharpUav);
@@ -626,7 +627,7 @@ bool Xess_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserveSta
     XessSettings xs{}; Overlay_GetXessSettings(&xs);
     if (g_texOW != ow || g_texOH != oh || !g_out.t11) {
         DestroyContext(); WaitIdle(); ReleaseOutput();
-        if (!MakeShared(g_out, ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS)) return Fail("XeSS: shared output texture could not be created");
+        if (!MakeShared(g_out, ow, oh, HdrMod_Format(), D3D11_BIND_UNORDERED_ACCESS)) return Fail("XeSS: shared output texture could not be created");
         g_texOW = ow; g_texOH = oh;
         Log("XeSS: shared output texture %ux%u (target fmt %d)", ow, oh, (int)od.Format);
     }

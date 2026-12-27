@@ -12,6 +12,7 @@
 // swallowed. Releases (key-up, button-up) still reach the game so nothing stays stuck down.
 #define WIN32_LEAN_AND_MEAN
 #include "overlay.h"
+#include "hdrmod.h"
 #include "pad.h"
 #include <dxgi1_4.h>
 #include <d3d11_4.h>
@@ -101,7 +102,6 @@ static const char* const kThemeKeys[] = { "dark", "light", "classic", "high_cont
 static const char* const kCornerKeys[] = { "top_left", "top_right", "bottom_left", "bottom_right" };
 static const char* const kPresetKeys[] = { "default", "K", "J", "L", "M", "F", "E" };
 static const int kPresetValues[] = { 0, 11, 10, 12, 13, 6, 5 }; // NVSDK_NGX_DLSS_Hint_Render_Preset_* (SDK 310.9.16)
-
 static void IniPath(wchar_t* p) { swprintf_s(p, MAX_PATH, L"%s\\relink_hook.ini", g_dir); }
 
 // ================================================================ menu key ([menu] menu_key)
@@ -1500,12 +1500,14 @@ static bool DrawLanguage(float s)
     if (ImGui::BeginCombo(label, cur ? cur->name.c_str() : "English", ImGuiComboFlags_HeightLarge)) {
         g_wantAllFonts = true;
         if (ImGui::Selectable("English", !cur) && _stricmp(g_set.language, "en") != 0) { strcpy_s(g_set.language, "en"); changed = true; }
+        if (!cur) ImGui::SetItemDefaultFocus();
         for (const LangInfo& i : list) {
             const int k = LangFontIndex(i.font);
             const bool ok = !g_allFonts || (k == 0 && g_haveSegoe) || g_langFont[k];
             ImGui::PushID(i.code.c_str());
             ImGui::BeginDisabled(!ok);
             if (ImGui::Selectable(i.english.c_str(), cur && cur->code == i.code, 0, ImVec2(520 * s, 0))) { strcpy_s(g_set.language, i.code.c_str()); g_langReload = changed = true; }
+            if (cur && cur->code == i.code) ImGui::SetItemDefaultFocus();
             ImGui::EndDisabled();
             if (g_allFonts && ok) { ImGui::SameLine(200 * s); ImGui::PushFont(g_langFont[k] ? g_langFont[k] : ImGui::GetIO().Fonts->Fonts[0], 0.0f); ImGui::TextUnformatted(i.name.c_str()); ImGui::PopFont(); }
             if (!ok) { ImGui::SameLine(200 * s); Dim("no font for this language found"); }
@@ -2104,8 +2106,11 @@ static bool DrawFrameGen(float s)
     static const char* const kinds[kFgKinds] = { N_("Off"), "Intel XeSS", "NVIDIA DLSS", "AMD FSR" };
     ImGui::SetNextItemWidth(320 * s);
     if (ImGui::BeginCombo(TL("Frame generation (experimental)"), T(kinds[Clamp(g_set.frameGen, 0, kFgKinds - 1)]))) {
-        for (int i = 0; i < kFgKinds; ++i)
-            if (ImGui::Selectable(T(kinds[i]), g_set.frameGen == i, gone[i] ? ImGuiSelectableFlags_Disabled : 0)) { g_set.frameGen = i; changed = true; }
+        for (int i = 0; i < kFgKinds; ++i) {
+            const bool now = g_set.frameGen == i;
+            if (ImGui::Selectable(T(kinds[i]), now, gone[i] ? ImGuiSelectableFlags_Disabled : 0)) { g_set.frameGen = i; changed = true; }
+            if (now) ImGui::SetItemDefaultFocus();     // with a controller the list opens on the current choice
+        }
         ImGui::EndCombo();
     }
     const bool on = g_set.frameGen != 0;
@@ -2263,6 +2268,7 @@ static bool DrawMenuTab(float s)
     { const std::string note = MenuKeyNote(); if (!note.empty()) ImGui::TextColored(Warn(), "%s", note.c_str()); }
     return changed;
 }
+
 
 // The Picture and Frame rate tabs as they are right after installing. What the menu itself needs stays: somebody without an Insert key
 // could not open it any more.
@@ -2681,10 +2687,103 @@ static void AutoResFrame(bool end)
     c->Release();
 }
 
+// Frame generation underneath ReShade, see overlay.h: the real swapchain under ReShade's gets a private vtable too. ReShade calls it
+// when its effects are done.
+struct UnderVt { void** from; void* orig[kScSlots]; void* vt[kScSlots]; };
+static UnderVt* g_under[8]; static std::atomic<int> g_nUnder{ 0 };
+static thread_local int t_under = 0;
+static bool UnderOurs(void* obj) { for (int i = g_nUnder - 1; i >= 0; --i) if (g_under[i]->vt == *(void***)obj) return true; return false; }
+// Not one of ours: a layer swapped the vtable after us, the newest copy is right. Called again from within: such a layer sits between two
+// copies of ours, so one copy further back each time. Past the oldest: what that one had, a few times.
+static void* UnderOrig(void* obj, int slot)
+{
+    void** vt = *(void***)obj; const int n = g_nUnder; int at = n - 1;
+    for (int i = n - 1; i >= 0; --i) if (g_under[i]->vt == vt) { at = i; break; }
+    if (at < 0 || t_under >= kMaxNest) return nullptr;
+    at -= t_under; return g_under[at > 0 ? at : 0]->orig[slot];
+}
+// The real swapchains of the game's device, as ReShade told us. No references: ReShade says when it lets go of one, also before it
+// resizes it. The one that counts has the window of the game's own swapchain.
+struct UnderSc { IDXGISwapChain* real; HWND w; int space; bool here, hooked; };
+static UnderSc g_reals[4] = {}; static UnderSc* g_game = nullptr;
+static UnderSc* UnderFind(IDXGISwapChain* real) { for (UnderSc& s : g_reals) if (s.real == real) return &s; return nullptr; }
+bool Overlay_UnderHdr10() { return g_game && g_game->space == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020; }
+static bool UnderOn() { return g_game && g_game->hooked; }
+bool Overlay_UnderReady() { return UnderOn(); }
+template <class F> static HRESULT UnderShow(IDXGISwapChain* sc, UINT sync, UINT flags, F orig)
+{
+    const bool first = t_under == 0; HRESULT r = S_OK;
+    ++t_under;
+    if (!first || (flags & DXGI_PRESENT_TEST) || !g_game || g_game->real != sc) r = orig();
+    else if (!FrameGen_Present(sc, sync, flags, &r)) { r = orig(); FrameGen_Presented(); }
+    --t_under; return r;
+}
+static HRESULT STDMETHODCALLTYPE U_Present(IDXGISwapChain* sc, UINT sync, UINT flags)
+{
+    const auto o = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT))UnderOrig(sc, 8);
+    return o ? UnderShow(sc, sync, flags, [&] { return o(sc, sync, flags); }) : CycleStop("Present");
+}
+static HRESULT STDMETHODCALLTYPE U_Present1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* pp)
+{
+    const auto o = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*))UnderOrig(sc, 22);
+    return o ? UnderShow(sc, sync, flags, [&] { return o(sc, sync, flags, pp); }) : CycleStop("Present1");
+}
+static HRESULT STDMETHODCALLTYPE U_SetColorSpace1(IDXGISwapChain3* sc, DXGI_COLOR_SPACE_TYPE c)
+{
+    const auto o = (HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE))UnderOrig(sc, 38);
+    ++t_under; const HRESULT r = o ? o(sc, c) : E_FAIL; --t_under; static int logs = 0;
+    if (UnderSc* s = SUCCEEDED(r) ? UnderFind(sc) : nullptr) s->space = (int)c;
+    if (logs++ < 10) Log("frame generation: the real swapchain's colour space is set to %d -> 0x%08X", (int)c, (unsigned)r);
+    return r;
+}
+static void UnderHook(UnderSc& s)
+{
+    IDXGISwapChain* const real = s.real; if (s.hooked) return;
+    DXGI_SWAP_CHAIN_DESC sd{}; real->GetDesc(&sd);
+    void** vt = *(void***)real;
+    for (int i = 0; i < g_nUnder; ++i) if (g_under[i]->from == vt) { InterlockedExchangePointer((void**)real, g_under[i]->vt); s.hooked = true; Log("frame generation: hooked the real swapchain %p under ReShade's again", real); return; }
+    if (g_nUnder >= 8) return;
+    MEMORY_BASIC_INFORMATION mbi; if (!VirtualQuery(vt, &mbi, sizeof mbi)) return;
+    UnderVt* u = new UnderVt{}; u->from = vt;
+    const size_t have = ((uint8_t*)mbi.BaseAddress + mbi.RegionSize - (uint8_t*)vt) / sizeof(void*), n = have < kScSlots ? have : kScSlots;
+    if (n <= 38) { delete u; return; }
+    for (size_t i = 0; i < n; ++i) u->orig[i] = u->vt[i] = vt[i];
+    u->vt[8] = (void*)&U_Present; u->vt[22] = (void*)&U_Present1; u->vt[38] = (void*)&U_SetColorSpace1;
+    g_under[g_nUnder] = u; ++g_nUnder;
+    InterlockedExchangePointer((void**)real, u->vt); s.hooked = true;
+    Log("frame generation: hooked the real swapchain %p under ReShade's, %ux%u fmt %d", real, sd.BufferDesc.Width, sd.BufferDesc.Height, (int)sd.BufferDesc.Format);
+}
+// ReShade made a swapchain on the game's device (or resized it, gone comes first then), or lets go of it.
+void Overlay_UnderSwapChain(IDXGISwapChain* real, bool gone)
+{
+    UnderSc* s = UnderFind(real);
+    if (gone) { if (s) s->here = false; if (s == g_game) g_game = nullptr; return; }
+    DXGI_SWAP_CHAIN_DESC sd{}; const bool ours = UnderOurs(real);
+    if (FAILED(real->GetDesc(&sd)) || ((sd.BufferDesc.Width < 640 || sd.BufferDesc.Height < 360) && !ours)) return; // a tool's tiny window
+    if (!s) for (UnderSc& x : g_reals) if (!x.here) { s = &x; break; }
+    if (!s) return;
+    if (!ours || s->real != real) s->space = -1;     // a new one: normal colours until somebody sets others
+    s->real = real; s->w = sd.OutputWindow; s->hooked = ours; s->here = true; g_game = nullptr;
+    static int logs = 0; if (ours && logs++ < 10) Log("frame generation: the real swapchain is %ux%u fmt %d now", sd.BufferDesc.Width, sd.BufferDesc.Height, (int)sd.BufferDesc.Format);
+    if (HdrMod_On()) UnderHook(*s);                  // else once frame generation needs it
+}
+// Just before the game's Present goes on to ReShade. The real swapchain is hooked here with the first frame that needs it, so that
+// this same frame already takes the way underneath.
+static void UnderEarly(IDXGISwapChain* sc, UINT flags)
+{
+    if (t_present != 1 || (flags & DXGI_PRESENT_TEST) || (g_sc && sc != g_sc) || !Hook_FgUnder()) return;
+    if (!g_game) {
+        DXGI_SWAP_CHAIN_DESC sd{}; if (FAILED(sc->GetDesc(&sd))) return;
+        for (UnderSc& s : g_reals) if (s.here && s.w == sd.OutputWindow) g_game = &s;
+    }
+    if (g_game && FrameGen_MayRun()) UnderHook(*g_game);
+    if (UnderOn()) FrameGen_BeforeEffects(sc);
+}
+
 // Frame generation shows the frame itself while it runs; the game's own Present is left out then.
 static bool FgShows(IDXGISwapChain* sc, UINT sync, UINT flags, HRESULT* r)
 {
-    return t_present == 1 && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc) && FrameGen_Present(sc, sync, flags, r);
+    return t_present == 1 && !UnderOn() && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc) && FrameGen_Present(sc, sync, flags, r);
 }
 
 static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT flags)
@@ -2699,7 +2798,7 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* sc, UINT sync, UINT f
         Hook_OnPresent(); Hook_ProfMenu(true); RenderOverlay(sc); Hook_ProfMenu(false);
         if (ours && g_fgFirst) Latency_OnPresentStart();
     } // nested: pass through only
-    HRESULT r; { STEP_TIME(kStPresent); ++t_present; if (!FgShows(sc, sync, flags, &r)) { r = orig(sc, sync, flags); if (t_present == 1 && (!g_sc || sc == g_sc)) FrameGen_Presented(); } --t_present; }
+    HRESULT r; { STEP_TIME(kStPresent); ++t_present; UnderEarly(sc, flags); if (!FgShows(sc, sync, flags, &r)) { r = orig(sc, sync, flags); if (t_present == 1 && !UnderOn() && (!g_sc || sc == g_sc)) FrameGen_Presented(); } --t_present; }
     // start of the game's next frame: only for the swapchain the menu draws on (another layer's own swapchain, or an
     // old one still presenting, must not be paced too) and only when the Present went through (a retried one is not a new frame)
     if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { StepTrace_Event("shown, mod waits >"); Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); StepTrace_Event("Present <"); }
@@ -2718,7 +2817,7 @@ static HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* sc, UINT sync, UINT
         Hook_OnPresent(); Hook_ProfMenu(true); RenderOverlay(sc); Hook_ProfMenu(false);
         if (ours && g_fgFirst) Latency_OnPresentStart();
     }
-    HRESULT r; { STEP_TIME(kStPresent); ++t_present; if (!FgShows(sc, sync, flags, &r)) { r = orig(sc, sync, flags, pp); if (t_present == 1 && (!g_sc || sc == g_sc)) FrameGen_Presented(); } --t_present; }
+    HRESULT r; { STEP_TIME(kStPresent); ++t_present; UnderEarly(sc, flags); if (!FgShows(sc, sync, flags, &r)) { r = orig(sc, sync, flags, pp); if (t_present == 1 && !UnderOn() && (!g_sc || sc == g_sc)) FrameGen_Presented(); } --t_present; }
     if (t_present == 0 && !(flags & DXGI_PRESENT_TEST) && SUCCEEDED(r) && (!g_sc || sc == g_sc) && g_fgLast) { StepTrace_Event("shown, mod waits >"); Latency_OnPresentDone(); FrameGen_OnFrameStart(); AutoResFrame(false); StepTrace_Event("Present <"); }
     if (t_present == 0 && g_fgLayer && !(flags & DXGI_PRESENT_TEST) && (!g_sc || sc == g_sc)) QueryPerformanceCounter(&g_fgDone);
     return r;

@@ -30,7 +30,7 @@ constexpr int kMaxSlots = 4;
 ID3D12Resource *g_gen[kMaxSlots] = {}, *g_scene = nullptr; // the added pictures; the scene in between, before the HUD is put on it
 bool g_split = false;                            // the last frame came without HUD
 ID3D12RootSignature* g_hudRoot = nullptr; ID3D12PipelineState* g_hudPso = nullptr; ID3D12DescriptorHeap* g_hudHeap = nullptr; UINT g_hudStep = 0;
-int g_slots = 0; UINT g_w = 0, g_h = 0;
+int g_slots = 0; UINT g_w = 0, g_h = 0; DXGI_FORMAT g_fmt = DXGI_FORMAT_R8G8B8A8_UNORM;
 double g_prevVp[4][4]; bool g_havePrev = false;
 
 bool WaitFence(ID3D12Fence* f, UINT64 v, DWORD ms, const bool* quit = nullptr) // quit: stop waiting when this turns true
@@ -56,10 +56,27 @@ bool WaitFence(ID3D12Fence* f, UINT64 v, DWORD ms, const bool* quit = nullptr) /
 // The opacity: see fgbehind.h.
 const char* kHudShader = FG_OPACITY_HLSL R"HLSL(
 Texture2D<float4> tScene : register(t0); Texture2D<float4> tFinal : register(t1); Texture2D<float4> tBetween : register(t2); RWTexture2D<unorm float4> o : register(u0);
+float Solid(float a, float3 h, float3 f) { const float3 d = f - h; return lerp(a, 1, smoothstep(0.008, 0.03, max(d.x, max(d.y, d.z)))); } // the scene is exact here: a little brighter is enough
+#ifdef UNDER
+Texture2D<float> tSolid : register(t3);
+[RootSignature("DescriptorTable(SRV(t0, numDescriptors = 4), UAV(u0))")]
+#else
 [RootSignature("DescriptorTable(SRV(t0, numDescriptors = 3), UAV(u0))")]
+#endif
 [numthreads(8, 8, 1)] void CS(uint3 id : SV_DispatchThreadID) {
     const float3 h = tScene[id.xy].rgb, f = tFinal[id.xy].rgb;
-    o[id.xy] = float4(saturate(f + (1 - Opacity(h, f)) * (tBetween[id.xy].rgb - h)), 1);
+    float a = Opacity(h, f);
+#ifdef UNDER
+    a = max(a > 0 ? Solid(a, h, f) : 0, tSolid[id.xy]);
+    // Highlights of an HDR picture are brighter than the HUD: a letter in front of one looks like a dark, see-through panel. Dots of the
+    // same colour close by, where the letter is in front of something darker, tell that it is solid.
+    if (a > 0 && a < 1) for (int k = 0; k < 24; ++k) {
+        static const int2 way[8] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1) };
+        const int2 p = (int2)id.xy + way[k % 8] * (2 << (k / 8)); const float3 g = tFinal[p].rgb;
+        if (all(abs(g - f) < 0.012)) a = max(a, Solid(Opacity(tScene[p].rgb, g), tScene[p].rgb, g));
+    }
+#endif
+    o[id.xy] = float4(saturate(f + (1 - a) * (tBetween[id.xy].rgb - h)), 1);
 }
 )HLSL";
 
@@ -68,9 +85,10 @@ bool MakeHud()
     if (g_hudPso) return true;
     static bool tried = false; if (tried) return false; tried = true;
     ID3DBlob *cs = nullptr, *err = nullptr;
-    HRESULT hr = D3DCompile(kHudShader, strlen(kHudShader), "relink_fghud", nullptr, nullptr, "CS", "cs_5_0", 0, 0, &cs, &err);
+    const D3D_SHADER_MACRO under[] = { { "UNDER", "1" }, {} };
+    HRESULT hr = D3DCompile(kHudShader, strlen(kHudShader), "relink_fghud", Hook_FgUnder() ? under : nullptr, nullptr, "CS", "cs_5_0", 0, 0, &cs, &err);
     if (SUCCEEDED(hr)) hr = g_dev->CreateRootSignature(0, cs->GetBufferPointer(), cs->GetBufferSize(), __uuidof(ID3D12RootSignature), (void**)&g_hudRoot);
-    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = kMaxSlots * 4; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = kMaxSlots * 5; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (SUCCEEDED(hr)) hr = g_dev->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&g_hudHeap);
     if (SUCCEEDED(hr)) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd{}; pd.pRootSignature = g_hudRoot; pd.CS = { cs->GetBufferPointer(), cs->GetBufferSize() };
@@ -83,11 +101,15 @@ bool MakeHud()
 }
 
 // scene, final and g_scene are readable by shaders here, the slot's added picture is writable.
-void DrawHud(ID3D12GraphicsCommandList* cl, int slot, ID3D12Resource* scene, ID3D12Resource* final)
+void DrawHud(ID3D12GraphicsCommandList* cl, int slot, ID3D12Resource* scene, ID3D12Resource* final, ID3D12Resource* solid)
 {
-    D3D12_CPU_DESCRIPTOR_HANDLE c = g_hudHeap->GetCPUDescriptorHandleForHeapStart(); c.ptr += (SIZE_T)slot * 4 * g_hudStep; // the slot is free: its last frame is done
-    D3D12_GPU_DESCRIPTOR_HANDLE t = g_hudHeap->GetGPUDescriptorHandleForHeapStart(); t.ptr += (UINT64)slot * 4 * g_hudStep;
+    D3D12_CPU_DESCRIPTOR_HANDLE c = g_hudHeap->GetCPUDescriptorHandleForHeapStart(); c.ptr += (SIZE_T)slot * 5 * g_hudStep; // the slot is free: its last frame is done
+    D3D12_GPU_DESCRIPTOR_HANDLE t = g_hudHeap->GetGPUDescriptorHandleForHeapStart(); t.ptr += (UINT64)slot * 5 * g_hudStep;
     for (ID3D12Resource* r : { scene, final, g_scene }) { g_dev->CreateShaderResourceView(r, nullptr, c); c.ptr += g_hudStep; }
+    if (Hook_FgUnder()) {                        // none: reads as 0
+        D3D12_SHADER_RESOURCE_VIEW_DESC sd{}; sd.Format = DXGI_FORMAT_R8_UNORM; sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; sd.Texture2D.MipLevels = 1; sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        g_dev->CreateShaderResourceView(solid, &sd, c); c.ptr += g_hudStep;
+    }
     g_dev->CreateUnorderedAccessView(g_gen[slot], nullptr, nullptr, c);
     cl->SetDescriptorHeaps(1, &g_hudHeap); cl->SetComputeRootSignature(g_hudRoot); cl->SetPipelineState(g_hudPso); cl->SetComputeRootDescriptorTable(0, t);
     cl->Dispatch((g_w + 7) / 8, (g_h + 7) / 8, 1);
@@ -371,21 +393,25 @@ bool FgShow_Start(const FgMaker* m, ID3D12Device* dev, ID3D12CommandQueue* q, ID
     if (SUCCEEDED(hr)) { hr = s1->QueryInterface(__uuidof(IDXGISwapChain3), (void**)sc); s1->Release(); }
     if (FAILED(hr)) { *sc = nullptr; snprintf(why, n, "Direct3D 12 swapchain (0x%08X)", (unsigned)hr); return false; }
     g_sc = *sc;
-    if (!FgShow_Resize(d.Width, d.Height)) { snprintf(why, n, "textures for the added pictures"); return false; }
+    if (!FgShow_Resize(d.Width, d.Height, d.Format)) { snprintf(why, n, "textures for the added pictures"); return false; }
     g_thread = CreateThread(nullptr, 0, Presenter, nullptr, 0, nullptr);
     if (!g_thread) { snprintf(why, n, "presenting thread (error %lu)", GetLastError()); return false; }
     return true;
 }
 
-bool FgShow_Resize(UINT w, UINT h)
+bool FgShow_Resize(UINT w, UINT h, DXGI_FORMAT f)
 {
+    if (f != g_fmt || f == DXGI_FORMAT_R10G10B10A2_UNORM) {
+        g_fmt = f; const HRESULT hr = g_sc->SetColorSpace1(f == DXGI_FORMAT_R10G10B10A2_UNORM ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+        Log("frame generation: picture format %d (%s) -> 0x%08X", (int)f, f == DXGI_FORMAT_R10G10B10A2_UNORM ? "HDR10" : "normal", (unsigned)hr);
+    }
     for (auto& g : g_gen) Drop(g);                // the generator itself: the next frame has another size, see make
     Drop(g_scene);
     const bool hud = MakeHud();
     g_w = w; g_h = h; g_havePrev = false;
     D3D12_HEAP_PROPERTIES hp{}; hp.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC rd{}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = w; rd.Height = h; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
-    rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    rd.Format = g_fmt; rd.SampleDesc.Count = 1; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     for (int i = 0; i <= g_slots; ++i) {
         ID3D12Resource** to = i < g_slots ? &g_gen[i] : &g_scene;
         if ((i < g_slots || hud) && FAILED(g_dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), (void**)to))) return false;
@@ -393,26 +419,26 @@ bool FgShow_Resize(UINT w, UINT h)
     return true;
 }
 
-bool FgShow_Prepare(FgFrame f, char* why, size_t n) { f.w = g_w; f.h = g_h; return g_maker->prepare(f, why, n) && FgShow_Drain(); }
+bool FgShow_Prepare(FgFrame f, char* why, size_t n) { f.w = g_w; f.h = g_h; f.fmt = g_fmt; return g_maker->prepare(f, why, n) && FgShow_Drain(); }
 
 bool FgShow_Evaluate(ID3D12GraphicsCommandList* cl, int slot, FgFrame f, bool* added, char* why, size_t n)
 {
     *added = false;
-    f.w = g_w; f.h = g_h;
+    f.w = g_w; f.h = g_h; f.fmt = g_fmt;
 #ifdef RELINK_DEV
     g_cam = {}; g_cam.known = f.view != nullptr; if (f.view) memcpy(g_cam.view, f.view, sizeof(g_cam.view));
 #endif
     const bool split = f.hudless && g_scene;     // the scene alone, the HUD goes on top afterwards
     bool reset = f.reset || split != g_split;
     g_split = split;
-    ID3D12Resource* in[] = { f.final, f.depth, f.motion, f.hudless }; ID3D12Resource* out = split ? g_scene : g_gen[slot];
+    ID3D12Resource* in[] = { f.final, f.depth, f.motion, f.hudless, f.solid }; ID3D12Resource* out = split ? g_scene : g_gen[slot];
     for (auto r : in) if (r) Transition(cl, r, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     Transition(cl, out, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     if (!g_maker->make(cl, f, split ? f.hudless : f.final, out, &reset, why, n)) return false; // the caller throws the list away
     if (split) {
         Transition(cl, g_scene, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         Transition(cl, g_gen[slot], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        DrawHud(cl, slot, f.hudless, f.final);
+        DrawHud(cl, slot, f.hudless, f.final, f.solid);
         Transition(cl, g_scene, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
     }
     Transition(cl, g_gen[slot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);

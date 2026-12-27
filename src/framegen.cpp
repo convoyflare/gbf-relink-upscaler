@@ -34,6 +34,7 @@
 #include "margin.h"
 #include "fgshow.h"
 #include "fgbehind.h"
+#include "fgunder.h"
 #include "overlay.h"
 #include "latency.h"
 #include "verify.h"
@@ -92,6 +93,11 @@ bool FrameGen_FilesMissing(int kind)
     return kind == kFgDlss ? Verify_Missing(kVerDlssg) : kind == kFgFsr ? Verify_Missing(kVerFsrFg) : Verify_Missing(kVerXefg) || Verify_Missing(kVerXell);
 }
 
+// Another tool between the game and Direct3D 11. Underneath ReShade it works, see overlay.h; an HDR mod's 10-bit picture (HDR10) too then.
+static bool Between() { return Hook_D3DBetween() && !Hook_FgUnder(); }
+static bool NoWayUnder() { return Between() || (Hook_FgUnder() && !Overlay_UnderReady()); } // once the game shows pictures: the real swapchain must be known
+static bool FormatOk(DXGI_FORMAT f, int) { return f == DXGI_FORMAT_R8G8B8A8_UNORM || (f == DXGI_FORMAT_R10G10B10A2_UNORM && Hook_FgUnder() && Overlay_UnderHdr10()); }
+
 // ---------------------------------------------------------------- libraries, Direct3D 12 side
 static struct {
     HMODULE fg, ll;
@@ -147,6 +153,7 @@ static void ReleaseShared(Shared& s) { SafeRelease(s.t11); SafeRelease(s.r12); }
 // The finished pictures on their way to D3D12, used in turn.
 struct Final { Shared tex; UINT64 done; bool ts; };
 static Final g_final[kFinals] = {};
+static Shared g_early[kFinals] = {}; static bool g_haveEarly = false; // under ReShade: the same pictures before its effects
 static int g_finalAt = 0;
 
 // One frame's inputs. kFilling: captured, the upscaler has not run yet; kFull: complete; kUsed: with D3D12 until `done`.
@@ -155,7 +162,7 @@ struct Inputs {
     int state; uint64_t order; UINT64 done;          // done: 0 while the frame is being presented
     Shared depth, motion, hudless; ID3D11RenderTargetView* depthRtv;
     UINT tw, th;                                     // size of depth / motion
-    UINT hw, hh;                                     // size of hudless
+    UINT hw, hh; DXGI_FORMAT hf;                     // size and format of hudless
     UINT renderW, renderH; float jx, jy; bool reset, haveHudless, haveCam; float view[16], proj[16];
 };
 static constexpr int kInputs = 4;
@@ -364,7 +371,14 @@ static bool MakeD3D12(char* why, size_t n)
 #ifdef RELINK_DEV
     DredOn(d12);
 #endif
+    const bool under = Hook_FgUnder(); if (under) Hook_RsWatch(true);
     HRESULT hr = createDev(g_adapter, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), (void**)&g_d12);
+    if (under) {                                     // ReShade puts itself in front of this device as well: the generators get the real one
+        Hook_RsWatch(false); ID3D12Device* real = nullptr;
+        if (SUCCEEDED(hr) && Hook_RsSeen() && Hook_RsSeen() != g_d12) ((IUnknown*)Hook_RsSeen())->QueryInterface(__uuidof(ID3D12Device), (void**)&real);
+        Log("frame generation: Direct3D 12 device %p, the real one under ReShade's %p", g_d12, real);
+        if (real) { g_d12->Release(); g_d12 = real; }
+    }
     if (FAILED(hr)) { snprintf(why, n, "Direct3D 12 device creation failed (0x%08X)", (unsigned)hr); return false; }
     // First in line on the card: a finished frame's added picture comes before the work for the game's next frame. Side by side with that
     // (same priority) it took longer, and now longer, now less long: the pictures came unevenly.
@@ -674,14 +688,16 @@ void FrameGen_HudLess(ID3D11DeviceContext* imm, ID3D11Resource* output)
     if (withhold || !output || g_inputFails >= 3 || FAILED(output->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&ot))) return;
     ot->GetDesc(&od); ot->Release();
     const bool rgba8 = od.Format >= DXGI_FORMAT_R8G8B8A8_TYPELESS && od.Format <= DXGI_FORMAT_R8G8B8A8_SINT;
-    if (od.Width != g_bbW || od.Height != g_bbH || !rgba8) { // must match the back buffer: that frame's HUD is interpolated
+    const bool wide = Hook_FgUnder() && (od.Format == DXGI_FORMAT_R16G16B16A16_TYPELESS || od.Format == DXGI_FORMAT_R16G16B16A16_FLOAT); // an HDR mod's
+    const DXGI_FORMAT hf = wide ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+    if (od.Width != g_bbW || od.Height != g_bbH || (!rgba8 && !wide)) { // must match the back buffer: that frame's HUD is interpolated
         if (++g_nHudSize <= 3) Log("frame generation: picture without HUD is %ux%u fmt %d, back buffer %ux%u: not used", od.Width, od.Height, (int)od.Format, g_bbW, g_bbH);
         return;
     }
-    if (in->hw != od.Width || in->hh != od.Height || !in->hudless.t11) {
+    if (in->hw != od.Width || in->hh != od.Height || in->hf != hf || !in->hudless.t11) {
         ReleaseShared(in->hudless); in->hw = in->hh = 0;
-        if (!MakeShared(in->hudless, od.Width, od.Height, DXGI_FORMAT_R8G8B8A8_UNORM, 0)) { ++g_inputFails; return; }
-        in->hw = od.Width; in->hh = od.Height;
+        if (!MakeShared(in->hudless, od.Width, od.Height, hf, 0)) { ++g_inputFails; return; }
+        in->hw = od.Width; in->hh = od.Height; in->hf = hf;
     }
     imm->CopySubresourceRegion(in->hudless.t11, 0, 0, 0, 0, output, 0, nullptr);
     in->haveHudless = true;
@@ -694,6 +710,7 @@ void FrameGen_HudLess(ID3D11DeviceContext* imm, ID3D11Resource* output)
 static ID3D11Texture2D* g_cmpTex = nullptr; static bool g_cmpWaits = false;
 static void CompareHudLess(uint64_t frame, ID3D11Texture2D* hudless, ID3D11Texture2D* final, UINT w, UINT h)
 {
+    if (Hook_FgUnder()) return;                      // other formats and colours, see fgunder.h
     const UINT at = (UINT)(frame % 600);
     if (at == 330 && g_cmpWaits) {                   // copied 30 frames ago
         g_cmpWaits = false; D3D11_MAPPED_SUBRESOURCE m;
@@ -752,7 +769,7 @@ static void DumpWrite()
         }
         void* p = nullptr; swprintf_s(what, L"f%d_added.dds", k); DumpPath(path, what);
         if (x.gen && SUCCEEDED(x.gen->Map(0, nullptr, &p))) { const D3D12_RESOURCE_DESC d = g_final[0].tex.r12->GetDesc(); D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{}; g_d12->GetCopyableFootprints(&d, 0, 1, 0, &fp, nullptr, nullptr, nullptr);
-            Hook_WriteDDS(path, DXGI_FORMAT_R8G8B8A8_UNORM, (UINT)d.Width, d.Height, (const uint8_t*)p, fp.Footprint.RowPitch); x.gen->Unmap(0, nullptr); }
+            Hook_WriteDDS(path, d.Format, (UINT)d.Width, d.Height, (const uint8_t*)p, fp.Footprint.RowPitch); x.gen->Unmap(0, nullptr); }
         SafeRelease(x.gen);
         swprintf_s(what, L"f%d.txt", k); DumpPath(path, what); FILE* f = nullptr;
         if (!_wfopen_s(&f, path, L"wb") && f) { fputs(x.text, f); fclose(f); }
@@ -762,10 +779,15 @@ static void DumpWrite()
 static void DumpStep(const Inputs* in, ID3D11Texture2D* final, double frameMs)
 {
     static bool was = false;
-    const bool k = DevKey(VK_F10) && !DevKey(VK_SHIFT), pressed = k && !was; was = k;
+    static int left = [] { wchar_t ev[16]; return DevEnv(L"RELINK_TEST_FG_DUMPAT", ev, 16) ? _wtoi(ev) : 0; }(); // the dump, that many frames after the first with inputs
+    // or a file relink_fgdump.txt next to the game (real game, no key press): looked for twice a second, deleted when seen
+    static double look = 0; bool file = false;
+    if (in && g_dumpAt < 0 && NowMs() > look) { look = NowMs() + 500; wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH);
+        if (wchar_t* e = wcsrchr(p, L'\\')) { *e = 0; wcscat_s(p, L"\\relink_fgdump.txt"); file = DeleteFileW(p) != FALSE; } }
+    const bool auto_ = (in && left > 0 && !--left) || file, k = DevKey(VK_F10) && !DevKey(VK_SHIFT), pressed = (k && !was) || auto_; was = k;
     if (g_dumpAt < 0) {
         if (!pressed || !in) return;
-        g_dumpAt = 0; ++g_dumpSet; g_dumpDue = NowMs() + 5000;
+        g_dumpAt = 0; ++g_dumpSet; g_dumpDue = NowMs() + (auto_ ? 200 : 5000);
         ID3D11Texture2D* src[4] = { in->depth.t11, in->motion.t11, in->hudless.t11, final };
         D3D12_RESOURCE_DESC gd = g_final[0].tex.r12->GetDesc(), bd{}; UINT64 size = 0; gd.Flags = D3D12_RESOURCE_FLAG_NONE; g_d12->GetCopyableFootprints(&gd, 0, 1, 0, nullptr, nullptr, nullptr, &size);
         bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; bd.Width = size; bd.Height = 1; bd.DepthOrArraySize = bd.MipLevels = 1; bd.SampleDesc.Count = 1; bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
@@ -917,7 +939,7 @@ static void MakeInputs(UINT tw, UINT th, UINT w, UINT h)
             || FAILED(g_dev->CreateRenderTargetView(i.depth.t11, nullptr, &i.depthRtv))) return; // each frame tries again, see FrameGen_Capture
         i.tw = tw; i.th = th; i.renderW = 0;
         if (!MakeShared(i.hudless, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, 0)) return;
-        i.hw = w; i.hh = h;
+        i.hw = w; i.hh = h; i.hf = DXGI_FORMAT_R8G8B8A8_UNORM;
     }
 }
 
@@ -1141,6 +1163,10 @@ bool FgSwapChain::MakeFinals()
     g_bbW = m_desc.Width; g_bbH = m_desc.Height;
     for (Final& f : g_final) if (!MakeShared(f.tex, m_desc.Width, m_desc.Height, m_desc.Format, 0)) return false;
     FgBehind_Make(g_d12, m_desc.Width, m_desc.Height, !Maker(g_kind)); // goes on without it
+    for (Shared& e : g_early) ReleaseShared(e);
+    g_haveEarly = false; FgUnder_Release();
+    if (Hook_FgUnder() && FgUnder_Make(g_d12, m_desc.Width, m_desc.Height, m_desc.Format) && m_desc.Format != DXGI_FORMAT_R10G10B10A2_UNORM)
+        for (Shared& e : g_early) if (!MakeShared(e, m_desc.Width, m_desc.Height, m_desc.Format, 0)) { for (Shared& x : g_early) ReleaseShared(x); break; }
     return true;
 }
 
@@ -1205,6 +1231,7 @@ bool FgSwapChain::Start(char* why, size_t n, FgWhy* plain)
     xefg_swapchain_result_t r = X.initDesc(g_xefg, m_over ? g_win.w : m_hwnd, &d, nullptr, g_q, m_factory, &ip);
     if (r >= 0) r = X.getPtr(g_xefg, __uuidof(IDXGISwapChain3), (void**)&m_fg);
     if (r < 0 || !m_fg) { snprintf(why, n, "XeSS-FG swapchain: %d", (int)r); Stop(); return false; }
+    if (d.Format == DXGI_FORMAT_R10G10B10A2_UNORM) { const HRESULT c = m_fg->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020); Log("frame generation: picture format %d (HDR10) -> 0x%08X", (int)d.Format, (unsigned)c); }
     }
     if (m_over) m_factory->MakeWindowAssociation(g_win.w, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
     else if (Waitable()) m_factory->MakeWindowAssociation(m_hwnd, DXGI_MWA_NO_ALT_ENTER); // Alt+Enter does nothing to the game's own swapchain either
@@ -1267,6 +1294,8 @@ void FgSwapChain::Stop()
     if (g_xell) { X.llDestroy(g_xell); g_xell = nullptr; }
     for (Final& f : g_final) { ReleaseShared(f.tex); f.done = 0; f.ts = false; }
     FgBehind_Release();
+    for (Shared& e : g_early) ReleaseShared(e);
+    g_haveEarly = false; FgUnder_Release();
     ReleaseInputs();
     g_kind = kFgOff;
 }
@@ -1479,14 +1508,14 @@ HRESULT FgSwapChain::ResizeBuffers(UINT n, UINT w, UINT h, DXGI_FORMAT f, UINT f
 bool FgSwapChain::ResizeGenerator(const DXGI_SWAP_CHAIN_DESC1& d, char* why, size_t n, FgWhy* plain)
 {
     *plain = kFgError;
-    if (d.Format != DXGI_FORMAT_R8G8B8A8_UNORM) { *plain = kFgFormat; snprintf(why, n, "back buffer format %d is not handled", (int)d.Format); return false; }
+    if (!FormatOk(d.Format, g_kind)) { *plain = kFgFormat; snprintf(why, n, "back buffer format %d is not handled", (int)d.Format); return false; }
     {
         ImmGuard g;
         if (!WaitIdle()) { snprintf(why, n, "the Direct3D 12 queue is stuck"); return false; }
         HRESULT hr = m_fg->ResizeBuffers(d.BufferCount < 3 ? 3 : d.BufferCount, d.Width, d.Height, d.Format, m_fgFlags);
         if (TestIs(kFail, L"resize")) hr = E_FAIL;
         if (FAILED(hr)) { snprintf(why, n, "ResizeBuffers %ux%u failed (0x%08X)", d.Width, d.Height, (unsigned)hr); return false; }
-        if (!MakeFinals() || (Maker(g_kind) && !FgShow_Resize(d.Width, d.Height))) { *plain = kFgMemory; snprintf(why, n, "shared textures for %ux%u failed", d.Width, d.Height); return false; }
+        if (!MakeFinals() || (Maker(g_kind) && !FgShow_Resize(d.Width, d.Height, d.Format))) { *plain = kFgMemory; snprintf(why, n, "shared textures for %ux%u failed", d.Width, d.Height); return false; }
     }
     Log("frame generation: back buffer now %ux%u", d.Width, d.Height);
     SetLimit(true);
@@ -1555,10 +1584,10 @@ void FgSwapChain::FollowOver(IDXGISwapChain* game, const DXGI_SWAP_CHAIN_DESC1& 
     char why[240] = ""; FgWhy plain = kFgError;
     ID3D11Device* d11 = nullptr;
     if (Hook_WineVersion()) plain = kFgProton, snprintf(why, sizeof(why), "not under Wine / Proton");
-    else if (Hook_D3DBetween()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
+    else if (NoWayUnder()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
     else if (FrameGen_FilesMissing(want)) plain = kFgFiles, snprintf(why, sizeof(why), "%s is not next to the mod", MissingFile(want));
     else if (SmoothMotionLoaded()) plain = kFgSmoothMotion, snprintf(why, sizeof(why), "NVIDIA Smooth Motion is on for this game");
-    else if (m_desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || m_desc.SampleDesc.Count != 1) plain = kFgFormat, snprintf(why, sizeof(why), "back buffer format %d is not handled", (int)m_desc.Format);
+    else if (!FormatOk(m_desc.Format, want) || m_desc.SampleDesc.Count != 1) plain = kFgFormat, snprintf(why, sizeof(why), "back buffer format %d is not handled", (int)m_desc.Format);
     else if (FAILED(game->GetDevice(__uuidof(ID3D11Device), (void**)&d11))) snprintf(why, sizeof(why), "not a Direct3D 11 swapchain");
     else if (TestIs(kFail, L"init")) snprintf(why, sizeof(why), "test: start failed");
     else if (InitGame(d11, why, sizeof(why))) {
@@ -1659,6 +1688,7 @@ bool FgSwapChain::LayerPresent(IDXGISwapChain* game, UINT sync, UINT flags, HRES
     const bool same = d.Width == m_desc.Width && d.Height == m_desc.Height && d.Format == m_desc.Format;
     m_desc = d;
     if (!same && !ResizeGenerator(d, why, sizeof(why), &plain)) {}
+    else if (Hook_FgUnder() && !FormatOk(d.Format, g_kind)) plain = kFgFormat, snprintf(why, sizeof(why), "the picture is not HDR10 any more");
     else if (m_presents % 64 == 0 && SmoothMotionLoaded()) plain = kFgSmoothMotion, snprintf(why, sizeof(why), "NVIDIA Smooth Motion was loaded");
     else if (g_inputFails >= 3) plain = kFgMemory, snprintf(why, sizeof(why), "no shared textures for the frame's inputs");
     else if (TestIs(kFail, L"present") && m_presents >= 100) snprintf(why, sizeof(why), "test: Present failed");
@@ -1766,7 +1796,11 @@ bool FgSwapChain::GenerateOwn(Inputs* in, Final& fin, UINT sync, UINT flags, HRE
         f.still = look && in->haveCam && m_was.known && (in->jx != 0 || in->jy != 0) && in->jx == m_was.jx && in->jy == m_was.jy && !memcmp(in->view, m_was.view, sizeof(m_was.view));
         m_was.known = in->haveCam; m_was.jx = in->jx; m_was.jy = in->jy; memcpy(m_was.view, in->view, sizeof(m_was.view));
         if (g_tsHeap) g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_finalAt * 2);
-        if (f.hudless && BehindOn()) if (ID3D12Resource* blurred = FgBehind_Run(g_cl, g_finalAt, f.hudless, f.final).scene) f.hudless = blurred;
+        if (Hook_FgUnder()) {
+            const bool hdr = m_desc.Format == DXGI_FORMAT_R10G10B10A2_UNORM;
+            f.hudless = f.hudless && (hdr || g_haveEarly) ? FgUnder_Run(g_cl, g_finalAt, f.hudless, hdr ? f.final : g_early[g_finalAt].r12, f.final, BehindOn(), &f.solid) : nullptr;
+            g_haveEarly = false;
+        } else if (f.hudless && BehindOn()) if (ID3D12Resource* blurred = FgBehind_Run(g_cl, g_finalAt, f.hudless, f.final).scene) f.hudless = blurred;
         if (!FgShow_Evaluate(g_cl, g_finalAt, f, &added, why, n)) { g_cl->Close(); return false; }
         if (g_tsHeap) { g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_finalAt * 2 + 1);
             g_cl->ResolveQueryData(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_finalAt * 2, 2, g_tsBuf, g_finalAt * 2 * sizeof(UINT64)); fin.ts = true; }
@@ -1863,15 +1897,21 @@ bool FgSwapChain::Generate(UINT sync, UINT flags, HRESULT* result, char* why, si
     if (g_tsHeap) g_cl->EndQuery(g_tsHeap, D3D12_QUERY_TYPE_TIMESTAMP, g_finalAt * 2);
     if (tagged) {
         // The HUD by itself as well: XeSS-FG's own guess took a darkened panel for solid, and the scene behind it stood still.
-        const bool hudless = in->haveHudless && in->hw == m_desc.Width && in->hh == m_desc.Height;
-        const FgBehind behind = hudless && BehindOn() ? FgBehind_Run(g_cl, g_finalAt, in->hudless.r12, fin.tex.r12) : FgBehind{};
+        const bool whole = in->haveHudless && in->hw == m_desc.Width && in->hh == m_desc.Height; ID3D12Resource* under = nullptr;
+        if (Hook_FgUnder()) {
+            const bool hdr = m_desc.Format == DXGI_FORMAT_R10G10B10A2_UNORM;
+            if (whole && (hdr || g_haveEarly)) under = FgUnder_Run(g_cl, g_finalAt, in->hudless.r12, hdr ? fin.tex.r12 : g_early[g_finalAt].r12, fin.tex.r12, BehindOn());
+            g_haveEarly = false;
+        }
+        const bool hudless = Hook_FgUnder() ? under != nullptr : whole;
+        const FgBehind behind = hudless && !under && BehindOn() ? FgBehind_Run(g_cl, g_finalAt, in->hudless.r12, fin.tex.r12) : FgBehind{};
         auto tag = [&](xefg_swapchain_resource_type_t type, ID3D12Resource* r, UINT w, UINT h) {
             xefg_swapchain_d3d12_resource_data_t rd{}; rd.type = type; rd.validity = XEFG_SWAPCHAIN_RV_UNTIL_NEXT_PRESENT;
             rd.resourceSize = { w, h }; rd.pResource = r; rd.incomingState = D3D12_RESOURCE_STATE_COMMON;
             const xefg_swapchain_result_t t = X.tagResource(g_xefg, g_cl, id, &rd); if (t < 0 && bad >= 0) bad = t; };
         tag(XEFG_SWAPCHAIN_RES_MOTION_VECTOR, in->motion.r12, in->renderW, in->renderH);
         tag(XEFG_SWAPCHAIN_RES_DEPTH, in->depth.r12, in->renderW, in->renderH);
-        if (hudless) { tag(XEFG_SWAPCHAIN_RES_HUDLESS_COLOR, behind.scene ? behind.scene : in->hudless.r12, in->hw, in->hh); ++m_st.hudless; }
+        if (hudless) { tag(XEFG_SWAPCHAIN_RES_HUDLESS_COLOR, under ? under : behind.scene ? behind.scene : in->hudless.r12, in->hw, in->hh); ++m_st.hudless; }
         if (behind.hud) tag(XEFG_SWAPCHAIN_RES_UI, behind.hud, in->hw, in->hh);
         // motion: UV, previous = current - mv -> pixels of the render size, current to previous; jitter as for the upscalers
         DlssCalib cal{}; Overlay_GetDlssCalib(&cal);
@@ -2003,7 +2043,7 @@ static void ReadyEarly(IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1& d)
 {
     const FgKind kind = FrameGen_Kind() != kFgOff ? FrameGen_Kind() : (FgKind)g_last.load();
     RECT rc{}; GetClientRect(w, &rc);
-    if (kind == kFgOff || Hook_WineVersion() || Hook_D3DBetween() || SmoothMotionLoaded() || d.Format != DXGI_FORMAT_R8G8B8A8_UNORM
+    if (kind == kFgOff || Hook_WineVersion() || Between() || SmoothMotionLoaded() || d.Format != DXGI_FORMAT_R8G8B8A8_UNORM
         || (d.Width ? d.Width : (UINT)rc.right) < 640 || (d.Height ? d.Height : (UINT)rc.bottom) < 360) return; // tools open a tiny window to find DXGI's functions
     ID3D11Device* d11 = nullptr;
     if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device), (void**)&d11))) return;
@@ -2028,7 +2068,7 @@ bool FrameGen_CreateSwapChain(FgCreateFn orig, IDXGIFactory2* f, IUnknown* dev, 
     bool tookWindow = false;                         // a swapchain may have been on the window
     ID3D11Device* d11 = nullptr; *out = nullptr;
     if (Hook_WineVersion()) plain = kFgProton, snprintf(why, sizeof(why), "not under Wine / Proton");
-    else if (Hook_D3DBetween()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
+    else if (Between()) plain = kFgWrapped, snprintf(why, sizeof(why), "another tool wraps Direct3D 11");
     else if (SmoothMotionLoaded()) plain = kFgSmoothMotion, snprintf(why, sizeof(why), "NVIDIA Smooth Motion is on for this game");
     else if (FgSwapChain::s_alive) snprintf(why, sizeof(why), "only one swapchain at a time");
     else if (FAILED(dev->QueryInterface(__uuidof(ID3D11Device), (void**)&d11))) snprintf(why, sizeof(why), "not a Direct3D 11 swapchain");
@@ -2052,7 +2092,7 @@ bool FrameGen_CreateSwapChain(FgCreateFn orig, IDXGIFactory2* f, IUnknown* dev, 
 // The game's own Present, see the window over the game's. Nobody chose a generator and none was used before: nothing happens here.
 bool FrameGen_Present(IDXGISwapChain* game, UINT sync, UINT flags, HRESULT* hr)
 {
-    if (!LayerMode() || (!g_over && FrameGen_Kind() == kFgOff && (g_last == kFgOff || FrameGen_FilesMissing(g_last)))) return false;
+    if (!LayerMode() || (!g_over && !FrameGen_MayRun())) return false;
     static IDXGISwapChain* last = nullptr;           // the game's; only compared
     if (g_over && game != last) {                    // another one: of the same window?
         IDXGISwapChain1* s1 = nullptr; HWND w = nullptr;
@@ -2065,11 +2105,21 @@ bool FrameGen_Present(IDXGISwapChain* game, UINT sync, UINT flags, HRESULT* hr)
         if (failed || (g_over = FgSwapChain::ForGame(game)) == nullptr) { failed = true; return false; }
         g_look = true;
         Log("frame generation: %s", FrameGen_Kind() == kFgOff ? "off, can be switched on in the menu; the game has its own swapchain" : "chosen; the game shows its own pictures until it is ready");
-        if (FrameGen_Kind() == kFgOff && !Hook_WineVersion() && !Hook_D3DBetween()) { // used before: ready when it is switched on
+        if (FrameGen_Kind() == kFgOff && !Hook_WineVersion() && !Between()) { // used before: ready when it is switched on
             ID3D11Device* d = nullptr; char why[160] = "";
             if (SUCCEEDED(game->GetDevice(__uuidof(ID3D11Device), (void**)&d))) { if (InitGame(d, why, sizeof(why))) StartReady((FgKind)g_last.load()); d->Release(); }
         }
     }
     return g_over->LayerPresent(game, sync, flags, hr);
+}
+bool FrameGen_MayRun() { return FrameGen_Kind() != kFgOff || (g_last != kFgOff && !FrameGen_FilesMissing(g_last)); }
+void FrameGen_BeforeEffects(IDXGISwapChain* sc)
+{
+    g_haveEarly = false;
+    ID3D11Texture2D* bb = nullptr; const Shared& to = g_early[g_finalAt];
+    if (!FrameGen_Active() || !to.t11 || FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&bb))) return;
+    D3D11_TEXTURE2D_DESC a{}, b{}; bb->GetDesc(&a); to.t11->GetDesc(&b);
+    if (a.Width == b.Width && a.Height == b.Height && a.Format == b.Format) { ImmGuard g; g_imm4->CopyResource(to.t11, bb); g_haveEarly = true; }
+    bb->Release();
 }
 void FrameGen_Presented() { if (g_over) g_over->LayerPresented(); }

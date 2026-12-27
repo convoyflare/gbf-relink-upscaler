@@ -24,6 +24,7 @@
 #include "overlay.h"
 #include "verify.h"
 #include "dlss.h"
+#include "hdrmod.h"
 #include "fsr.h"
 #include "xess.h"
 #include "latency.h"
@@ -516,7 +517,7 @@ static void TraceDraw(ID3D11DeviceContext* ctx, const char* what, UINT count);
 // colour input (first RGBA8 SRV, t3). Copying t3 into u1 instead of drawing gives the raw, aliased image.
 static std::atomic<ULONGLONG> g_offTick{ 0 };
 
-static bool Rgba8Family(DXGI_FORMAT f) { return f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT; }
+static bool Rgba8Family(DXGI_FORMAT f) { return (f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT) || HdrMod_Is16(f); } // 16-bit: hdrmod.h
 
 static bool ReplaceTaaWithCopy(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView** srv, int nSrv, ID3D11RenderTargetView** rtv)
 {
@@ -894,7 +895,9 @@ static bool DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
     if (m.kind & kMarkCapture) { CaptureJitter(cap); CountJitter(g_jitKnown); }
     MapNote((m.kind & kMarkCapture) && (m.kind & kMarkRun) ? "UPSCALER capture+run (native: output = TAA target)" : (m.kind & kMarkCapture) ? "UPSCALER capture (TAA inputs)" : "UPSCALER run (output = TUP target)");
     if (m.kind & kMarkCapture) {
-        ok = !SkipTestFail('c') && be->capture(imm, cap, preserveState);
+        DlssCapture up = cap; if (HdrMod_On()) up.color = HdrMod_Fold(imm, cap.color, preserveState);
+        if (!up.color) Hook_UpscalerCannot();
+        ok = !SkipTestFail('c') && up.color && be->capture(imm, up, preserveState);
         if (ok) { ++g_nCaptures; ImgOnCapture(imm, cap.color); }
     }
     if (m.kind & kMarkCapture) CaptureForFrameGen(imm, cap, preserveState);
@@ -904,7 +907,9 @@ static bool DoMarker(ID3D11DeviceContext* imm, const Marker& m, bool preserveSta
         const bool ownTimer = be == &kFsrBackend && Fsr_BuiltinActive();
         AutoRes_OnUpscaler(imm);
         GpuQ* gq = ownTimer ? nullptr : GpuTimeBegin(imm);
-        const bool ran = !SkipTestFail('r') && be->run(imm, m.output, preserveState);
+        ID3D11Resource* const to = HdrMod_On() ? HdrMod_Target(imm, m.output) : m.output;
+        if (!to) Hook_UpscalerCannot();
+        const bool ran = !SkipTestFail('r') && to && be->run(imm, to, preserveState) && (to == m.output || HdrMod_Unfold(imm, m.output, preserveState));
         GpuTimeEnd(imm, gq);
         ok = ran;
         if (ran) { ++g_nDlssOk; if (g_jitKnown && !(m.kind & kMarkCapture)) ++g_proofUp; ImgOnRun(imm, m.output); }
@@ -970,7 +975,7 @@ static bool FallbackPicture(ID3D11DeviceContext* imm, ID3D11Resource* color, UIN
     if (!color || !out || color == out || !rw || !rh || !FallbackInit(imm)) return false;
     if (SUCCEEDED(color->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&ta))) { ta->GetDesc(&a); ta->Release(); }
     if (SUCCEEDED(out->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tb))) { tb->GetDesc(&b); tb->Release(); }
-    auto fmt = [](DXGI_FORMAT f) { return f == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : f; };
+    auto fmt = [](DXGI_FORMAT f) { return f == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : f == DXGI_FORMAT_R16G16B16A16_TYPELESS ? DXGI_FORMAT_R16G16B16A16_FLOAT : f; };
     D3D11_SHADER_RESOURCE_VIEW_DESC sd{}; sd.Format = fmt(a.Format); sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sd.Texture2D.MipLevels = 1;
     D3D11_RENDER_TARGET_VIEW_DESC rd{}; rd.Format = fmt(b.Format); rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
     ID3D11ShaderResourceView* srv = nullptr; ID3D11RenderTargetView* rtv = nullptr;
@@ -1302,6 +1307,7 @@ static void DlssHousekeeping(ID3D11DeviceContext* imm)
         if (last == kUpDLSS) freeDlss = true;
         if (last == kUpFSR) Fsr_ReleaseFeature();
         if (last == kUpXeSS) Xess_ReleaseFeature();
+        if (!tried) HdrMod_Release();                // off or the game's TAA
     }
     last = up;
     if (freeDlss && !Dlss_Aside()) {
@@ -1415,7 +1421,7 @@ static bool InspectDraw(ID3D11DeviceContext* ctx, HookedCtx* e)
         ++g_nFull2Rtv;
         ID3D11ShaderResourceView* srv[kSrvSlots] = {};
         ctx->PSGetShaderResources(0, kSrvSlots, srv);
-        int nDepth = 0, nHist = 0, nMotion = 0;
+        int nDepth = 0, nHist = 0, nMotion = 0, n16 = 0;
         char sig[320]; int len = 0; sig[0] = 0;
         for (int i = 0; i < 8; ++i) if (rtv[i]) {
             D3D11_RENDER_TARGET_VIEW_DESC d; rtv[i]->GetDesc(&d);
@@ -1427,11 +1433,12 @@ static bool InspectDraw(ID3D11DeviceContext* ctx, HookedCtx* e)
                 D3D11_SHADER_RESOURCE_VIEW_DESC d; srv[i]->GetDesc(&d);
                 if (d.Format == DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS) ++nDepth;
                 else if (d.Format == DXGI_FORMAT_R11G11B10_FLOAT) ++nHist;
+                else if (HdrMod_Is16(d.Format)) ++n16;
                 else if (d.Format == DXGI_FORMAT_R16G16_FLOAT && d.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D) ++nMotion;
                 if (len < 280) len += sprintf_s(sig + len, sizeof(sig) - len, " t%d:%d/%d", i, (int)d.Format, (int)d.ViewDimension);
             }
         }
-        bool taaShape = nDepth >= 2 && nHist >= 1;
+        bool taaShape = nDepth >= 2 && (nHist >= 1 || n16 >= 2); // with an HDR mod colour and history are both 16-bit at full size
         if (taaShape && nMotion == 1) skip = OnTAA(ctx, e, srv, kSrvSlots, rtv, "bound");
         else {
             EnterCriticalSection(&g_sigLock);
@@ -2579,6 +2586,7 @@ static void HookDeviceVtable(ID3D11Device* dev)
         bool ok = PatchSlot(dvt, s, hooks[i]);
         Log("  device vtable %p slot %d (CreateDeferredContext%s) hook %s", dvt, s, i ? (i == 1 ? "1" : i == 2 ? "2" : "3") : "", ok ? "installed" : "FAILED");
     }
+    HdrMod_HookDevice(dev, &PatchSlot);
     LeaveCriticalSection(&g_hookLock);
 }
 
@@ -2650,9 +2658,15 @@ static bool IsWrappedContext(ID3D11DeviceContext* c, wchar_t* who, size_t whoN)
 // the native object behind each of its proxies through api_object::get_native(), its first virtual method.
 // init_device (0) and init_command_queue (4) are lifecycle events: allowed in ReShade's standard ("limited add-on")
 // build, and on the list it keeps delivering while network activity has switched add-ons off. Both fire inside the
-// game's D3D11CreateDevice call, on its thread, before the game gets the pointers. Nothing else is registered: with
-// the real device and immediate context, the usual runtime-level hooks run underneath ReShade.
-struct RsApiObject { virtual uint64_t get_native() const = 0; };
+// game's D3D11CreateDevice call, on its thread, before the game gets the pointers: with the real device and immediate
+// context, the usual runtime-level hooks run underneath ReShade. init_swapchain (6) and destroy_swapchain (7), on the same
+// list, name the real swapchain for frame generation (see overlay.h). Nothing else is registered.
+struct RsApiObject {
+    virtual uint64_t get_native() const = 0;
+    virtual void get_private_data(const uint8_t guid[16], uint64_t* data) const = 0;
+    virtual void set_private_data(const uint8_t guid[16], uint64_t data) = 0;
+};
+struct RsDeviceObject : RsApiObject { virtual RsApiObject* get_device() = 0; }; // a swapchain is one
 static constexpr uint32_t kRsInitDevice = 0, kRsInitCommandQueue = 4, kRsApiVersion = 1;
 static HMODULE g_rsModule = nullptr;
 static bool g_rsTried = false, g_rsRegistered = false;
@@ -2661,6 +2675,23 @@ static thread_local ID3D11Device* t_rsDev = nullptr;
 static thread_local ID3D11DeviceContext* t_rsImm = nullptr;
 static void RsOnInitDevice(RsApiObject* d) { if (t_rsWant && d && !t_rsDev) t_rsDev = (ID3D11Device*)(uintptr_t)d->get_native(); }
 static void RsOnInitQueue(RsApiObject* q) { if (t_rsWant && q && !t_rsImm) t_rsImm = (ID3D11DeviceContext*)(uintptr_t)q->get_native(); }
+
+static constexpr uint32_t kRsInitSwapChain = 6, kRsDestroySwapChain = 7;
+bool Hook_FgUnder()
+{
+    static const bool off = [] { wchar_t ev[4]; return DevEnv(L"RELINK_TEST_FG_UNDER", ev, 4) && ev[0] == L'0'; }();
+    return g_rsRegistered && !g_wrapped && !off && !Hook_WineVersion();
+}
+void Hook_RsWatch(bool on) { t_rsWant = on; if (on) { t_rsDev = nullptr; t_rsImm = nullptr; } }
+void* Hook_RsSeen() { return t_rsDev; }
+// Other programs in the game make swapchains too, also for other graphics interfaces: only those of the game's device count.
+static IDXGISwapChain* RsGameSc(RsDeviceObject* s)
+{
+    RsApiObject* const d = s && g_realDev.load() ? s->get_device() : nullptr;
+    return d && d->get_native() == (uint64_t)(uintptr_t)g_realDev.load() ? (IDXGISwapChain*)(uintptr_t)s->get_native() : nullptr;
+}
+static void RsOnInitSwapChain(RsDeviceObject* s, bool) { if (Hook_FgUnder()) if (IDXGISwapChain* sc = RsGameSc(s)) Overlay_UnderSwapChain(sc, false); }
+static void RsOnDestroySwapChain(RsDeviceObject* s, bool) { if (IDXGISwapChain* sc = RsGameSc(s)) Overlay_UnderSwapChain(sc, true); }
 
 static HMODULE FindReShadeModule()
 {
@@ -2676,7 +2707,7 @@ static HMODULE FindReShadeModule()
 // /EXPORT, not in dinput8.def, where NAME and DESCRIPTION are keywords.
 extern "C" const char* const g_rsAddonName = "Relink Upscaler (relink_hook)";
 extern "C" const char* const g_rsAddonDesc = "DLSS / FSR upscaling for Granblue Fantasy: Relink. Uses only ReShade's device "
-                                             "creation events, to run underneath ReShade.";
+                                             "and swapchain creation events, to run underneath ReShade.";
 #pragma comment(linker, "/EXPORT:NAME=g_rsAddonName,DATA")
 #pragma comment(linker, "/EXPORT:DESCRIPTION=g_rsAddonDesc,DATA")
 
@@ -2746,7 +2777,9 @@ static void RsRegister()
     regEvent(self, kRsInitDevice, (void*)&RsOnInitDevice);
     regEvent(self, kRsInitCommandQueue, (void*)&RsOnInitQueue);
     g_rsRegistered = true;
-    Log("ReShade found (%ls): registered as add-on (API %u, device/queue creation events only)", p, kRsApiVersion);
+    regEvent(self, kRsInitSwapChain, (void*)&RsOnInitSwapChain);
+    regEvent(self, kRsDestroySwapChain, (void*)&RsOnDestroySwapChain);
+    Log("ReShade found (%ls): registered as add-on (API %u, device, queue and swapchain creation events only)", p, kRsApiVersion);
     RsTuneConfig();
 }
 
@@ -2923,6 +2956,11 @@ static bool EngineOutputSize(UINT* w, UINT* h)
     if (g_buildState <= 0) return false;
     *w = (UINT)*GameI32(GP_outputW); *h = (UINT)*GameI32(GP_outputH);
     return *w > 0 && *h > 0;
+}
+bool Hook_OutputSize(UINT* w, UINT* h)
+{
+    if (EngineOutputSize(w, h)) return true;
+    wchar_t ev[16]; return DevEnv(L"RELINK_TEST_OUTPUT", ev, 16) && swscanf_s(ev, L"%ux%u", w, h) == 2; // test program: <width>x<height>
 }
 
 // Starts in a row with this exe and this version of the mod that did not go well: within three minutes after the mod had begun to use

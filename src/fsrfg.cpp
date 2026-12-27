@@ -24,7 +24,7 @@ ID3D12Device* g_dev = nullptr;
 constexpr int kMaxVersions = 8;
 uint64_t g_ids[kMaxVersions] = {}; const char* g_names[kMaxVersions] = {}; int g_versions = 0; // the generators this card can use
 ffxContext g_ctx = nullptr;
-struct Key { UINT w, h, rw, rh; uint32_t flags; bool operator==(const Key& o) const { return w == o.w && h == o.h && rw == o.rw && rh == o.rh && flags == o.flags; } } g_key{};
+struct Key { UINT w, h, rw, rh; uint32_t flags; DXGI_FORMAT fmt; bool operator==(const Key& o) const { return fmt == o.fmt && w == o.w && h == o.h && rw == o.rw && rh == o.rh && flags == o.flags; } } g_key{};
 uint64_t g_frame = 0;                            // rises by one per picture, any other step counts as a break
 
 #ifdef RELINK_DEV
@@ -50,7 +50,7 @@ bool MakeContext(const Key& k, char* why, size_t n)
     ffxCreateContextDescFrameGenerationVersion ver{}; ver.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION; ver.version = FFX_FRAMEGENERATION_VERSION; ver.header.pNext = &be.header;
     ffxOverrideVersion ov{}; ov.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION; ov.header.pNext = &ver.header;
     ffxCreateContextDescFrameGeneration cd{}; cd.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION; cd.header.pNext = &ver.header;
-    cd.flags = k.flags; cd.displaySize = { k.w, k.h }; cd.maxRenderSize = { k.rw, k.rh }; cd.backBufferFormat = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+    cd.flags = k.flags; cd.displaySize = { k.w, k.h }; cd.maxRenderSize = { k.rw, k.rh }; cd.backBufferFormat = k.fmt == DXGI_FORMAT_R10G10B10A2_UNORM ? FFX_API_SURFACE_FORMAT_R10G10B10A2_UNORM : FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
     LARGE_INTEGER t0, t1, f; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
     const ffxReturnCode_t first = pCreate(&g_ctx, &cd.header, nullptr);
     if (first != FFX_API_RETURN_OK) {            // AMD's own choice does not work: the others in turn
@@ -73,11 +73,12 @@ Key KeyFor(const FgFrame& f, const FgCamera& c)
 {
     uint32_t flags = (c.reversed ? FFX_FRAMEGENERATION_ENABLE_DEPTH_INVERTED : 0) | (c.known && c.zFar > 9e5f ? FFX_FRAMEGENERATION_ENABLE_DEPTH_INFINITE : 0);
     if (g_ctx && !c.known && f.depthReversed < 0) flags = g_key.flags; // a frame without a camera says nothing about the depth
+    flags &= ~(uint32_t)FFX_FRAMEGENERATION_ENABLE_HIGH_DYNAMIC_RANGE; if (f.fmt == DXGI_FORMAT_R10G10B10A2_UNORM) flags |= FFX_FRAMEGENERATION_ENABLE_HIGH_DYNAMIC_RANGE;
 #ifdef RELINK_DEV
     static const bool check = [] { wchar_t ev[4]; return DevEnv(L"RELINK_TEST_FG_LOG", ev, 4) && ev[0] == L'1'; }();
     if (check) flags |= FFX_FRAMEGENERATION_ENABLE_DEBUG_CHECKING;
 #endif
-    return Key{ f.w, f.h, f.maxW, f.maxH, flags }; // any render size up to the largest one: no new generator for automatic resolution
+    return Key{ f.w, f.h, f.maxW, f.maxH, flags, f.fmt }; // any render size up to the largest one: no new generator for automatic resolution
 }
 
 bool Prepare(const FgFrame& f, char* why, size_t n)
@@ -106,7 +107,7 @@ bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color
     if (r != FFX_API_RETURN_OK) { snprintf(why, n, "FSR-FG refused depth and motion (%u)", r); return false; }
     ffxDispatchDescFrameGeneration g{}; g.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION;
     g.commandList = cl; g.presentColor = ffxApiGetResourceDX12(color, FFX_API_RESOURCE_STATE_COMPUTE_READ); g.outputs[0] = ffxApiGetResourceDX12(out, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
-    g.numGeneratedFrames = 1; g.reset = *reset; g.backbufferTransferFunction = FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB; g.generationRect = whole; g.frameID = g_frame;
+    g.numGeneratedFrames = 1; g.reset = *reset; g.backbufferTransferFunction = f.fmt == DXGI_FORMAT_R10G10B10A2_UNORM ? FFX_API_BACKBUFFER_TRANSFER_FUNCTION_PQ : FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB; g.minMaxLuminance[0] = 0; g.minMaxLuminance[1] = f.fmt == DXGI_FORMAT_R10G10B10A2_UNORM ? 1000.0f : 0.0f; g.generationRect = whole; g.frameID = g_frame;
     r = pDispatch(&g_ctx, &g.header);
     if (r != FFX_API_RETURN_OK) { snprintf(why, n, "FSR-FG refused a frame (%u)", r); return false; }
     return true;

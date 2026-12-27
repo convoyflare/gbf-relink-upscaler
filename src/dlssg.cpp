@@ -15,7 +15,7 @@
 namespace {
 NVSDK_NGX_Parameter* g_params = nullptr;
 NVSDK_NGX_Handle* g_feature = nullptr;
-struct Key { UINT w, h, rw, rh; bool dyn; } g_key{};
+struct Key { UINT w, h, rw, rh; bool dyn; DXGI_FORMAT fmt; } g_key{};
 int g_sizes = 0;                                 // changes of the render size: from the first on, one generator for every size
 ID3D12Device* g_dev = nullptr;
 double VideoMb()                                 // what this program uses of the card's memory
@@ -57,7 +57,7 @@ bool MakeFeature(const Key& k, char* why, size_t n)
     if (SUCCEEDED(hr)) hr = g_cl->Reset(g_alloc, nullptr);
     if (FAILED(hr)) { snprintf(why, n, "DLSS-FG start list (0x%08X)", (unsigned)hr); return false; }
     NVSDK_NGX_DLSSG_Create_Params cp{};
-    cp.Width = k.w; cp.Height = k.h; cp.NativeBackbufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM; cp.RenderWidth = k.rw; cp.RenderHeight = k.rh; cp.DynamicResolutionScaling = k.dyn;
+    cp.Width = k.w; cp.Height = k.h; cp.NativeBackbufferFormat = k.fmt; cp.RenderWidth = k.rw; cp.RenderHeight = k.rh; cp.DynamicResolutionScaling = k.dyn;
     const NVSDK_NGX_Result r = NGX_D3D12_CREATE_DLSSG(g_cl, 1, 1, &g_feature, g_params, &cp);
     hr = g_cl->Close();
     if (NVSDK_NGX_FAILED(r) || !g_feature || FAILED(hr)) { g_feature = nullptr; snprintf(why, n, "DLSS-FG could not be created (0x%08X)", (unsigned)r); return false; }
@@ -68,11 +68,11 @@ bool MakeFeature(const Key& k, char* why, size_t n)
     return true;
 }
 
-bool Fresh(const Key& k) { return !g_feature || k.w != g_key.w || k.h != g_key.h || (!g_key.dyn && (k.dyn || k.rw != g_key.rw || k.rh != g_key.rh)); } // another one is needed
+bool Fresh(const Key& k) { return !g_feature || k.fmt != g_key.fmt || k.w != g_key.w || k.h != g_key.h || (!g_key.dyn && (k.dyn || k.rw != g_key.rw || k.rh != g_key.rh)); } // another one is needed
 
 bool Prepare(const FgFrame& f, char* why, size_t n)
 {
-    const Key k{ f.w, f.h, f.renderW, f.renderH, f.anySize || g_sizes > 0 };
+    const Key k{ f.w, f.h, f.renderW, f.renderH, f.anySize || g_sizes > 0, f.fmt };
     if (!Fresh(k)) return true;                  // still there
     Dlss_StepAside(true);                        // up to 0.25 s at 4K; whoever asked for the start ends it
     NgxGuard g;
@@ -82,7 +82,7 @@ bool Prepare(const FgFrame& f, char* why, size_t n)
 bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color, ID3D12Resource* out, bool* reset, char* why, size_t n)
 {
     NgxGuard ngx;                                // DLSS may run at the same time: NVIDIA wants every call into NGX synchronized
-    Key k{ f.w, f.h, f.renderW, f.renderH, f.anySize || g_sizes > 0 };
+    Key k{ f.w, f.h, f.renderW, f.renderH, f.anySize || g_sizes > 0, f.fmt };
     if (g_feature && (k.rw != g_key.rw || k.rh != g_key.rh) && !g_key.dyn) { ++g_sizes; k.dyn = true; } // making it takes up to 0.1 s: not at every change
     const bool fresh = Fresh(k);
     if (fresh && !MakeFeature(k, why, n)) return false;
@@ -97,6 +97,7 @@ bool Make(ID3D12GraphicsCommandList* cl, const FgFrame& f, ID3D12Resource* color
     memcpy(p.cameraRight, c.right, sizeof(c.right)); memcpy(p.cameraUp, c.up, sizeof(c.up)); memcpy(p.cameraFwd, c.fwd, sizeof(c.fwd)); memcpy(p.cameraPos, c.pos, sizeof(c.pos));
     p.cameraNear = c.zNear; p.cameraFar = c.zFar; p.cameraFOV = c.fovV; p.cameraAspectRatio = c.aspect; p.depthInverted = c.reversed;
     p.mvecScale[0] = f.still ? 0 : f.mvX; p.mvecScale[1] = f.still ? 0 : f.mvY; p.jitterOffset[0] = f.jx; p.jitterOffset[1] = f.jy;
+    p.colorBuffersHDR = f.fmt == DXGI_FORMAT_R10G10B10A2_UNORM;
     p.cameraMotionIncluded = true; p.reset = *reset;
     p.mvecsSubrectSize.Width = p.depthSubrectSize.Width = f.renderW; p.mvecsSubrectSize.Height = p.depthSubrectSize.Height = f.renderH;
     const NVSDK_NGX_Result r = NGX_D3D12_EVALUATE_DLSSG(cl, g_feature, g_params, &e, &p);

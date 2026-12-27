@@ -1,6 +1,7 @@
 // See motionsharp.h.
 #include "motionsharp.h"
 #include "rcas.h"
+#include "hdrmod.h"
 #include "overlay.h"
 #include <d3dcompiler.h>
 #include <cmath>
@@ -49,7 +50,7 @@ bool Init(ID3D11Device* dev)
     if (g_dev == dev) return !g_failed;
     MotionSharp_Release(); Drop(g_cs); Drop(g_cb[0]); Drop(g_cb[1]);
     g_dev = dev; g_failed = false;
-    std::string src = kRcasShader;                              // same filter text; only the strength line differs
+    std::string src = RcasSource();                             // same filter text; only the strength line differs
     const std::string from = "* gSharp;", entry = "[numthreads(8, 8, 1)]";
     const size_t a = src.find(from), b = src.find(entry);
     if (a == std::string::npos || b == std::string::npos) return Fail("filter text changed");
@@ -69,7 +70,7 @@ bool Init(ID3D11Device* dev)
 
 ID3D11Texture2D* Make(ID3D11Device* dev, UINT w, UINT h, UINT bind)
 {
-    D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = HdrMod_Format();
     d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = bind;
     ID3D11Texture2D* t = nullptr; dev->CreateTexture2D(&d, nullptr, &t);
     return t;

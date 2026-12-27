@@ -2,6 +2,8 @@
 // t0 input, u0 output (RGBA8 UNORM), b0 { float sharpness = exp2(-stops); uint2 size; float pad; }.
 #pragma once
 
+#include "hdrmod.h"
+#include <string>
 inline const char* const kRcasShader = R"(
 // RCAS (robust contrast-adaptive sharpening), after AMD FidelityFX FSR 1 (MIT): a 5-tap cross whose negative lobe is
 // limited so the result never leaves the neighbourhood's min/max (no ringing). gSharp = exp2(-stops), 1 = strongest.
@@ -28,3 +30,10 @@ void CSRcas(uint3 id : SV_DispatchThreadID)
     uRcasOut[id.xy] = float4(saturate(c), e4.a);
 }
 )";
+// With an HDR mod the pictures are 16-bit float: then the target is not declared as "unorm".
+inline std::string RcasSource()
+{
+    std::string s = kRcasShader; const std::string from = "RWTexture2D<unorm float4>";
+    if (HdrMod_On()) if (const size_t at = s.find(from); at != std::string::npos) s.replace(at, from.size(), "RWTexture2D<float4>");
+    return s;
+}

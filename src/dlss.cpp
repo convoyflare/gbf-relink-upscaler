@@ -16,6 +16,7 @@
 #include "verify.h"
 #include "overlay.h"
 #include "rcas.h"
+#include "hdrmod.h"
 #include "motionsharp.h"
 #include "margin.h"
 #include "autores_ctl.h"
@@ -173,7 +174,7 @@ bool Dlss_EnsureInit(ID3D11Device* dev)
         return Fail("DLSS: PS compile failed: %s", err ? (const char*)err->GetBufferPointer() : "?");
     dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psDepth); b->Release();
     // sharpening is optional: if it cannot be set up, DLSS still runs (without it)
-    if (SUCCEEDED(D3DCompile(kRcasShader, strlen(kRcasShader), "relink_dlss_rcas", nullptr, nullptr, "CSRcas", "cs_5_0", 0, 0, &b, &err))) {
+    if (SUCCEEDED(D3DCompile(RcasSource().c_str(), RcasSource().size(), "relink_dlss_rcas", nullptr, nullptr, "CSRcas", "cs_5_0", 0, 0, &b, &err))) {
         dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_csRcas); b->Release();
         D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         if (!g_csRcas || FAILED(dev->CreateBuffer(&bd, nullptr, &g_cbRcas))) SafeRelease(g_csRcas);
@@ -247,7 +248,7 @@ static ID3D11Texture2D* MakeTex(UINT w, UINT h, DXGI_FORMAT f, UINT bind)
     return t;
 }
 
-static bool Rgba8(DXGI_FORMAT f) { return f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT; }
+static bool Rgba8(DXGI_FORMAT f) { return (f >= DXGI_FORMAT_R8G8B8A8_TYPELESS && f <= DXGI_FORMAT_R8G8B8A8_SINT) || HdrMod_Is16(f); } // 16-bit: hdrmod.h
 
 static bool TexDesc(ID3D11Resource* r, D3D11_TEXTURE2D_DESC* d)
 {
@@ -306,7 +307,7 @@ static bool Sharpen(ID3D11DeviceContext* imm, UINT ow, UINT oh, int pct)
 {
     if (!g_csRcas || !g_cbRcas) return false;
     if (!g_sharp) {
-        g_sharp = MakeTex(ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS);
+        g_sharp = MakeTex(ow, oh, HdrMod_Format(), D3D11_BIND_UNORDERED_ACCESS);
         if (g_sharp) g_dev->CreateUnorderedAccessView(g_sharp, nullptr, &g_sharpUav);
         if (g_out) g_dev->CreateShaderResourceView(g_out, nullptr, &g_outSrv);
         if (!g_sharp || !g_sharpUav || !g_outSrv) {
@@ -369,7 +370,7 @@ bool Dlss_Capture(ID3D11DeviceContext* imm, const DlssCapture& in, bool preserve
     return InPrivateState(imm, preserve, [&]() -> bool {
         if (g_texRW != rw || g_texRH != rh || !g_mv || g_mvW != mw || g_mvH != mh) {
             SafeRelease(g_color); SafeRelease(g_depthRtv); SafeRelease(g_depth); SafeRelease(g_mv);
-            g_color = MakeTex(rw, rh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE);
+            g_color = MakeTex(rw, rh, HdrMod_Format(), D3D11_BIND_SHADER_RESOURCE);
             g_depth = MakeTex(rw, rh, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
             if (g_depth) g_dev->CreateRenderTargetView(g_depth, nullptr, &g_depthRtv);
             g_mv = MakeTex(mw, mh, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_SHADER_RESOURCE);
@@ -486,7 +487,7 @@ bool Dlss_Run(ID3D11DeviceContext* imm, ID3D11Resource* output, bool preserve)
         if (g_texOW != ow || g_texOH != oh || !g_out) {
             SafeRelease(g_outSrv); SafeRelease(g_sharpUav); SafeRelease(g_sharp); // recreated at the new size when used
             SafeRelease(g_out);
-            g_out = MakeTex(ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE);
+            g_out = MakeTex(ow, oh, HdrMod_Format(), D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE);
             g_texOW = ow; g_texOH = oh;
             Log("DLSS: output texture %ux%u (target fmt %d)", ow, oh, (int)od.Format);
         }

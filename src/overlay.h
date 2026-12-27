@@ -65,7 +65,17 @@ unsigned Hook_AdapterVendor();                  // PCI vendor of the game's GPU 
 bool Hook_WriteDDS(const wchar_t* path, DXGI_FORMAT fmt, UINT w, UINT h, const uint8_t* data, UINT rowPitch);
 unsigned long long Hook_EngineFrames();          // frames the game has started (to tell frames added by Smooth Motion)
 float Hook_UpscalerGpuMs();                    // upscaler GPU time per frame, ms (smoothed; 0 until measured)
+bool Hook_OutputSize(UINT* w, UINT* h);            // the size of the finished picture as the game has it; false: not known
 ID3D11Device* Hook_RealDevice();               // the game's D3D11 device once created (real one under ReShade), else null
+// Frame generation underneath ReShade: it takes the finished picture from the real swapchain, after ReShade's effects and an HDR
+// mod's last step. That swapchain is only touched once frame generation is chosen or was used before (or an HDR mod is there:
+// its colour space is set once, at the start). Without any of these, ReShade and the game run as if this did not exist.
+bool Hook_FgUnder();                             // ReShade is there and has told us its real objects
+void Hook_RsWatch(bool on);                     // this thread's next device: note the real one under ReShade's
+void* Hook_RsSeen();
+void Overlay_UnderSwapChain(IDXGISwapChain* real, bool gone);
+bool Overlay_UnderReady();                       // that swapchain is known and ours
+bool Overlay_UnderHdr10();                       // an HDR mod has set that swapchain to HDR10
 bool Hook_D3DWrapped();                         // another tool (ReShade, ...) wraps the game's D3D11 objects: no upscaling
 bool Hook_D3DBetween();                         // that, or ReShade with the upscalers running underneath it: no frame generation. The game's
                                                 // swapchain is ReShade's then, the frame's inputs are not: the generator would get none

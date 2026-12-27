@@ -193,7 +193,10 @@ def changes_settings(name):
     bad, log, ini, seen, *_ = go(name, '[menu]\nmenu_key=insert\nscreenshot_key=off\ncontroller=lb+menu\n[upscaler]\nmode=dlss\n', START + both(20) + more, None, at + 40)
     get = lambda sec, key: next((l.split('=', 1)[1] for l in ini.split(f'\n[{sec}]\n', 1)[-1].split('\n[')[0].splitlines() if l.startswith(key + '=')), None)
     got = dict(mode=get('upscaler', 'mode'), sharpening=get('fsr', 'sharpening'), limit=get('latency', 'fps_limit'), size=get('menu', 'text_size'))
-    if (got['mode'], got['sharpening'], got['limit']) != ('fsr', '3', '20') or not 101 <= int(got['size'] or 0) <= 125: bad.append(f'settings: {got}')
+    # held for 60 pictures; the slider goes by the clock: one step at once, from 0.275 s on 20 steps a second, from 1.2 s on five times as far
+    held = (last.when[at - 78] - last.when[at - 138]) / 1000 if len(last.when) > at - 78 else 1.0
+    size = 101 + max(0, min(held, 1.2) - 0.275) * 20 + max(0, held - 1.2) * 100
+    if (got['mode'], got['sharpening'], got['limit']) != ('fsr', '3', '20') or not max(101, size - 12) <= int(got['size'] or 0) <= size + 12: bad.append(f'settings: {got}, size {size:.0f} expected after {held:.2f} s')
     bad += same(seen.get(0, []), [(0, 0), (20, LB), (shown(20), 0)])
     return bad + ([] if menu(log) == ['opened', 'closed'] else [f'menu: {menu(log)}'])
 
@@ -260,6 +263,15 @@ def resets_settings(name, env=None, start=150, **framegen):
 def resets_with_frame_generation(name):
     """It goes off with the rest, and the next start does not get it ready any more."""
     return resets_settings(name, dict(FAKE_GAMESC='1', FAKE_HUD='1', FAKE_PAD_PAUSE='200:6000'), 390, mode='dlssg', last='dlssg') # the pause: time to load it
+
+@case
+def list_opens_on_the_current_choice(name):
+    """The frame generation list with AMD's chosen: one step up is NVIDIA's, not the one before "Off"."""
+    pad, at = presses(390, 'rb a up a b')
+    bad, log, ini, *_ = go(name, '[framegen]\nmode=fsrfg\nlast=fsrfg\n', START + both(260) + pad, dict(FAKE_GAMESC='1', FAKE_HUD='1', FAKE_PAD_PAUSE='200:6000'), at + 40)
+    if 'frame generation: on (' not in log: bad.append('frame generation was not on before')
+    got = settings(ini).get(('framegen', 'mode'))
+    return bad + ([] if got == 'dlssg' else [f'mode={got} instead of dlssg'])
 
 @case
 def reset_only_after_yes(name):
