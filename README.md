@@ -48,7 +48,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 | **FSR 4** | AMD's newest upscaler, for newer Radeon cards | 🧪 Never seen running |
 | **Automatic resolution** | Lowers the resolution by itself when the game gets slow, and raises it again | 🧪 Experimental |
 | **Frame generation** | Adds a picture between every two the game draws. Looks smoother, but your buttons react slightly later. You can switch it on and off while you play | 🧪 Experimental |
-| **HDR** | Works together with the HDR mod RenoDX. [How to set it up](INSTALL.md#hdr-with-renodx-experimental) | 🧪 Experimental |
+| **HDR** | **Coming in the next version, not in v23.2.** Works together with the HDR mod RenoDX. [How to set it up](INSTALL.md#hdr-with-renodx-experimental) | 🧪 Experimental |
 | **Sharpening** | A crisper picture | ✅ Tested with DLSS |
 | **16x texture filtering** | Sharper floors and walls | ✅ Tested |
 | **Frame rate limit** | Never more frames per second than you choose | ✅ Tested |

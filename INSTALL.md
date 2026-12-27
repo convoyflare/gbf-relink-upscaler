@@ -199,10 +199,12 @@ While it runs, the menu shows the real and the shown frames per second. The slid
 
 - **Depth effects** (MXAO, depth of field) can draw shapes that stay fixed on screen at lower render resolutions. To prevent this, the mod sets ReShade's "Aspect ratio heuristic" to **Multiples of resolution**, ReShade's own option for DLSS. If you set it to something else yourself, your choice is kept.
 - **If the mod can't connect to ReShade** (for example a very old version), the game still starts. DLSS / FSR then stay off, and the menu names the file in the way.
-- **Frame generation** works with ReShade too (EXPERIMENTAL).
+- **Frame generation** works with ReShade too (EXPERIMENTAL). This comes with the next version, v23.2 can't do it yet.
 - ReShade's **Add-ons** tab lists the mod as "Relink Upscaler (relink_hook)".
 
 ### HDR with RenoDX (EXPERIMENTAL)
+
+**This comes with the next version. v23.2 can't do it yet.**
 
 The game has no HDR of its own. The mod RenoDX adds it, and this mod works together with it, also with frame generation. You need a screen with HDR.
 
