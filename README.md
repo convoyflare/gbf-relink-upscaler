@@ -5,7 +5,7 @@ NVIDIA DLSS, AMD FSR and Intel XeSS upscaling for Granblue Fantasy: Relink, repl
 | | |
 |---|---|
 | **Game** | Granblue Fantasy: Relink (Steam, build 26700131) |
-| **Mod version** | 23.2 |
+| **Mod version** | 23.3 |
 | **Status** | Released. Updates are not guaranteed |
 | **Author** | convoyflare |
 | **Download** | [Nexus Mods page](https://www.nexusmods.com/granbluefantasyrelink/mods/909) or [GitHub Releases](https://github.com/convoyflare/gbf-relink-upscaler/releases/latest) |
@@ -48,7 +48,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 | **FSR 4** | AMD's newest upscaler, for newer Radeon cards | 🧪 Never seen running |
 | **Automatic resolution** | Lowers the resolution by itself when the game gets slow, and raises it again | 🧪 Experimental |
 | **Frame generation** | Adds a picture between every two the game draws. Looks smoother, but your buttons react slightly later. You can switch it on and off while you play | 🧪 Experimental |
-| **HDR** | **Coming in the next version, not in v23.2.** Works together with the HDR mod RenoDX. [How to set it up](INSTALL.md#hdr-with-renodx-experimental) | 🧪 Experimental |
+| **HDR** | Works together with the HDR mod RenoDX, which you install separately. [How to set it up](INSTALL.md#hdr-with-renodx-experimental) | 🧪 Experimental |
 | **Sharpening** | A crisper picture | ✅ Tested with DLSS |
 | **16x texture filtering** | Sharper floors and walls | ✅ Tested |
 | **Frame rate limit** | Never more frames per second than you choose | ✅ Tested |
@@ -61,7 +61,7 @@ If the upscaler can't run on your PC, the game keeps its own picture and the men
 
 **Tested together with:** ReShade, RenoDX, NVIDIA Smooth Motion, Lossless Scaling, MSI Afterburner with RivaTuner, the Steam overlay and Ultimate ASI Loader. Any other mod or tool is not tested.
 
-Some tests were done with earlier versions of the mod and not repeated with v23.2. Here is the [exact test list](docs/DETAILS.md#what-was-tested).
+Some tests were done with earlier versions of the mod and not repeated with v23.3. Here is the [exact test list](docs/DETAILS.md#what-was-tested).
 
 ## Requirements
 
@@ -119,6 +119,8 @@ If the game doesn't start, attach `relink_hook.log` and `relink_hook.prev.log` i
 
 **You have an idea for a feature?** [Suggest it here](https://github.com/convoyflare/gbf-relink-upscaler/issues/new?template=3-idea.yml).
 
+**You can write code?** Contributions are welcome, above all for AMD, Intel, Steam Deck and Linux. [Please read this first](.github/CONTRIBUTING.md).
+
 ## How this was made
 
 **AI-assisted.** The code, the shader port, the documentation and the images were produced with an AI coding assistant (Claude, Anthropic). It was directed, reviewed and play-tested by convoyflare. Automated tests run against a fake game (no game needed), and the mod was tested in game on one Windows 11 PC only.
@@ -157,7 +159,7 @@ Put these SDKs in a folder named `sdk` next to this one:
 | `INSTALL.md` | Full player guide |
 | `docs/DETAILS.md` | Numbers, how it works, what was tested |
 | `docs/DEVELOPMENT.md` | Technical notes for every version |
-| `.github/ISSUE_TEMPLATE/` | The forms for problem reports |
+| `.github/` | The forms for problem reports, and how to contribute |
 | `THIRD_PARTY_NOTICES.txt` | Licenses of the NVIDIA, AMD, Intel and Dear ImGui parts |
 
 ## License

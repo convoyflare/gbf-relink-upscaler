@@ -9,6 +9,7 @@ Most people only need the quick start. The rest is here to look things up.
 - [DLSS models](#dlss-models)
 - [Frame generation](#frame-generation-optional-experimental)
 - [ReShade and other mods](#reshade-and-other-mods)
+- [HDR with RenoDX](#hdr-with-renodx-experimental)
 - [Something wrong?](#something-wrong)
 - [Steam Deck / Linux](#steam-deck--linux-proton)
 - [Requirements](#requirements)
@@ -199,12 +200,10 @@ While it runs, the menu shows the real and the shown frames per second. The slid
 
 - **Depth effects** (MXAO, depth of field) can draw shapes that stay fixed on screen at lower render resolutions. To prevent this, the mod sets ReShade's "Aspect ratio heuristic" to **Multiples of resolution**, ReShade's own option for DLSS. If you set it to something else yourself, your choice is kept.
 - **If the mod can't connect to ReShade** (for example a very old version), the game still starts. DLSS / FSR then stay off, and the menu names the file in the way.
-- **Frame generation** works with ReShade too (EXPERIMENTAL). This comes with the next version, v23.2 can't do it yet.
+- **Frame generation** works with ReShade too (EXPERIMENTAL).
 - ReShade's **Add-ons** tab lists the mod as "Relink Upscaler (relink_hook)".
 
 ### HDR with RenoDX (EXPERIMENTAL)
-
-**This comes with the next version. v23.2 can't do it yet.**
 
 The game has no HDR of its own. The mod RenoDX adds it, and this mod works together with it, also with frame generation. You need a screen with HDR.
 
@@ -216,7 +215,7 @@ The game has no HDR of its own. The mod RenoDX adds it, and this mod works toget
 - Brightness and all other HDR settings are in ReShade's menu (**Home** key).
 - RenoDX is made by other people. For problems with the HDR picture itself, ask there.
 
-**Other mods and tools:**
+### Other mods and tools
 
 - **Another mod also has a `dinput8.dll`, or you use an ASI loader:** rename this mod's `dinput8.dll` to `relink_upscaler.asi` and put it where your loader looks for plugins. Keep the other 8 files in the game folder.
 - **Your ASI loader is installed as `winmm.dll`** (GBFRelinkFix does this, according to its readme): rename nothing.
@@ -283,14 +282,15 @@ The exact technical requirements are [here](https://github.com/convoyflare/gbf-r
 
 ## What was tested
 
-Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.2.
+Everything was tested on **one PC**: Windows 11, NVIDIA GeForce RTX 5070 Ti, 3840 x 2160, the current Steam build of the game. The exact list is [here](https://github.com/convoyflare/gbf-relink-upscaler/blob/main/docs/DETAILS.md#what-was-tested). **Anything not listed there has not been tested, and there is no guarantee it works.** Some tests were done with earlier versions of the mod and not repeated with v23.3.
 
 ## Version history
 
-**Next version** (not released yet)
+**v23.3**
 
-- Works together with the HDR mod RenoDX (EXPERIMENTAL).
+- HDR: the mod now works together with the HDR mod RenoDX (EXPERIMENTAL). Before, the two didn't get along.
 - Frame generation now also works with ReShade and RenoDX (EXPERIMENTAL).
+- With a controller, the frame generation and language lists in the menu open on your current choice, no longer on their first entry.
 
 **v23.2**
 
